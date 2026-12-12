@@ -55,6 +55,7 @@ class NewProductUpload(Contract):
     version: str | None = Field(max_length=64)
     base: dict
     product: dict
+    original_filename: str | None = Field(default=None, max_length=2048)
     image_base64: str = Field(max_length=((UPLOAD_LIMIT + 2) // 3) * 4)
 
 
@@ -384,6 +385,7 @@ def routes() -> APIRouter:
             request.headers.get("X-Image-Role"),
             unquote(request.headers.get("X-Asset-Name", "")[:2048]),
             request.headers.get("X-Source-Role"),
+            unquote(request.headers.get("X-Original-Filename", "")[:2048]),
         )
 
     @router.post("/api/uploads/validate")
@@ -416,6 +418,7 @@ def routes() -> APIRouter:
             base,
             action.product,
             payload,
+            action.original_filename,
         )
         result = await asyncio.to_thread(campaign_data, ws, campaign_id, verify_saved_files=False)
         return {"project": project, "campaign": result}

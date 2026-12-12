@@ -353,14 +353,32 @@ def campaign_data(workspace, campaign_id, *, verify_saved_files=True):
         "local_recovery": {"output_ids": [], "saved_result": False},
         "file_integrity": {"damaged_outputs": [], "verified": True},
     }
+    photo_refs = set()
     for product in value.get("products", []) if isinstance(value.get("products"), list) else []:
         if not isinstance(product, dict) or not isinstance(product.get("id"), str):
             continue
+        source = product.get("source")
+        if isinstance(source, dict) and isinstance(source.get("path"), str):
+            photo_refs.add(source["path"])
         retained = workspace.retained_product_source(campaign_id, product["id"])
         if retained:
+            photo_refs.add(retained["path"])
             result["product_images"][product["id"]] = {
                 "source": retained,
                 "url": f"/campaigns/{campaign_id}/sources/{product['id']}/1x1?retained=true",
+            }
+    result["photo_names"] = {}
+    if photo_refs:
+        with workspace.storage.connect() as db:
+            result["photo_names"] = {
+                ref: name
+                for ref, name in db.execute(
+                    "SELECT u.reference, u.display_name FROM uploads u "
+                    "JOIN file_owners f USING(reference) WHERE f.campaign_id=? "
+                    "AND u.display_name IS NOT NULL",
+                    (campaign_id,),
+                )
+                if ref in photo_refs
             }
     if run:
         result["run"] = {

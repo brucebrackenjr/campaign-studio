@@ -216,6 +216,8 @@ function render({ preserveModal = false } = {}) {
   mountBriefFlow();
   restoreProjectControls({ preserveModal });
   mountProjectViews();
+  if (page === "review" && reviewTab !== "product" && typeof retainNavigationView === "function")
+    retainNavigationView();
   if (page === "review" && reviewTab === "product" && $(".ws-workspace")) mountStudioVisit();
   if (page === "production") queueMicrotask(ensureProductionPlan);
 }
@@ -689,6 +691,7 @@ async function addProductPhoto(product, target) {
       });
       const result = await api(`/api/motif/campaigns/${encodeURIComponent(owner.campaign_id)}/products/photo`, {
         version: projectQueue.version(), base: copy(model.project.base), product, image_base64: encoded,
+        original_filename: target.localFile.name,
       });
       if (draft !== owner || modalProduct !== target) return;
       target.adding = false;
@@ -761,6 +764,7 @@ async function upload(file, owner = draft, target = modalProduct) {
         "Content-Type": file.type || "application/octet-stream",
         "X-Campaign-Token": $('meta[name="campaign-token"]').content,
         "X-Campaign-Id": owner.campaign_id,
+        "X-Original-Filename": encodeURIComponent(file.name),
         "X-Asset-Name": encodeURIComponent(target.name || file.name),
         "X-Image-Role": "product",
         "X-Source-Role": target.treatment === "prepared" ? "prepared_product" : "finished_scene",
@@ -783,6 +787,7 @@ async function upload(file, owner = draft, target = modalProduct) {
       target.localFile = file;
       target.localImage = URL.createObjectURL(file);
     } else {
+      if (result.display_name) (model.photo_names ??= {})[result.reference] = result.display_name;
       target.source.path = result.reference;
       target.image = result.url;
     }
@@ -942,10 +947,11 @@ async function poll(id = draft.campaign_id, runId = model?.run?.id) {
     // Shared Save owns authored buffers. Refresh result facts without replacing
     // a live editor, its input focus, or its pending draft handlers.
     useData(result, { sourceCompletion: runId });
+    let notice = operation.notice;
     if (modal === "stop" && stopTarget?.campaign === id && stopTarget.run === runId) {
       closeModal();
-      toast(result.regeneration?.message || operation.notice || "Production has finished.");
-    } else if (operation.notice) toast(operation.notice);
+      notice = result.regeneration?.message || notice || "Production has finished.";
+    }
     if (page === "review" && studioWorkspace?.campaign === id) {
       // A background completion isn't navigation. Leave the editor and its
       // return-to-gallery history entry intact, including any pending input.
@@ -971,7 +977,8 @@ async function poll(id = draft.campaign_id, runId = model?.run?.id) {
         return;
       }
     }
-    if (operation.notice) showNewProductionFailure();
+    // A recovery dialog already explains the outcome. Use a toast only as a fallback.
+    if (notice && !(operation.notice && showNewProductionFailure())) toast(notice);
   } catch (error) {
     if (current()) {
       toast(error.message);
@@ -1036,6 +1043,7 @@ document.addEventListener("keydown", (event) => {
       : (index + (event.shiftKey ? -1 : 1) + controls.length) % controls.length;
   controls[next].focus();
 });
+window.addEventListener("pagehide", () => rememberPendingRename());
 window.addEventListener("beforeunload", (event) => {
   if (window.MotifSave?.refreshing()) return;
   if (projectQueue?.isDirty() || studioSave?.dirty() || pendingProductUpload ||
@@ -1714,8 +1722,10 @@ document.addEventListener("keydown", event => {
       await openCampaign(
         document.body.dataset.campaign,
         document.body.dataset.page,
+        typeof history === "undefined" ? null : studioLocation?.gallery || history.state?.view?.gallery,
       );
       await restoreStudioNavigation(studioLocation);
+      restorePendingRename();
     } else {
       const intent = new URLSearchParams(location.search).get("action");
       render();

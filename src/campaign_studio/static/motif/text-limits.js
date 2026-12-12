@@ -100,6 +100,21 @@
     }
     const descriptions = new Set((input.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean));
     descriptions.add(id);
+    if (purpose === "campaign_name" && input.parentElement.after) {
+      const hintId = id + "-hint";
+      let hint = document.getElementById(hintId);
+      if (over && !hint) {
+        hint = document.createElement("small");
+        hint.id = hintId;
+        hint.className = "mf-campaign-limit";
+        hint.setAttribute("aria-hidden", "true");
+        hint.textContent = `Use ${limit.toLocaleString()} characters or fewer.`;
+        input.parentElement.after(hint);
+      }
+      if (hint) hint.hidden = !over;
+      if (over) descriptions.add(hintId);
+      else descriptions.delete(hintId);
+    }
     input.setAttribute("aria-describedby", [...descriptions].join(" "));
     if (spoken && (over || wasInvalid))
       announce(over ? `${contract.labels[purpose]}: ${length.toLocaleString()} of ${limit.toLocaleString()} characters. Shorten this field.` : `${contract.labels[purpose]} is within the limit.`);

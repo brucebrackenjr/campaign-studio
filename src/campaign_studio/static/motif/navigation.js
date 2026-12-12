@@ -8,7 +8,8 @@ function navigationPath() {
 }
 function navigationView() {
   return { page, campaign: draft?.campaign_id, tab, lang, reviewTab: reviewTab === "product" ? "products" : reviewTab,
-    selected: [...selected], formats: [...formats], imageMarket, pageNum, filter };
+    selected: [...selected], formats: [...formats], imageMarket, pageNum, filter,
+    gallery: page === "review" && typeof currentStudioGallery === "function" ? currentStudioGallery() : null };
 }
 function retainNavigationView() {
   if (!navigationBusy && history.state?.motifIndex === navigationIndex)
@@ -38,6 +39,7 @@ async function restoreNavigation(view) {
   tab = view.tab; lang = view.lang;
   reviewTab = view.reviewTab; selected = [...view.selected]; formats = [...view.formats];
   imageMarket = view.imageMarket; pageNum = view.pageNum; filter = view.filter;
+  if (page === "review" && view.gallery) restoreStudioGallery(validatedStudioGallery(view.gallery));
   render();
   return true;
 }

@@ -312,7 +312,7 @@ function campaignNeedsImage() {
     : !model?.source_urls?.[product.id] && !model?.concept_previews?.[product.id] &&
       (product.source?.role === "concept" || !product.source?.path));
 }
-async function openCampaign(id, target = null) {
+async function openCampaign(id, target = null, gallery = null) {
   if (typeof retainNavigationView === "function") retainNavigationView();
   closeModal();
   try {
@@ -342,12 +342,15 @@ async function openCampaign(id, target = null) {
   if (page === "review" && model.project?.authored.ui_context?.page !== "review") {
     reviewTab = "products";
   }
+  const savedGallery = page === "review" && gallery ? validatedStudioGallery(gallery) : null;
+  if (savedGallery) restoreStudioGallery(savedGallery);
   if (!model.project?.authored.ui_context?.tab) tab = "campaign";
   closeModal({ retain: false });
   clearToast();
   updateURL();
   render();
-  await reopenProjectEditor(model.project?.authored.ui_context);
+  const context = model.project?.authored.ui_context;
+  await reopenProjectEditor(savedGallery && context ? { ...context, language: savedGallery.lang } : context);
   if (!operation?.active && operation?.notice_code === "storage_capacity")
     showNewProductionFailure();
   if (operation?.active) setTimeout(() => poll(id, runId), 700);

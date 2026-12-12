@@ -28,13 +28,18 @@ async function restoreStudioNavigation(context) {
   currentProduct = product; currentFormat = context.format; lang = context.language;
   await openStudioWorkspace(context.mode);
   if (studioWorkspace?.campaign !== context.campaign || studioWorkspace.product !== context.product) return false;
-  const gallery = context.gallery;
+  studioGalleryReturn = validatedStudioGallery(context.gallery) || studioGalleryReturn;
+  studioWorkspace?.scene?.setMode(context.mode, context.block);
+  retainStudioNavigation();
+  return true;
+}
+function validatedStudioGallery(gallery) {
   if (gallery?.campaign === C.id && ["products", "overview", "compare"].includes(gallery.reviewTab) &&
       Array.isArray(gallery.products) && gallery.products.length === 2 &&
       Array.isArray(gallery.formats) && gallery.formats.length === 2 &&
       gallery.formats.every(f => Number.isInteger(f) && FMT[f])) {
     const indices = gallery.products.map(id => C.products.findIndex(item => item.id === id));
-    studioGalleryReturn = {
+    return {
       campaign: C.id, reviewTab: gallery.reviewTab,
       selected: indices.map((index, i) => index < 0 ? Math.min(i, C.products.length - 1) : index),
       products: gallery.products, formats: gallery.formats,
@@ -44,20 +49,22 @@ async function restoreStudioNavigation(context) {
       lang: C.markets.includes(gallery.lang) ? gallery.lang : lang,
     };
   }
-  studioWorkspace?.scene?.setMode(context.mode, context.block);
-  retainStudioNavigation();
-  return true;
+  return null;
 }
-function retainStudioGallery() {
-  if (reviewTab !== "product") studioGalleryReturn = {
+function currentStudioGallery() {
+  if (reviewTab === "product") return studioGalleryReturn;
+  return {
     campaign: C.id, reviewTab, selected: [...selected], formats: [...formats],
     products: selected.map(index => C.products?.[index]?.id), imageMarket, pageNum, filter, lang,
   };
 }
-function restoreStudioGallery() {
-  if (studioGalleryReturn?.campaign === C.id) {
-    ({ reviewTab, imageMarket, pageNum, filter, lang } = studioGalleryReturn);
-    selected = [...studioGalleryReturn.selected]; formats = [...studioGalleryReturn.formats];
+function retainStudioGallery() {
+  studioGalleryReturn = currentStudioGallery();
+}
+function restoreStudioGallery(gallery = studioGalleryReturn) {
+  if (gallery?.campaign === C.id) {
+    ({ reviewTab, imageMarket, pageNum, filter, lang } = gallery);
+    selected = [...gallery.selected]; formats = [...gallery.formats];
   } else reviewTab = "products";
 }
 // One target's verified preview work lives only for this Studio visit. A new

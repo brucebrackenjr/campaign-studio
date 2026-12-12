@@ -372,7 +372,7 @@ function restoreProjectControls({ preserveModal = false } = {}) {
   const contexts = [];
   if (page === "campaign") contexts.push([`brief/${tab}/${lang}`, $("#main")]);
   const key = projectFormKey();
-  if (key && !preserveModal) contexts.push([key, imageEditorRoot()]);
+  if (key && !preserveModal) contexts.push([key, key === "rename" ? $("#overlay") : imageEditorRoot()]);
   for (const [name, root] of contexts) {
     projectFieldDefaults[name] = projectFormValues(root);
     restoreProjectFormValues(root, projectBuffers.form_drafts.fields?.[name]);
@@ -387,7 +387,8 @@ function captureProject() {
     captureProjectFields(`brief/${tab}/${lang}`, $("#main"));
   }
   const formKey = projectFormKey();
-  if (formKey && modal !== "inspect" && !(typeof studioWorkspace !== 'undefined' && studioWorkspace?.scene)) captureProjectFields(formKey, imageEditorRoot());
+  if (formKey === "rename") captureProjectFields(formKey, $("#overlay"));
+  else if (formKey && modal !== "inspect" && !(typeof studioWorkspace !== 'undefined' && studioWorkspace?.scene)) captureProjectFields(formKey, imageEditorRoot());
   if (forms.fields && !Object.keys(forms.fields).length) delete forms.fields;
   const captured = {
     brief: copy(draft),
@@ -666,6 +667,40 @@ async function withProjectApply(operation) {
   if (!owner) throw new Error(projectQueue?.getSaveState().validationMessage || "Keep this tab open and finish saving the current work before applying images.");
   try { return await operation(); }
   finally { projectQueue.release(owner); }
+}
+
+// Bridge only the interval before the normal rename draft save reaches
+// SQLite. A reload can restore the field once, never submit a rename.
+const renameRecoveryKey = "motif.pendingRename";
+function rememberPendingRename() {
+  try {
+    sessionStorage.removeItem(renameRecoveryKey);
+    const field = modal === "rename" && $("#rename-name");
+    const workspace = $('meta[name="campaign-workspace"]')?.content;
+    if (!field || !workspace || !projectQueue?.isDirty() || window.MotifSave?.refreshing() ||
+        projectQueue.getSaveState().phase === "conflict") return;
+    sessionStorage.setItem(renameRecoveryKey, JSON.stringify({
+      workspace, campaign: draft.campaign_id, page, version: projectQueue.version(), name: field.value,
+    }));
+  } catch { /* Private storage may be unavailable. The unload warning still applies. */ }
+}
+function restorePendingRename() {
+  let saved;
+  try {
+    saved = JSON.parse(sessionStorage.getItem(renameRecoveryKey));
+    sessionStorage.removeItem(renameRecoveryKey);
+  } catch { return; }
+  if (!saved || performance.getEntriesByType("navigation")[0]?.type !== "reload" ||
+      !draft || saved.workspace !== $('meta[name="campaign-workspace"]')?.content ||
+      saved.campaign !== draft.campaign_id || saved.page !== page ||
+      saved.version !== projectQueue?.version() || typeof saved.name !== "string" ||
+      (modal && modal !== "rename")) return;
+  if (!modal) openModal("rename");
+  const field = $("#rename-name");
+  if (!field || field.value === saved.name) return;
+  field.value = saved.name;
+  MotifTextLimits.update(field);
+  projectChanged();
 }
 
 async function reopenProjectEditor(context = {}) {

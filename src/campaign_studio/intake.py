@@ -3,6 +3,7 @@
 import copy
 import io
 import re
+import unicodedata
 import warnings
 from contextlib import suppress
 from datetime import date
@@ -48,6 +49,15 @@ class EditableBrief(Brief):
     """An empty product list is a saved draft, never a production-ready brief."""
 
     products: list[Product] = Field(max_length=5)
+
+
+def _photo_display_name(filename):
+    """A label only. Storage and ownership always use Motif's generated name."""
+    if not isinstance(filename, str):
+        return None
+    name = filename.replace("\\", "/").rsplit("/", 1)[-1]
+    name = "".join(ch for ch in name if unicodedata.category(ch) not in {"Cc", "Cf", "Cs"}).strip()
+    return name if name not in {"", ".", ".."} and len(name) <= 255 else None
 
 
 class Intake:
@@ -155,15 +165,34 @@ class Intake:
         return {"width": dimensions[0], "height": dimensions[1], "type": kind, "opaque": opaque}
 
     def upload(
-        self, payload, content_type, campaign_id=None, role=None, label=None, source_role=None
+        self,
+        payload,
+        content_type,
+        campaign_id=None,
+        role=None,
+        label=None,
+        source_role=None,
+        original_filename=None,
     ):
         with self.storage.exclusive_run():
             from campaign_studio.cleanup import require_campaign_available
 
             require_campaign_available(self.storage, campaign_id)
-            return self._upload(payload, content_type, campaign_id, role, label, source_role)
+            return self._upload(
+                payload, content_type, campaign_id, role, label, source_role, original_filename
+            )
 
-    def _upload(self, payload, content_type, campaign_id, role=None, label=None, source_role=None):
+    def _upload(
+        self,
+        payload,
+        content_type,
+        campaign_id,
+        role=None,
+        label=None,
+        source_role=None,
+        original_filename=None,
+    ):
+        display_name = _photo_display_name(original_filename) if role == "product" else None
         details = self.validate_upload(payload, role, source_role)
         kind = details["type"]
         self.storage.require_capacity(len(payload) * 2)
@@ -183,7 +212,10 @@ class Intake:
                 if db.execute("SELECT 1 FROM uploads WHERE name=?", (name,)).fetchone():
                     continue
                 project.claim(reference, db)
-                db.execute("INSERT INTO uploads(name,reference) VALUES (?,?)", (name, reference))
+                db.execute(
+                    "INSERT INTO uploads(name,reference,display_name) VALUES (?,?,?)",
+                    (name, reference, display_name),
+                )
             try:
                 self.storage.write_new(reference, payload)
                 break
@@ -205,6 +237,7 @@ class Intake:
             raise StorageError("A new upload identity could not be reserved. Try again.")
         return {
             **details,
+            **({"display_name": display_name} if display_name else {}),
             "reference": reference,
             "url": f"/uploads/{quote(PurePosixPath(reference).name, safe='')}",
             **(
@@ -220,7 +253,9 @@ class Intake:
             ),
         }
 
-    def add_product(self, workspace, campaign_id, version, base, product, payload):
+    def add_product(
+        self, workspace, campaign_id, version, base, product, payload, original_filename=None
+    ):
         """Add a photo and its new product in one request; failed saves release only this upload."""
         from campaign_studio.authored import AuthoredProjects, AuthoredSave, attachment_paths
         from campaign_studio.cleanup import require_campaign_available
@@ -274,7 +309,13 @@ class Intake:
             new_directories = [path for path in new_directories if not path.exists()]
             try:
                 uploaded = self._upload(
-                    payload, "", campaign_id, "product", value["name"], source["role"]
+                    payload,
+                    "",
+                    campaign_id,
+                    "product",
+                    value["name"],
+                    source["role"],
+                    original_filename,
                 )
                 reference = uploaded["reference"]
                 value["source"]["path"] = reference

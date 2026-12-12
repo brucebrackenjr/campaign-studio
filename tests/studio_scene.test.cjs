@@ -432,7 +432,8 @@ for (const arrival of ["before request", "during response"])
 test("persistent resize handles announce the selected logo, headline, or CTA", (t) => {
   const { scene, globals } = harness(t);
   scene.ready = true;
-  const label = {};
+  const label = { style: {}, getBoundingClientRect: () => ({ width: 70, height: 18 }) };
+  scene.output = { getBoundingClientRect: () => ({ width: 400, height: 300 }) };
   const handles = ["nw", "ne", "sw", "se"].map(corner => ({
     dataset: { mfCorner: corner }, setAttribute(name, value) { this[name] = value; },
   }));
@@ -565,4 +566,14 @@ test("terminal recovery leaves real conflicts, unchanged versions, and closed sc
     scene.productionFinished();
     assert.equal(timers.size, 0, mode);
   }
+});
+
+test("editor labels avoid the neighboring headline, edges, and crowded artwork", () => {
+  const frame = { left: 100, top: 90, width: 100, height: 30 };
+  const badge = { width: 80, height: 20 }, canvas = { width: 220, height: 200 };
+  const headline = { left: 40, top: 50, width: 165, height: 35 };
+  assert.deepEqual(geometry.labelPosition(frame, badge, canvas, [headline]), { left: 0, top: 37 });
+  const corner = { left: 195, top: 175, width: 25, height: 25 };
+  assert.deepEqual(geometry.labelPosition(corner, badge, canvas, []), { left: -55, top: -27 });
+  assert.equal(geometry.labelPosition({ ...canvas, left: 0, top: 0 }, badge, canvas, []), null);
 });

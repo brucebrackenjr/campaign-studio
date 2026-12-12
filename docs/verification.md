@@ -1,6 +1,6 @@
 # Verification
 
-Motif 0.4.1 saves editing instructions throughout the workflow and creates finished images for download. The checks below cover that distinction, the files delivered to a producer, and the packaged installation.
+Motif 0.4.2 saves editing instructions throughout the workflow and creates finished images for download. The checks below cover that distinction, the files delivered to a producer, and the packaged installation.
 
 ## Repeatable local checks
 
@@ -21,6 +21,15 @@ uv run --locked campaign-studio sample-run --replay --data-dir ./motif-check-dat
 The check commands use separate ordinary campaign records and require no provider key. The synthetic two-product case composes 12 outputs and corrects six. The three-product, one-market case produces nine. Saved-source replay composes 12, corrects six, reopens storage, and exports with zero new attempts. A missing or changed replay master is refused locally instead of triggering a purchase.
 
 JavaScript tests use Node’s built-in runner without npm dependencies. Provider and configuration failure tests use dummy credentials and controlled transport. Do not point development checks at a workspace containing work you want to keep.
+
+## Version 0.4.2 checks
+
+- In Autumn, reload All Images on page two. Check the filters and both Compare choices, then open the editor, refresh, and return. Check browser Back after visiting Production.
+- In Winter, select the call to action on the square sleigh blanket. Check the neighboring headline and the resize handles. Compare downloaded pixels with the prior build.
+- Try a 26-character campaign name, then shorten it to 25. Reload while renaming and verify that cancel keeps the previous name.
+- Attach a photo, reopen its product, and check the original filename. Repeat with a new product and a workspace from the previous release.
+- Use a simulated provider failure with a delayed status read. Confirm that a late Stop shows one recovery dialog and makes no additional generation request.
+- On the five-product gallery, check that each small square and its cover use one preview request. Record cold and repeat visits separately.
 
 ## Version 0.4.1 verification
 

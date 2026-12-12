@@ -756,7 +756,18 @@ class StudioScene {
     this.selection.classList.toggle("is-top-edge", frame.top < 24);
     const label =
       id === "logo" ? "Logo" : id === "message" ? "Headline" : "Call to action";
-    $(".mf-direct-label", this.selection).textContent = label;
+    const badge = $(".mf-direct-label", this.selection);
+    if (badge.textContent !== label) badge.textContent = label;
+    const position = MotifSceneGeometry.labelPosition(
+      frame, badge.getBoundingClientRect(), this.output.getBoundingClientRect(),
+      ["message", "cta", "logo"].filter(other => other !== id).map(other => this.selectionFrame(other)),
+    );
+    badge.style.visibility = position ? "" : "hidden";
+    if (position) {
+      badge.style.bottom = "auto";
+      badge.style.left = `${position.left}px`;
+      badge.style.top = `${position.top}px`;
+    }
     this.selection.setAttribute(
       "aria-label",
       `${label}. Arrow keys move; Shift moves ten pixels.`,

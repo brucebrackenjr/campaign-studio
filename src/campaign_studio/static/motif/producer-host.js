@@ -2,6 +2,13 @@
 
 // The reusable view has no persistence or request path. These bindings reuse
 // the campaign queue, product dialog, current-output editors, and plan actions.
+function productPhotoName(path) {
+  if (!path) return "";
+  const label = typeof model !== "undefined" && model?.photo_names?.[path];
+  // Legacy workspaces never recorded the source filename. Keep a readable
+  // label without presenting the storage token as part of the user's name.
+  return label || path.split("/").pop().replace(/-[a-f0-9]{32}(?=\.(png|jpe?g)$)/i, "");
+}
 function productPhotoView(product) {
   const current = product.source.path ? product.source : null;
   const retained = current ? { source: current, url: assetURL(current.path, product.id) }
@@ -12,9 +19,9 @@ function productPhotoView(product) {
     mode: concept ? "concept" : "photo",
     description: concept ? product.source.description || product.description : product.description,
     image: concept ? null : product.localImage || (current ? product.image || retained?.url : null),
-    filename: product.localFile?.name || current?.path?.split("/").pop() || "",
+    filename: product.localFile?.name || productPhotoName(current?.path),
     previousImage: retained?.url || null,
-    previousFilename: retained?.source.path?.split("/").pop() || "",
+    previousFilename: productPhotoName(retained?.source.path),
   };
 }
 
@@ -159,8 +166,9 @@ function studioView() {
     id: product.id, name: product.name,
     sourceAvailable: !!model.editable_products?.[product.id] || !!model.source_urls?.[product.id] ||
       (model.concept_preview_version === model.version && !!model.concept_previews?.[product.id]),
+    // The small square reuses the card's already decoded square cover.
     thumbnails: Object.fromEntries(C.markets.flatMap(language => FMT.map((format, f) =>
-      [`${MARKET[language]}|${format.ratio}`, outputFor(index, language, f)?.thumbnail_url || null]))),
+      [`${MARKET[language]}|${format.ratio}`, format.ratio === "1:1" ? null : outputFor(index, language, f)?.thumbnail_url || null]))),
     outputs: Object.fromEntries(C.markets.flatMap(language => FMT.map((format, f) =>
       [`${MARKET[language]}|${format.ratio}`, outputFor(index, language, f)?.gallery_url || outputFor(index, language, f)?.url || null]))),
   }));

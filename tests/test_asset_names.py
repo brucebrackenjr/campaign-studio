@@ -81,7 +81,7 @@ def test_legacy_upload_names_remain_readable_without_uncontrolled_paths(ui):
     payload = image_bytes()
     project.write(ref, payload)
     with workspace.storage.connect() as db:
-        db.execute("INSERT INTO uploads VALUES (?,?)", (name, ref))
+        db.execute("INSERT INTO uploads(name,reference) VALUES (?,?)", (name, ref))
     assert project.upload_name(ref) == name
     assert client.get("/uploads/" + name).content == payload
     for unsafe in ["../" + name, "../Lantern-" + name, "NUL-" + name, "x/" + name]:
@@ -187,4 +187,36 @@ def test_long_matching_product_labels_keep_their_frozen_input_identity(ui):
     assert all(re.fullmatch(r"a{80}-[a-f0-9]{12}\.png", name) for name in names)
     assert all(
         workspace.storage.path(asset.reference).is_file() for asset in frozen.assets.values()
+    )
+
+
+def test_display_names_stay_separate_from_owned_names_and_legacy_rows(ui):
+    client, workspace = ui
+    campaign, _ = Intake(workspace.storage).new()
+    name = "Neige 雪 #1.png"
+    response = client.post(
+        "/api/uploads",
+        content=image_bytes(),
+        headers={
+            "content-type": "image/png",
+            "X-Campaign-Id": campaign,
+            "X-Image-Role": "product",
+            "X-Asset-Name": "Lantern",
+            "X-Original-Filename": quote("C:\\folder\\\u202e" + name, safe=""),
+        },
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["display_name"] == name
+    assert name not in data["reference"]
+    with workspace.storage.connect() as db:
+        assert (
+            db.execute(
+                "SELECT display_name FROM uploads WHERE reference=?", (data["reference"],)
+            ).fetchone()[0]
+            == name
+        )
+    assert client.get(data["url"]).content == image_bytes()
+    assert "display_name" not in Intake(workspace.storage).upload(
+        image_bytes(), "image/png", campaign, "product", "Lantern"
     )

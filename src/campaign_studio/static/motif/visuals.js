@@ -3,7 +3,7 @@
 // Bounded, decoded presentation reuse. This cache never authorizes a save or export.
 const MotifVisuals = (() => {
   const entries = new Map(),
-    jobs = [],
+    visible = new Map(), prefetch = new Map(),
     nodeKeys = new WeakMap();
   let running = 0,
     bytes = 0,
@@ -101,8 +101,12 @@ const MotifVisuals = (() => {
   for (const type of ["input", "click"])
     window.addEventListener?.(type, resumeAfterPrompt, { capture: true, passive: true });
   function pump() {
-    while (!suspended && running < 3 && jobs.length) {
-      const job = jobs.shift();
+    // Visit mounted cards in reading order. Promote queued prefetch work
+    // when it becomes visible without starting another decode for the same key.
+    while (!suspended && running < 3 && (visible.size || prefetch.size)) {
+      const queue = visible.size ? visible : prefetch;
+      const [id, job] = queue.entries().next().value;
+      queue.delete(id);
       running++;
       job().finally(() => {
         running--;
@@ -114,6 +118,10 @@ const MotifVisuals = (() => {
     const id = key(url);
     if (entries.has(id)) {
       const entry = entries.get(id);
+      if (priority && prefetch.has(id)) {
+        visible.set(id, prefetch.get(id));
+        prefetch.delete(id);
+      }
       entries.delete(id);
       entries.set(id, entry);
       return entry;
@@ -161,8 +169,7 @@ const MotifVisuals = (() => {
           reject(error);
         }
       };
-      if (priority) jobs.unshift(job);
-      else jobs.push(job);
+      (priority ? visible : prefetch).set(id, job);
     });
     // Prefetch is best effort; an actual visible image offers its normal retry on revisit.
     entry.ready.catch(() => {});

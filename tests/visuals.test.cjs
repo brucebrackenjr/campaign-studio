@@ -275,3 +275,22 @@ test("a retained page can resume previews by activating a control without editin
   await queued.ready;
   assert.equal(requests.length, 1);
 });
+
+test("visible previews start in reading order and promote pending prefetch only once", async () => {
+  const { visuals, context } = cache();
+  const requests = [], releases = [];
+  const response = { ok: true, blob: async () => ({ type: "image/png", size: 64 }) };
+  context.fetch = async url => {
+    requests.push(url);
+    if (url.startsWith("/pending/")) await new Promise(resolve => releases.push(resolve));
+    return response;
+  };
+  const loading = [1, 2, 3].map(n => visuals.load("/pending/" + n));
+  const later = visuals.load("/later"), queued = visuals.load("/queued");
+  const first = visuals.load("/first", true);
+  assert.equal(queued, visuals.load("/queued", true));
+  const last = visuals.load("/last", true);
+  releases.forEach(resolve => resolve());
+  await Promise.all([...loading, later, queued, first, last].map(entry => entry.ready));
+  assert.deepEqual(requests.slice(3), ["/first", "/queued", "/last", "/later"]);
+});

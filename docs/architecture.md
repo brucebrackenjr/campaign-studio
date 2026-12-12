@@ -1,6 +1,6 @@
 # How Motif works
 
-This document describes Motif 0.4.1. Motif runs on the producer’s computer and opens in a browser. The browser displays the campaign and editing controls. A Python application on the same computer saves changes, reads photographs and logos, and creates image previews and downloads.
+This document describes Motif 0.4.2. Motif runs on the producer’s computer and opens in a browser. The browser displays the campaign and editing controls. A Python application on the same computer saves changes, reads photographs and logos, and creates image previews and downloads.
 
 There are two different kinds of image creation. **OpenAI can create a missing product photograph after the producer confirms a paid request. Pillow combines an existing photograph with text and a logo to make the finished ads locally.** Editing a headline, moving a logo, and downloading a campaign do not ask OpenAI for another photograph.
 
@@ -60,6 +60,8 @@ One `Workspace` folder holds the saved work for this installation. It contains o
 
 Folders are created when needed. A campaign created from scratch has no imported brief to preserve, so Motif does not invent an `original.json` file for it. Current editing creates no permanent `Outputs/`, `Exports/`, or ZIP archive. It also creates no separate working `draft.json`, `plan.json`, or `manifest.json` files beside the images.
 
+The optional `uploads.display_name` column stores the basename of a newly attached product photo for display. Existing records keep a null value. Motif uses the owned reference for every file read, write, and export.
+
 Uploaded files have readable names followed by unique identifiers, such as `leaflight-lantern-<identifier>.png`. The name helps a person recognize the file; the identifier distinguishes separate uploads with the same name. Moving text or changing the crop does not rename the photograph.
 
 Each campaign also has a permanent ID. Two campaigns can share a display name without sharing files or settings. Renaming a campaign does not change its ID, folder, or browser address.
@@ -108,6 +110,10 @@ Motif builds a preview from the current settings, original photograph, and logo.
 Dragging, framing, and color changes redraw locally. Wording and font changes obtain updated Pillow text layers; resizing provides immediate scaled feedback before adopting the exact raster at its new font size. After a first logo attachment, the existing composition remains visible while the new artwork and layer packet load. **Retry preview** recovers failed layer requests without discarding proposed edits. Late responses cannot replace a newer target or input sequence. Temporary previews do not create permanent finished PNGs.
 
 The scene owns one save queue across all tools. Its request combines changed wording, layout, artwork, and description under the existing campaign version check. Acknowledgements update the saved baseline without replacing newer local input. An uncertain retry retains the exact original request. Changing format, market, or page waits for pending saves; merely selecting another tool does not.
+
+The Studio gallery records the tab, language, market, availability filter, page number, comparison product IDs, and formats in browser history. On reload, Studio checks them against the current campaign and clamps the page to the available results. Product cards reuse the square cover for the small square tile. Mounted previews take priority over idle prefetch work in the three-request queue.
+
+On page exit, the browser can hold one pending rename in session storage for a reload. Recovery checks the workspace, campaign, page, and saved version before reopening the field. Only an explicit save applies the name.
 
 The browser history entry also retains the active product ID, language, format, tool, and text block. Refresh loads the campaign from the server, validates that this navigation target still exists and is editable, and restores the editor. This tab-specific location contains no draft edits or version marker and causes no campaign write. Leaving the editor clears it.
 

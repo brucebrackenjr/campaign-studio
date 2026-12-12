@@ -124,6 +124,8 @@ class State:
                 CREATE INDEX IF NOT EXISTS uploads_campaign ON file_owners(campaign_id);
                 CREATE INDEX IF NOT EXISTS cleanup_campaign ON cleanup_intents(campaign_id);
             """)
+            if "display_name" not in {row[1] for row in db.execute("PRAGMA table_info(uploads)")}:
+                db.execute("ALTER TABLE uploads ADD COLUMN display_name TEXT")
             if "plan_json" not in {row[1] for row in db.execute("PRAGMA table_info(revisions)")}:
                 db.execute("ALTER TABLE revisions ADD COLUMN plan_json TEXT")
                 db.execute("ALTER TABLE revisions ADD COLUMN manifest_json TEXT")

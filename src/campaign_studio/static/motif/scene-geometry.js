@@ -87,6 +87,25 @@
       ],
     };
   }
-  scope.MotifSceneGeometry = { hitTest, move, resize };
+  // All rectangles are in screen pixels, independent of export coordinates.
+  function labelPosition(frame, size, canvas, obstacles) {
+    const gap = 7, {width, height} = size;
+    const x = clamp(frame.left, 0, canvas.width - width);
+    const y = clamp(frame.top, 0, canvas.height - height);
+    const above = frame.top - gap - height, below = frame.top + frame.height + gap;
+    const end = clamp(frame.left + frame.width - width, 0, canvas.width - width);
+    for (const [left, top] of [
+      [x, above], [x, below], [end, above], [end, below],
+      [frame.left + frame.width + gap, y], [frame.left - gap - width, y],
+    ]) {
+      if (left < 0 || top < 0 || left + width > canvas.width || top + height > canvas.height) continue;
+      if (obstacles.some(box => box && left < box.left + box.width + 2 &&
+          left + width + 2 > box.left && top < box.top + box.height + 2 &&
+          top + height + 2 > box.top)) continue;
+      return { left: left - frame.left, top: top - frame.top };
+    }
+    return null;
+  }
+  scope.MotifSceneGeometry = { hitTest, move, resize, labelPosition };
   if (typeof module !== "undefined") module.exports = scope.MotifSceneGeometry;
 })(typeof window === "undefined" ? globalThis : window);

@@ -137,7 +137,7 @@ function productionContext() {
     return { id: product.id, name: product.name,
       description: concept ? product.source.description : product.description,
       mode: concept ? "concept" : "photo", image, sourceLabel,
-      filename: product.source.path?.split("/").pop() || "", requested,
+      filename: productPhotoName(product.source.path), requested,
       regeneratable: !active && !pending && !!model.regeneratable_products?.includes(product.id),
       outputSummary: model.composition_version
         ? saved ? `${saved} ${saved === 1 ? "preview" : "previews"}` : "No preview available"
@@ -234,7 +234,9 @@ function showNewProductionFailure() {
     code,
   ]);
   if (!message || shownProductionFailures.has(identity)) return;
-  if (showProductionIssue(code, message)) shownProductionFailures.add(identity);
+  if (!showProductionIssue(code, message)) return false;
+  shownProductionFailures.add(identity);
+  return true;
 }
 
 function dataRow(label, value) {
