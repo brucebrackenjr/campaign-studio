@@ -126,7 +126,11 @@
       update(input);
       const purpose = input.dataset?.lengthPurpose || contract.fields[id];
       if (purposeIssue(purpose, input.value)) {
-        input.focus(); input.reportValidity(); return false;
+        input.focus();
+        // Keep the campaign counter and its accessible hint in view.
+        const hint = purpose === "campaign_name" && document.getElementById(id + "-length-hint");
+        if (!hint || hint.hidden) input.reportValidity();
+        return false;
       }
     }
     return true;

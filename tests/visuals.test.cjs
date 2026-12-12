@@ -165,7 +165,10 @@ test("failed preview requests do not poison subsequent requests", async () => {
   assert.equal(requests.length, 2);
 });
 
-test("a mounted image is retained for an unchanged partial refresh and replaced for same-URL changed bytes", async () => {
+for (const [view, url] of [
+  ["Studio", visual()],
+  ["Production", "/campaigns/campaign/sources/p/1x1"],
+]) test(`${view} retains unchanged photos and replaces mounted images when bytes change at a stable URL`, async () => {
   const { visuals, context, requests } = cache();
   const root = { current: null };
   class Node {
@@ -193,25 +196,39 @@ test("a mounted image is retained for an unchanged partial refresh and replaced 
   context.page = "editor";
   root.current = new Node();
   root.current.isConnected = true;
-  root.current.setAttribute("data-visual-url", visual());
+  root.current.setAttribute("data-visual-url", url);
   visuals.mount(root);
-  await visuals.load(visual()).ready;
+  await visuals.load(url).ready;
   await new Promise((resolve) => setImmediate(resolve));
   const first = root.current;
   assert.equal(first.dataset.visualMounted, "true");
   assert.equal(requests.length, 1);
+  context.model.version = "unrelated-save";
   visuals.mount(root);
   assert.equal(root.current, first);
   assert.equal(requests.length, 1);
   context.model.visual_sources.p = "replacement-at-same-path";
   visuals.mount(root);
-  await visuals.load(visual()).ready;
+  await visuals.load(url).ready;
   await new Promise((resolve) => setImmediate(resolve));
   assert.notEqual(root.current, first);
   assert.equal(first.isConnected, false);
-  assert.equal(root.current.dataset.visualUrl, visual());
+  assert.equal(root.current.dataset.visualUrl, url);
   assert.equal(root.current.dataset.visualMounted, "true");
   assert.equal(requests.length, 2);
+});
+
+test("a delayed Production response cannot fill the old cache slot after a photo change", async () => {
+  const { visuals, context } = cache();
+  const url = "/campaigns/campaign/sources/p/1x1";
+  const previous = visuals.load(url);
+  context.model.visual_sources.p = "new-photo";
+  const current = visuals.load(url);
+  await assert.rejects(previous.ready, /superseded/);
+  await current.ready;
+  assert.equal(visuals.load(url), current);
+  context.model.value = { products: [{ id: "p", source: { role: "prepared_product" } }] };
+  assert.notEqual(visuals.load(url), current);
 });
 
 test("a reload pauses queued thumbnails and a restored page can resume them", async () => {

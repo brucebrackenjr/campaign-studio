@@ -128,3 +128,21 @@ test('correcting both wording and length does not restore a removed wording inva
  assert.equal(field.getAttribute('aria-invalid'),null);
  assert.equal(field.getAttribute('data-length-invalid'),null);
 });
+
+test('an inline campaign name hint replaces the popup and still blocks submit',()=>{
+ const h=control();
+ for(const id of ['campaign-name','new-name','rename-name']){
+  const field=id==='campaign-name'?h.input:h.make(id);
+  h.api.update(field);
+  field.parentElement.after=hint=>h.elements.set(hint.id,hint);
+  h.type('W'.repeat(26),field);
+  assert.equal(h.api.guardFields([id]),false);
+  assert.equal(field.focused,true);assert.equal(field.reported,false);
+  assert.equal(field.getAttribute('aria-invalid'),'true');
+  const hint=h.elements.get(id+'-length-hint');
+  assert.equal(hint.hidden,false);assert.match(hint.textContent,/25/);
+  assert.ok(field.getAttribute('aria-describedby').split(' ').includes(hint.id));
+  h.type('W'.repeat(25),field);
+  assert.equal(hint.hidden,true);assert.equal(h.api.guardFields([id]),true);
+ }
+});

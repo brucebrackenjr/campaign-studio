@@ -3,7 +3,7 @@
 - Refresh Studio to return to the same gallery page, filters, and comparison. All Products and All Images share previews across all three formats. Visible previews load in reading order.
 - Selection labels move clear of adjacent text and logos when space allows. Editing handles remain available even when a label cannot fit.
 - Campaign names show a 25-character limit as you type past it. Reloading during a rename can recover the proposed name in the same tab. You still decide whether to save it.
-- Newly attached product photos show their original filenames in the editor. Existing photographs stay in place.
+- Newly attached product photos show their original filenames in the editor. Production shows the new photo as soon as you replace it, even when preparing a generation plan for another product.
 - When generation fails just as you press Stop, the recovery dialog explains the outcome once.
 
 # Motif v0.4.1 – Reliable saves, previews, and downloads

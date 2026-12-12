@@ -18,7 +18,16 @@ const MotifVisuals = (() => {
         return [font, model.visual_fonts?.[font]];
       });
   }
+  // The Production photo route is stable even when planning replaces its file.
+  const productionPhoto = /^\/campaigns\/([^/]+)\/sources\/([^/]+)\/[^/?]+$/;
   function key(url) {
+    const photo = url?.match(productionPhoto);
+    if (photo && photo[1] === C?.id) {
+      const id = photo[2];
+      const source = model?.visual_sources?.[id] || model?.version;
+      const role = model?.value?.products?.find((p) => p.id === id)?.source?.role;
+      return JSON.stringify([url, source, role]);
+    }
     const match = url?.match(
       /\/api\/campaigns\/([^/]+)\/composition\/[^/]+\/(thumbnails|source-thumbnails)\/([^/?]+)(?:\/([^/?]+)\/([^/?]+))?/,
     );
@@ -146,6 +155,8 @@ const MotifVisuals = (() => {
           const response = await fetch(requestURL);
           if (!response.ok) throw new Error("Preview unavailable");
           const blob = await response.blob();
+          if (productionPhoto.test(url) && key(url) !== id)
+            throw new Error("Preview was superseded");
           if (!blob.type.startsWith("image/"))
             throw new Error("Preview unavailable");
           const blobURL = URL.createObjectURL(blob),
@@ -194,6 +205,8 @@ const MotifVisuals = (() => {
       const install = () => {
         if (!placeholder.isConnected || placeholder.dataset.visualUrl !== url)
           return;
+        // A newer plan can target this same mounted card during decoding.
+        if (productionPhoto.test(url) && key(url) !== entry.id) return;
         const node =
           entry.nodes.find((image) => !image.isConnected) ||
           (entry.nodes.length ? entry.image.cloneNode() : entry.image);
@@ -225,7 +238,7 @@ const MotifVisuals = (() => {
         entry.ready
           .then(install)
           .catch(() => {
-            if (placeholder.isConnected)
+            if (placeholder.isConnected && (!productionPhoto.test(url) || key(url) === entry.id))
               placeholder.title =
                 "Preview unavailable. Reopen this view to retry.";
           })

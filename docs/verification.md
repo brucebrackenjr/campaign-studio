@@ -27,7 +27,7 @@ JavaScript tests use Node’s built-in runner without npm dependencies. Provider
 - In Autumn, reload All Images on page two. Check the filters and both Compare choices, then open the editor, refresh, and return. Check browser Back after visiting Production.
 - In Winter, select the call to action on the square sleigh blanket. Check the neighboring headline and the resize handles. Compare downloaded pixels with the prior build.
 - Try a 26-character campaign name, then shorten it to 25. Reload while renaming and verify that cancel keeps the previous name.
-- Attach a photo, reopen its product, and check the original filename. Repeat with a new product and a workspace from the previous release. Prepare a plan while another image is missing and check the name after reloading.
+- Attach a photo, reopen its product, and check the original filename. Repeat with a new product and a workspace from the previous release. Replace the photo with a visibly different image and prepare a plan while another image is missing. Verify the Production card before refreshing, then check the photo and filename again after reloading.
 - Use a simulated provider failure with a delayed status read. Confirm that a late Stop shows one recovery dialog and makes no additional generation request.
 - On the five-product gallery, check that 20 visible image placements share 15 previews. Switch to All Images and verify reuse of matching layouts. Record cold and repeat visits separately.
 
