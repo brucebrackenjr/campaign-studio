@@ -1,3 +1,17 @@
+# Motif v0.4.1 – Reliable saves, previews, and downloads
+
+- Handoff includes newly available images after a wording correction or photo upload. A custom selection, including an empty one, stays fixed until you change it.
+- Partial ZIP confirmations and receipts use the campaign’s full image count and agree about how many images are missing.
+- Production record separates the latest run’s allowance from total campaign attempts and removes the placeholder revision number.
+- Retrying a new campaign or JSON import in the same dialog after a lost reply opens the saved campaign. Connection failures leave the entered details or chosen file available.
+- Studio refreshes a stale preview after a delayed save acknowledgment. A conflicting edit in another window presents one recovery action.
+- After replacing a photo, you can review its existing description in Inspect or Handoff. The old text stays out of reports and downloads until edited or confirmed.
+- A Stop prompt closes when its run finishes. Production shows whether the current photo or its replacement was kept.
+- Darker labels, workflow steps, and controls improve contrast on cream and sage backgrounds.
+- After an editor refresh, Back to Studio restores the originating gallery page, filter, and comparison choices. Reloading also pauses queued thumbnails as the old page closes.
+- Different image subsets receive distinct ZIP and extracted folder names for the same saved campaign.
+- The JSON brief guide identifies the input schema version independently of the application release.
+
 # Motif v0.4.0 – Direct editing and flexible delivery
 
 Motif 0.4.0 keeps its local Python and plain JavaScript architecture while making editing more immediate, campaign creation easier, and delivery more flexible.

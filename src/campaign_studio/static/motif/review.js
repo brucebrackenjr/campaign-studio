@@ -124,6 +124,10 @@ function exportReceiptSummary() {
   const missing = exportReceipt?.missing || 0;
   return `${count} ${unit}, the offline overview, and delivery details were sent to your browser.${missing ? ` ${missing} campaign ${missing === 1 ? "image was" : "images were"} unavailable and ${missing === 1 ? "is" : "are"} listed in the report.` : ""}`;
 }
+function campaignImageCount() {
+  const { metrics, outputs } = model.manifest;
+  return metrics.expected_images ?? metrics.requested_images ?? outputs?.length ?? metrics.completed_images;
+}
 let pendingExport = "zip";
 let pendingExportSelection = null;
 let pendingExportIds = null;
@@ -244,7 +248,7 @@ async function downloadZIP(allowPartial, retryOperationId = null, outputIds = nu
   }
   const target = deliveryPath(), snapshot = deliveryVersion();
   const count = outputIds?.length ?? model.manifest.metrics.completed_images;
-  const missing = outputIds === null ? Math.max(0, (model.manifest.metrics.requested_images ?? count) - count) : 0;
+  const missing = outputIds === null ? Math.max(0, campaignImageCount() - count) : 0;
   const button = $("#overlay [data-action='confirmPartial'], #overlay [data-action='retryExport']") ||
     $("[data-action='exportZip']");
   const label = button?.textContent;
@@ -337,6 +341,7 @@ document.addEventListener("change", event => {
   if (event.target.matches?.("[data-export-select]")) {
     const id = event.target.dataset.exportSelect;
     if (busy) { event.target.checked = handoffSelection.has(id); return; }
+    automaticSelection = false;
     if (event.target.checked) handoffSelection.add(id);
     else handoffSelection.delete(id);
     render();
@@ -358,21 +363,22 @@ function beginHandoffDescriptionSave() {
   const field = $("#image-description"), campaign = C.id;
   if (!canDescribeCreative(currentProduct, lang, currentFormat)) { field.readOnly = true; return; }
   const product = C.products[currentProduct].id, market = MARKET[lang], ratio = FMT[currentFormat].ratio.replace(":", "x");
-  const owner = { field, campaign, product, market, ratio };
+  const owner = { field, campaign, product, market, ratio, confirmed: false };
   const queue = compositionSaveQueue({
-    capture: () => ({ description: field.value || null }),
+    capture: () => ({ description: field.value || null, confirmed: owner.confirmed }),
     send: async attempt => {
       if (!await saveProject()) throw new Error("Finish saving the campaign before saving its description.");
       if (C.id !== campaign) throw new Error("The editing target changed before saving.");
       if (!attempt.request) {
         attempt.path = `/api/campaigns/${campaign}/composition/${model.composition_version || model.version}/metadata/${product}/${market}/${ratio}`;
-        attempt.request = { ...attempt.captured, mode: "current", expected_version: model.metadata.creatives[`${product}/${market}/${ratio}`]?.version || 0 };
+        attempt.request = { description: attempt.captured.description, mode: "current", expected_version: model.metadata.creatives[`${product}/${market}/${ratio}`]?.version || 0 };
       }
       return api(attempt.path, attempt.request);
     },
     accept: async data => {
       if (handoffDescriptionSave?.owner !== owner) return;
       useData(mergeStudioAcknowledgement(model, data), { applied: true });
+      $("#description-review")?.remove();
       render({ preserveModal: true });
     },
     changed: state => {

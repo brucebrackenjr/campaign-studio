@@ -345,7 +345,7 @@ function rulesOnlyResult() {
 function partialExportOmissions() {
   const withheld = currentRuleWithholding().length, other = otherUnavailableOutputs().length;
   if (!withheld)
-    return `This saved version has ${model.manifest.outputs.length - model.manifest.metrics.completed_images} missing images.`;
+    return `This saved version has ${campaignImageCount() - model.manifest.metrics.completed_images} missing images.`;
   return `This saved version has ${withheld} ${withheld === 1 ? "image" : "images"} withheld by current rules${other ? ` and ${other} other unavailable ${other === 1 ? "image" : "images"}` : ""}.`;
 }
 function review() {
@@ -397,7 +397,19 @@ function outputCorrectionNotice(output) {
 }
 let handoffSelection = null;
 let exportSelectionFrozen = false;
-function resetHandoffSelection() { handoffSelection = null; }
+let automaticSelection = true;
+function resetHandoffSelection() {
+  handoffSelection = null;
+  automaticSelection = true;
+}
+function selectAllAvailable() {
+  automaticSelection = true;
+  selectedExportImages();
+}
+function setCustomSelection(ids) {
+  automaticSelection = false;
+  handoffSelection = new Set(ids);
+}
 function focusHandoffSelection() {
   const target = $('[data-action="clearExportSelection"]:not(:disabled)') ||
     $('[data-action="selectExportAll"]:not(:disabled)') || $("#export-selection-status");
@@ -411,7 +423,7 @@ function freezeHandoffSelection(value) {
   }
   const selected = selectedExportImages(), available = (model?.manifest?.outputs || []).filter(selectableExportImage);
   for (const [action, disabled] of [
-    ["selectExportAll", !available.some(output => !handoffSelection.has(output.id))],
+    ["selectExportAll", automaticSelection && !available.some(output => !handoffSelection.has(output.id))],
     ["clearExportSelection", !selected.length], ["removeUnavailableSelection", false],
   ]) {
     const control = $(`[data-action="${action}"]`);
@@ -420,8 +432,12 @@ function freezeHandoffSelection(value) {
 }
 function selectedExportImages() {
   const outputs = model?.manifest?.outputs || [];
-  if (handoffSelection === null)
-    handoffSelection = new Set(outputs.filter(selectableExportImage).map(output => output.id));
+  if (handoffSelection === null || (automaticSelection && !exportSelectionFrozen)) {
+    handoffSelection ??= new Set();
+    for (const output of outputs) {
+      if (selectableExportImage(output)) handoffSelection.add(output.id);
+    }
+  }
   // Never silently drop requested images, even when another view removed them.
   return [...handoffSelection].map(id => outputs.find(output => output.id === id) || { id, url: null });
 }
@@ -437,7 +453,7 @@ function exportSelectionToolbar(visibleIds) {
 <div><strong id="export-selection-status" role="status" tabindex="-1">${selected.length} ${selected.length === 1 ? "image" : "images"} selected${hidden ? ` · ${hidden} outside this view` : ""}</strong>
 ${unavailable ? `<p class="small error">${unavailable} selected ${unavailable === 1 ? "image needs" : "images need"} attention. Fix or remove ${unavailable === 1 ? "it" : "them"} from your selection.</p>` : !selected.length ? '<p class="small muted">Select at least one image to download.</p>' : ""}
 <p class="small muted">Selection spans all pages and filters.</p></div>
-<div class="row wrap">${btn("Select all available", "selectExportAll", "small", !exportSelectionFrozen && available.some(output => !handoffSelection.has(output.id)) ? "" : "disabled")}${btn("Clear selection", "clearExportSelection", "small", !exportSelectionFrozen && selected.length ? "" : "disabled")}${unavailable ? btn("Remove unavailable", "removeUnavailableSelection", "small", exportSelectionFrozen ? "disabled" : "") : ""}</div></div>`;
+<div class="row wrap">${btn("Select all available", "selectExportAll", "small", !exportSelectionFrozen && (!automaticSelection || available.some(output => !handoffSelection.has(output.id))) ? "" : "disabled")}${btn("Clear selection", "clearExportSelection", "small", !exportSelectionFrozen && selected.length ? "" : "disabled")}${unavailable ? btn("Remove unavailable", "removeUnavailableSelection", "small", exportSelectionFrozen ? "disabled" : "") : ""}</div></div>`;
 }
 
 function overviewView(exporting = false) {
@@ -529,6 +545,20 @@ function activityView() {
 
 </div>`;
 }
+function descriptionReviewNotice(images) {
+  const flagged = images.filter(output => {
+    const detail = model.metadata?.creatives?.[output.id];
+    return output.url && detail?.description && detail.reset_reason === "source_changed";
+  });
+  if (!flagged.length) return "";
+  const first = flagged[0];
+  const product = C.products.findIndex(item => item.id === first.product_id);
+  const format = FMT.findIndex(item => item.ratio === first.ratio);
+  const language = C.markets.find(short => MARKET[short] === first.market);
+  return notice(flagged.length === 1 ? "1 description needs review" : `${flagged.length} descriptions need review`,
+    "The photo changed. Only confirmed descriptions travel with these images.", "info",
+    `inspect:${product}:${format}:${language}`, "Check description");
+}
 function handoffLogoNotice() {
   if (model.manifest?.findings?.some(f => f.rule === "logo_presence" && f.severity === "warning"))
     return notice("These images have no logo. You can export them as they are.", "", "", "nav:brand", "Open Brand");
@@ -556,7 +586,7 @@ function handoff() {
 <p class="small muted" style="margin-top:8px">Campaign coverage: ${C.markets.length} ${C.markets.length === 1 ? "market" : "markets"} · 3 formats</p>
 </div>
 <div class="row wrap">${btn("Preview campaign report ↗", "report", "", `data-wording-export="${damaged || empty ? "unavailable" : "available"}" ${damaged || empty || exportBlocked() ? "disabled" : ""}`)}${btn(`Download ZIP · ${selectedImages.length} ${selectedImages.length === 1 ? "image" : "images"} ↓`, "exportZip", "primary", `data-wording-export="${damaged || empty || selectionUnavailable ? "unavailable" : "available"}" ${damaged || empty || selectionUnavailable || exportBlocked() ? "disabled" : ""}`)}</div>
-</section><div data-logo-notice>${handoffLogoNotice()}</div>${wordingNotice()}${layoutNotice()}${unavailableSource() ? sourceRecoveryNotice() : damaged ? notice(`${damaged} saved image ${damaged === 1 ? "file needs" : "files need"} recovery.`, "These files were saved previously but are now missing or changed. Recover from saved sources before packaging this version.", "block", "nav:production", "Open local recovery") : !layoutBlocked && empty && nonRuleOmissions() ? notice("No images are available from this run.", canRecoverCurrentOutputs() ? "Open Production to recover saved source images or review a new AI request. Export creates finished formats from available sources." : "Review the available images. No new request starts automatically.", "info", "nav:production", "Review recovery options") : !layoutBlocked && partial && nonRuleOmissions() ? notice(`${missing} ${missing === 1 ? "output is" : "outputs are"} missing.`, "A whole-campaign download lists the missing images. Select a subset below to download only those images.", "", canRecoverCurrentOutputs() ? "recover" : "nav:production", canRecoverCurrentOutputs() ? "Recover missing work" : "Review recovery options") : ""}<div class="two-col" style="margin-top:24px">
+</section><div data-logo-notice>${handoffLogoNotice()}</div>${descriptionReviewNotice(selectedImages)}${wordingNotice()}${layoutNotice()}${unavailableSource() ? sourceRecoveryNotice() : damaged ? notice(`${damaged} saved image ${damaged === 1 ? "file needs" : "files need"} recovery.`, "These files were saved previously but are now missing or changed. Recover from saved sources before packaging this version.", "block", "nav:production", "Open local recovery") : !layoutBlocked && empty && nonRuleOmissions() ? notice("No images are available from this run.", canRecoverCurrentOutputs() ? "Open Production to recover saved source images or review a new AI request. Export creates finished formats from available sources." : "Review the available images. No new request starts automatically.", "info", "nav:production", "Review recovery options") : !layoutBlocked && partial && nonRuleOmissions() ? notice(`${missing} ${missing === 1 ? "output is" : "outputs are"} missing.`, "A whole-campaign download lists the missing images. Select a subset below to download only those images.", "", canRecoverCurrentOutputs() ? "recover" : "nav:production", canRecoverCurrentOutputs() ? "Recover missing work" : "Review recovery options") : ""}<div class="two-col" style="margin-top:24px">
 <section class="panel">
 <h3>Everything travels together.</h3>
 <div class="file-list">Package contents<br>&nbsp; ├─ index.html &nbsp; <span class="muted">the visual review</span>
@@ -585,9 +615,13 @@ function editorParts(body, foot) {
 }
 function inspectorModal() {
   const p = C.products[currentProduct],
-    f = FMT[currentFormat],
-    key = `${p.id}-${lang}-${currentFormat}`;
+    f = FMT[currentFormat];
   const detail = model.metadata?.creatives?.[`${p.id}/${MARKET[lang]}/${f.ratio.replace(":", "x")}`];
+  const review = detail?.description && detail.reset_reason === "source_changed" &&
+    canDescribeCreative(currentProduct, lang, currentFormat);
+  const keep = page === "handoff"
+    ? btn("Keep this description", "confirmDescription", "small")
+    : '<button type="button" class="btn small" data-scene-action="confirm-description">Keep this description</button>';
   return dialog(
     `${esc(p.name)} · ${f.ratio}`,
     `<div class="large-inspector">
@@ -606,7 +640,9 @@ function inspectorModal() {
 <span>Origin</span>
 <b>${esc(p.origin)}</b>
 </div>
-${area("Accessible image description", "image-description", C.descriptions[key] || "", detail?.reset_reason === "source_changed" ? "The source image changed. Check that this description still fits." : "Producer supplied. Unspecified until you write it; no image generation.")}<div class="rule">
+${area("Accessible image description", "image-description", detail?.description || "")}${review
+  ? '<div id="description-review"><p>The photo changed. Edit the description or confirm it still fits.</p>' + keep + '</div>'
+  : ""}<div class="rule">
 </div>
 <div class="row">${btn("Source details", `source:${currentProduct}`, "small")}</div>
 

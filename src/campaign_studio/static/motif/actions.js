@@ -7,7 +7,13 @@ let importedCampaignId = null;
 let createdCampaignId = null;
 let creationOpenError = "";
 let creationSubmitting = false;
+// Keep the intent through a lost reply. A fresh dialog always starts new work.
+let creationId = null;
+function campaignCreationId() {
+  return creationId ??= crypto.randomUUID();
+}
 function beginCampaignCreation() {
+  creationId = null;
   createdCampaignId = null;
   creationOpenError = "";
   newCampaignDraft = { name: "", brand: "", audience: "" };
@@ -101,9 +107,15 @@ async function confirmStop() {
     throw new Error(
       "The active run changed. Reopen Production before stopping work.",
     );
-  await api(`/api/campaigns/${stopTarget.campaign}/stop`, {
-    run_id: stopTarget.run,
-  });
+  const target = stopTarget;
+  try {
+    await api(`/api/campaigns/${target.campaign}/stop`, { run_id: target.run });
+  } catch (error) {
+    if (error.code !== "not_running") throw error;
+    if (target === stopTarget) await poll(target.campaign, target.run);
+    return;
+  }
+  if (target !== stopTarget || modal !== "stop") return;
   closeModal();
   toast(
     "Stop requested. An in-flight request may still finish or incur a charge.",
@@ -489,7 +501,7 @@ modalView = function () {
   if (modal === "partial-export")
     return dialog(
       pendingExport === "zip" ? "Download the available campaign images?" : "Hand off the available images?",
-      pendingExport === "zip" ? `<p>${pendingExportIds.length} of ${model.manifest.metrics.requested_images} campaign images are available and selected. ${partialExportOmissions()} The ZIP will include the selected images and identify the missing images in its report.</p>` : `<p>${partialExportOmissions()} The package will identify every omission and include every available file.</p>`,
+      pendingExport === "zip" ? `<p>${pendingExportIds.length} of ${campaignImageCount()} campaign images are available and selected. ${partialExportOmissions()} The ZIP will include the selected images and identify the missing images in its report.</p>` : `<p>${partialExportOmissions()} The package will identify every omission and include every available file.</p>`,
       btn("Keep reviewing", "close") +
         btn(
           pendingExport === "zip"
@@ -907,7 +919,10 @@ async function poll(id = draft.campaign_id, runId = model?.run?.id) {
     // Shared Save owns authored buffers. Refresh result facts without replacing
     // a live editor, its input focus, or its pending draft handlers.
     useData(result, { sourceCompletion: runId });
-    if (operation.notice) toast(operation.notice);
+    if (modal === "stop" && stopTarget?.campaign === id && stopTarget.run === runId) {
+      closeModal();
+      toast(result.regeneration?.message || operation.notice || "Production has finished.");
+    } else if (operation.notice) toast(operation.notice);
     updateURL();
     if (page === "production") refreshProductionStatus();
     else render({ preserveModal: !!modal });
@@ -1201,7 +1216,7 @@ async function dispatchAction(data) {
           name: $("#new-name").value,
           brand: $("#new-brand").value,
           audience: $("#new-audience").value,
-        });
+        }, { creationId: campaignCreationId() });
         creationSubmitting = false;
         createdCampaignId = created.campaign_id;
         await openCreatedCampaign();
@@ -1235,7 +1250,7 @@ async function dispatchAction(data) {
         }
         creationSubmitting = true;
         $('[data-action="doImport"]').textContent = "Importing JSON…";
-        const result = await api("/api/motif/import", value, { body: file });
+        const result = await api("/api/motif/import", value, { body: file, creationId: campaignCreationId() });
         creationSubmitting = false;
         importedCampaignId = result.campaign_id;
         importFile = null;
@@ -1480,6 +1495,15 @@ async function dispatchAction(data) {
       case "download":
         await downloadImage(Number(index), second, Number(third));
         break;
+      case "confirmDescription":
+        if (handoffDescriptionSave) {
+          handoffDescriptionSave.owner.confirmed = true;
+          if (await flushHandoffDescriptionSave()) {
+            $("#image-description")?.focus();
+            toast("Description confirmed.");
+          }
+        }
+        break;
       case "retryDescription":
         if (handoffDescriptionSave?.queue.state().error?.status === 409) MotifSave.refreshPage();
         else await flushHandoffDescriptionSave();
@@ -1525,17 +1549,17 @@ async function dispatchAction(data) {
         else await downloadZIP(false, null, pendingExportSelection, pendingExportIds);
         break;
       case "selectExportAll":
-        model.manifest.outputs.filter(selectableExportImage).forEach(output => handoffSelection.add(output.id));
+        selectAllAvailable();
         render();
         focusHandoffSelection();
         break;
       case "removeUnavailableSelection":
-        handoffSelection = new Set(selectedExportImages().filter(selectableExportImage).map(output => output.id));
+        setCustomSelection(selectedExportImages().filter(selectableExportImage).map(output => output.id));
         render();
         focusHandoffSelection();
         break;
       case "clearExportSelection":
-        handoffSelection = new Set();
+        setCustomSelection([]);
         render();
         focusHandoffSelection();
         break;
@@ -1594,6 +1618,9 @@ async function dispatchAction(data) {
         `/api/campaigns/${draft.campaign_id}/cleanup/status`,
       );
       guardImageCleanup(data.action);
+    } else if (["create", "doImport"].includes(action) && creationSubmitting &&
+               (!error.status || error.status >= 500) && !error.code && !error.fields?.length) {
+      toast("Couldn’t confirm the save. Try again here to open the same campaign.");
     } else if (action === "doImport") {
       importErrorMessage = error.message;
       openModal(error.code === "busy" ? "import-busy" : "invalid-import");

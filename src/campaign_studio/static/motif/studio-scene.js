@@ -14,6 +14,7 @@ class StudioScene {
     this.closed = false;
     this.previewTimer = null;
     this.previewError = null;
+    this.rejectedPreviewVersion = null;
     this.gesture = null;
     this.scopeSequence = 0;
     this.pending = false;
@@ -213,7 +214,8 @@ class StudioScene {
       body.replacement = state.asset.reference;
       body.provenance = state.asset.provenance;
     }
-    if (!preview && state.description !== this.saved.description)
+    if (!preview && (state.description !== this.saved.description ||
+        state.confirmDescription !== this.saved.confirmDescription))
       body.description_edit = {
         description: state.description || null,
         expected_version:
@@ -283,6 +285,15 @@ class StudioScene {
         scene.saved = copy(submitted);
         useData(data, { applied: true });
         scene.brand = copy(data.output_brief.brand);
+        if (data.metadata?.creatives?.[scene.target]?.reset_reason !== "source_changed")
+          scene.owner.root.querySelector?.("#description-review")?.remove();
+        // A lost save response can leave a newer preview reading the old version.
+        // Retry just that read once this scene's own write is acknowledged.
+        if (scene.rejectedPreviewVersion && scene.rejectedPreviewVersion !==
+            (model.composition_version || model.version)) {
+          scene.rejectedPreviewVersion = null;
+          scene.schedulePreview();
+        }
         // The saved version changes, but the same local scene and any newer input remain.
         scene.publishThumbnail();
         refreshStudioTargets();
@@ -316,6 +327,7 @@ class StudioScene {
     this.pending = true;
     const sequence = this.sequence;
     const revision = model.composition_version || model.version;
+    this.rejectedPreviewVersion = null;
     try {
       const result = await api(
         `/api/campaigns/${this.owner.campaign}/scene/preview`,
@@ -370,7 +382,8 @@ class StudioScene {
         this.queued = true;
       else {
         this.previewError = error;
-        this.status(error.message, true);
+        if (error.status === 409) this.rejectedPreviewVersion = revision;
+        if (this.queue?.state().error?.status !== 409) this.status(error.message, true);
       }
     } finally {
       this.pending = false;
@@ -1056,6 +1069,13 @@ class StudioScene {
       return;
     }
     switch (action.dataset.sceneAction) {
+      case "confirm-description":
+        this.state.confirmDescription = true;
+        if (await flushStudioSave() && this.current()) {
+          $("#image-description", this.owner.root)?.focus();
+          toast("Description confirmed.");
+        }
+        break;
       case "retry":
         this.refresh();
         break;

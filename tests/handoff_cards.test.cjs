@@ -99,7 +99,7 @@ test('All available images start selected and there is exactly one ZIP action',(
   assert.equal(context.currentExportSelection(),null);
 });
 test('Clearing selection disables ZIP and never means the entire campaign',()=>{
-  context.handoff();vm.runInContext('handoffSelection = new Set()',context);
+  context.handoff();vm.runInContext('setCustomSelection()',context);
   const html=context.handoff();
   assert.match(html,/data-action="exportZip"[^>]*disabled/);
   assert.match(html,/0 images selected/);
@@ -107,7 +107,7 @@ test('Clearing selection disables ZIP and never means the entire campaign',()=>{
   assert.equal(context.selectedExportImages().length,0);
 });
 test('An exact subset survives pagination and a filter that hides every chosen image',()=>{
-  context.handoff();vm.runInContext('handoffSelection = new Set([model.manifest.outputs[0].id, model.manifest.outputs[8].id])',context);
+  context.handoff();vm.runInContext('setCustomSelection([model.manifest.outputs[0].id, model.manifest.outputs[8].id])',context);
   const ids=context.selectedExportImages().map(o=>o.id);
   context.pageNum=1;assert.match(context.handoff(),/2 images selected · 1 outside this view/);
   context.filter='missing';assert.match(context.handoff(),/2 images selected · 2 outside this view/);
@@ -125,6 +125,49 @@ test('Removed outputs stay selected until explicit removal; a campaign reset def
   context.handoff();context.model.manifest.outputs.splice(0,3);
   assert.equal(context.selectedExportImages().length,9);
   assert.match(context.handoff(),/3 selected images need attention/);
-  vm.runInContext('handoffSelection = new Set()',context);
+  vm.runInContext('setCustomSelection()',context);
   context.resetHandoffSelection();assert.equal(context.selectedExportImages().length,6);
+});
+test('default selection expands on repair, while an explicit subset or empty selection holds', () => {
+  const outputs = context.model.manifest.outputs;
+  for (const item of outputs.slice(0,3)) item.eligible_for_export = false;
+  assert.equal(context.selectedExportImages().length,6);
+  outputs[0].eligible_for_export = true;
+  assert.equal(context.selectedExportImages().length,7);
+  context.setCustomSelection([outputs[0].id]);
+  outputs[1].eligible_for_export = true;
+  assert.equal(context.selectedExportImages().length,1);
+  context.setCustomSelection([]);
+  outputs[2].eligible_for_export = true;
+  assert.equal(context.selectedExportImages().length,0);
+  context.selectAllAvailable();
+  assert.equal(context.selectedExportImages().length,9);
+});
+test('an in-flight download holds its IDs until the controls thaw', () => {
+  const item = context.model.manifest.outputs[0];
+  item.url=null;
+  assert.equal(context.selectedExportImages().length,8);
+  vm.runInContext("exportSelectionFrozen = true",context);
+  item.url='/repaired';
+  assert.equal(context.selectedExportImages().length,8);
+  vm.runInContext("exportSelectionFrozen = false",context);
+  assert.equal(context.selectedExportImages().length,9);
+});
+test('partial downloads use live expected counts and delivery reports use requested counts', () => {
+  const m=context.model.manifest;
+  m.metrics={completed_images:6,expected_images:9};
+  assert.equal(context.campaignImageCount(),9);
+  assert.match(context.partialExportOmissions(),/3 missing/);
+  m.metrics={completed_images:6,requested_images:8};
+  assert.equal(context.campaignImageCount(),8);
+});
+test('Handoff links to the changed photo only when it is selected', () => {
+  const id=context.model.manifest.outputs[0].id;
+  context.model.metadata={creatives:{[id]:{description:"Old image",reset_reason:"source_changed"}}};
+  assert.match(context.handoff(),/1 description needs review/);
+  context.setCustomSelection([]);
+  assert.doesNotMatch(context.handoff(),/description needs review/);
+  context.selectAllAvailable();
+  context.model.metadata.creatives[id].reset_reason=null;
+  assert.doesNotMatch(context.handoff(),/description needs review/);
 });

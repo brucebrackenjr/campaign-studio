@@ -633,3 +633,20 @@ test("source readiness does not confuse imported phrase IDs with built-in photo 
     assert.equal(h.context.sourceFindingBlocks({...finding, context: {phrase: {configured_phrase: "guaranteed"}}}), false, `${rule} phrase belongs to export validation`);
   }
 });
+
+test("attempt details distinguish a single run from cumulative campaign requests",()=>{
+ const {context:c}=harness();
+ c.campaignMetricDisplay=()=>({});
+ c.dataRow=(key,value)=>key+" "+value+" ";
+ c.page="handoff";c.model.output_plan={allowance:1};
+ c.model.manifest={metrics:{attempted_requests:0}};
+ const fresh=c.attemptsModal();
+ assert.match(fresh,/Campaign total No image requests/);
+ assert.doesNotMatch(fresh,/undefined|revision 0/);
+ c.model.attempts=[{state:"decoded",product_id:"one",created_at:"2026-10-20"}];
+ c.model.campaign_metrics={attempted_requests:4};
+ const saved=c.attemptsModal();
+ assert.match(saved,/This run 1 of 1 request/);
+ assert.match(saved,/Campaign total 4 requests/);
+ assert.doesNotMatch(saved,/undefined|revision 0/);
+});

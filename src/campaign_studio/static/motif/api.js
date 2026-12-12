@@ -69,6 +69,7 @@ let dirty = false,
   busy = false;
 
 async function apiResponse(path, body, options = {}) {
+  const { creationId, ...fetchOptions } = options;
   const response = await fetch(path, {
     method: body === undefined ? "GET" : "POST",
     headers:
@@ -76,10 +77,11 @@ async function apiResponse(path, body, options = {}) {
         ? {}
         : {
             "Content-Type": "application/json",
+            ...(creationId ? { "X-Creation-Id": creationId } : {}),
             "X-Campaign-Token": $('meta[name="campaign-token"]').content,
           },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    ...options,
+    ...fetchOptions,
   });
   if (!response.ok) {
     const data = await response.json().catch(() => ({ message: "The server could not complete this request. Try again." }));
@@ -238,7 +240,7 @@ function viewModel() {
           ];
         if (row) {
           C.descriptions[`${product.id}-${short}-${format}`] =
-            row.description || "";
+            row.reset_reason === "source_changed" ? "" : row.description || "";
         }
       }
     }

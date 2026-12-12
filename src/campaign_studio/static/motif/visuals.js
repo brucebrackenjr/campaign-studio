@@ -68,8 +68,26 @@ const MotifVisuals = (() => {
       entries.delete(id);
     }
   }
+  // A reload cancels in-flight reads. Don't start the rest of the gallery
+  // queue from their completion handlers while WebKit tears the page down.
+  let suspended = false, resumeTimer = null;
+  function resume() {
+    suspended = false;
+    pump();
+  }
+  window.addEventListener?.("beforeunload", () => {
+    suspended = true;
+    clearTimeout(resumeTimer);
+    resumeTimer = setTimeout(resume, 500); // The user may cancel navigation.
+  });
+  window.addEventListener?.("pagehide", () => {
+    suspended = true;
+    clearTimeout(resumeTimer);
+    clearTimeout(warmTimer);
+  });
+  window.addEventListener?.("pageshow", resume);
   function pump() {
-    while (running < 3 && jobs.length) {
+    while (!suspended && running < 3 && jobs.length) {
       const job = jobs.shift();
       running++;
       job().finally(() => {

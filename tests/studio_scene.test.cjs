@@ -448,3 +448,43 @@ test("persistent resize handles announce the selected logo, headline, or CTA", (
     assert.ok(handles.every(handle => handle["aria-label"].startsWith(`Resize ${name} from `)));
   }
 });
+
+test("acknowledging a lost save retries the stale preview once, with current text", async (t) => {
+  const { scene, requests, acknowledge, timers } = harness(t);
+  scene.state.values.message = "First edit";
+  const lost = scene.queue.flush(); await tick();
+  requests[0].reject(new TypeError("Reply lost"));
+  await assert.rejects(lost);
+  scene.state.values.message = "Latest edit";
+  const preview = scene.refresh(); await tick();
+  requests[1].reject(Object.assign(new Error("Stale read"), {status:409}));
+  await preview;
+  assert.equal(scene.rejectedPreviewVersion,"v1");
+  const retry = scene.queue.flush(); await tick();
+  assert.deepEqual(requests[2].request,requests[0].request);
+  acknowledge(2,"v2"); await tick();
+  acknowledge(3,"v3"); await retry;
+  assert.equal(timers.size,1);
+  const refresh = [...timers.values()][0](); await tick();
+  assert.match(requests[4].path,/scene\/preview$/);
+  assert.equal(requests[4].request.revision_id,"v3");
+  assert.match(JSON.stringify(requests[4].request),/Latest edit/);
+  scene.resource = async () => ({});
+  requests[4].resolve({source:{url:"/source.png",key:"source"},logo:null,text_blocks:{},findings:[]});
+  await refresh;
+  assert.equal(scene.previewError,null);
+  assert.equal(scene.rejectedPreviewVersion,null);
+});
+
+test("keeping a description after a photo change confirms its existing text once", async t => {
+  const { scene, globals, requests, acknowledge } = harness(t);
+  scene.state.description = scene.saved.description = "A red sled";
+  globals.model.metadata.creatives[scene.target] = { version: 3, reset_reason: "source_changed" };
+  scene.state.confirmDescription = true;
+  const save = scene.queue.flush(); await tick();
+  assert.deepEqual(requests[0].request.description_edit, {description:"A red sled",expected_version:3});
+  acknowledge(0, "v2", {[scene.target]:{version:4,description:"A red sled",reset_reason:null}});
+  await save;
+  assert.equal(scene.queue.dirty(),false);
+  assert.equal(scene.body(scene.state).description_edit,undefined);
+});

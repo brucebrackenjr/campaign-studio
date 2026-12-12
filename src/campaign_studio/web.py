@@ -866,7 +866,7 @@ def routes() -> APIRouter:
         if run["state"] not in {"running", "confirmed"}:
             raise ActionError(
                 "not_running",
-                "There is no active request to stop. Saved work is available in Review.",
+                "There is no active request to stop. Saved work is available in Studio.",
             )
         services(request).state.stop(run["id"])
         return {

@@ -1,6 +1,6 @@
 # Verification
 
-Motif 0.4.0 saves editing instructions throughout the workflow and creates finished images for download. The checks below cover that distinction, the files delivered to a producer, and the packaged installation.
+Motif 0.4.1 saves editing instructions throughout the workflow and creates finished images for download. The checks below cover that distinction, the files delivered to a producer, and the packaged installation.
 
 ## Repeatable local checks
 
@@ -21,6 +21,15 @@ uv run --locked campaign-studio sample-run --replay --data-dir ./motif-check-dat
 The check commands use separate ordinary campaign records and require no provider key. The synthetic two-product case composes 12 outputs and corrects six. The three-product, one-market case produces nine. Saved-source replay composes 12, corrects six, reopens storage, and exports with zero new attempts. A missing or changed replay master is refused locally instead of triggering a purchase.
 
 JavaScript tests use Node’s built-in runner without npm dependencies. Provider and configuration failure tests use dummy credentials and controlled transport. Do not point development checks at a workspace containing work you want to keep.
+
+## Version 0.4.1 verification
+
+- Use Autumn at Home to check Handoff after fixing a product headline, shared English copy, and both languages. Default selections returned from 27, 15, and zero to 30 images. A deliberate single selection survived a filter, a page change, and a repair. A cleared selection stayed empty.
+- Winter at the Ranch reported 12 of 18 before delivery and six omissions in the receipt. Supplying the missing photograph brought the selection to 18. Checks compared PNG counts, hashes, and manifest records in full, partial, and selected packages.
+- Browser tests discarded successful responses for manual creation, JSON import, and a Studio save. A retry reopened the same campaign, and the latest headline appeared in the editor and after reload. A separate two-window check confirmed that a stale write still requires a refresh.
+- Replacing a photograph preserved its draft description and excluded it from the delivery until confirmation. Two subsets of one saved version produced different ZIP and folder names.
+- A simulated provider exercised initial generation, a completed replacement with Stop still open, an accepted Stop, and a provider error. The final run showed one request against its allowance of one, with four campaign attempts.
+- Chromium, WebKit, and Firefox restored All images and Compare after refreshing the editor. A Chromium accessibility scan covered 14 states, including creation, both galleries, editor tools, and Handoff. The scan found no violations in those states under the tested WCAG A and AA rules.
 
 ## Version 0.4.0 verification
 

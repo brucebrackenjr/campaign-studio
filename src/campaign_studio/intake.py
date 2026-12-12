@@ -518,8 +518,8 @@ class Intake:
                 return identity
         raise StorageError("A new campaign identity could not be reserved. Try again.")
 
-    def new(self, *, name="Untitled campaign", audience="", brand=""):
-        campaign_id = self.new_campaign_id()
+    def new(self, *, name="Untitled campaign", audience="", brand="", campaign_id=None):
+        campaign_id = campaign_id or self.new_campaign_id()
         value = {
             "schema_version": 1,
             "campaign_id": campaign_id,

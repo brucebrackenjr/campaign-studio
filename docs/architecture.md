@@ -1,6 +1,6 @@
 # How Motif works
 
-This document describes Motif 0.4.0. Motif runs on the producer’s computer and opens in a browser. The browser displays the campaign and editing controls. A Python application on the same computer saves changes, reads photographs and logos, and creates image previews and downloads.
+This document describes Motif 0.4.1. Motif runs on the producer’s computer and opens in a browser. The browser displays the campaign and editing controls. A Python application on the same computer saves changes, reads photographs and logos, and creates image previews and downloads.
 
 There are two different kinds of image creation. **OpenAI can create a missing product photograph after the producer confirms a paid request. Pillow combines an existing photograph with text and a logo to make the finished ads locally.** Editing a headline, moving a logo, and downloading a campaign do not ask OpenAI for another photograph.
 
@@ -83,6 +83,10 @@ An autosave replaces this current document. It does not add a new row for every 
 
 Tables such as `revisions` and `package_exports` support workspaces from earlier releases. The current editing and download workflow does not accumulate new revision or export records after every action.
 
+## Creating a campaign
+
+Each New campaign dialog gets a random identifier. For manual entry and JSON import, the server derives a stable campaign ID from that identifier, the route, and a hash of the submitted bytes. Under the existing creation lock, it checks for a saved draft before creating anything. Repeating the same submission after a lost response returns the same ID, even across a server restart. A fresh dialog or different input produces a new ID. This requires no separate receipt table.
+
 ## Autosave and two browser windows
 
 Campaign text fields save after a short pause in typing. Studio saves after a typing pause or a completed gesture, such as releasing a dragged logo. Existing product fields also autosave. **Done** finishes pending saves and closes the product editor. A new product is added only after **Add product** validates the form. Canceling that unfinished form does not add a product or store its selected image.
@@ -94,6 +98,8 @@ Motif gives the current saved document a version marker to prevent one window fr
 For example, two windows open the same campaign. Window B moves a logo and saves it. Window A then tries to save based on the older settings it loaded. The server compares Window A’s marker with the current marker, sees that they differ, and refuses the outdated save. Refresh loads the latest saved campaign and discards that window’s unsaved edits.
 
 The check covers the whole campaign. Two windows editing different products can therefore still conflict. Neither a successful save nor a conflict changes the campaign’s folder name.
+
+Studio tracks the saved version used by a rejected preview. When the same editor receives its own delayed save acknowledgment with a newer version, it requests the latest preview again. A conflicting write in a second window still requires a refresh.
 
 ## How previews stay editable
 
@@ -139,7 +145,7 @@ A successful request does not create every final ad. The photograph stays separa
 
 ## What happens during Download ZIP
 
-Handoff shows previews based on the current saved settings. A campaign-scoped browser selection stores stable product/market/format output IDs, initially selecting every available image. An intentionally empty selection disables ZIP delivery. Pagination, filters, and Studio round trips retain the selection; switching campaigns or reloading initializes it again. Removed or unavailable selected IDs remain visible in the count until explicitly removed.
+Handoff shows previews based on the current saved settings. A campaign-scoped browser selection stores stable product/market/format output IDs, initially selecting every available image. While automatic selection is active, newly eligible images join the set. Changing a checkbox, clearing the set, or removing unavailable images switches to a fixed selection. **Select all available** restores automatic selection. An intentionally empty selection disables ZIP delivery. Pagination, filters, and Studio round trips retain the selection; switching campaigns or reloading initializes it again. Removed or unavailable selected IDs remain visible in the count until explicitly removed.
 
 Download ZIP freezes the selected IDs before waiting for saves. A nonempty selection matching all available outputs resolves to campaign scope, retaining partial-campaign confirmation for missing imagery. A smaller selection sends `output_ids` to the existing delivery service. Empty, duplicate, unknown, or unavailable selections are refused. The selection changes the output inventory, never campaign-wide validation. Download ZIP then performs these steps:
 
@@ -164,6 +170,8 @@ If the campaign changed before a retry, Motif discards the old temporary work an
 An explicitly selected partial download can omit product photographs already known to be missing and list those omissions. It does not silently omit an image that failed during rendering. Downloading one PNG creates only that selected image. Neither kind of download calls OpenAI.
 
 ## The browser report and the downloaded report
+
+A changed source marks existing descriptions for review. Both reports and the delivery manifest omit that text until the producer edits or confirms it. The draft stays available in Inspect. A subset ZIP and its top-level folder include the same short hash of the sorted output IDs, so selection order has no effect on the name.
 
 **Preview campaign report** opens a preview of the whole current campaign, independently of the Handoff selection. Motif is still serving temporary preview images, so the application must remain running. If the campaign changes, the producer needs to reopen the report to see the latest work.
 

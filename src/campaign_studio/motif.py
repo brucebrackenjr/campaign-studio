@@ -7,7 +7,7 @@ import json
 import sqlite3
 from contextlib import suppress
 from functools import lru_cache
-from uuid import uuid4
+from uuid import UUID, uuid4, uuid5
 
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
@@ -749,16 +749,41 @@ def routes(templates, settings):
             payload, media_type="image/png" if payload.startswith(b"\x89PNG") else "image/jpeg"
         )
 
+    def creation_target(intake, key, kind, payload):
+        """Bind one dialog and exact input to the persisted identity under the run lock."""
+        if key is None:
+            return intake.new_campaign_id(), False
+        try:
+            intent = UUID(key)
+        except ValueError:
+            raise ActionError("intent", "Reopen New campaign and try again.", 422) from None
+        campaign_id = str(uuid5(intent, f"{kind}:{hashlib.sha256(payload).hexdigest()}"))
+        with intake.storage.connect() as db:
+            saved = db.execute(
+                "SELECT 1 FROM campaign_drafts WHERE campaign_id=?", (campaign_id,)
+            ).fetchone()
+        if saved:
+            require_campaign_available(intake.storage, campaign_id)
+        return campaign_id, bool(saved)
+
     @router.post("/api/motif/campaigns")
     async def create(request: Request, action: NewCampaign):
         idle(request)
         if not action.name.strip():
             raise ActionError("name", "Name this campaign before creating it.", 422)
         intake = Intake(workspace(request).storage)
+        payload = await request.body()
         with intake.storage.exclusive_run():
-            campaign_id, _ = intake.new(
-                name=action.name, audience=action.audience, brand=action.brand
+            campaign_id, saved = creation_target(
+                intake, request.headers.get("X-Creation-Id"), "manual", payload
             )
+            if not saved:
+                intake.new(
+                    campaign_id=campaign_id,
+                    name=action.name,
+                    audience=action.audience,
+                    brand=action.brand,
+                )
         return {"campaign_id": campaign_id}
 
     @router.post("/api/motif/import")
@@ -768,15 +793,20 @@ def routes(templates, settings):
         if not isinstance(raw, dict):
             raise ActionError("import", "Choose a JSON brief containing one campaign.", 422)
         intake = Intake(workspace(request).storage)
-        campaign_id = intake.new_campaign_id()
-        value = intake.import_value(campaign_id, raw)
-        policy(value, settings.product_limit)
+        payload = await request.body()
         with intake.storage.exclusive_run():
+            campaign_id, saved = creation_target(
+                intake, request.headers.get("X-Creation-Id"), "import", payload
+            )
+            if saved:
+                return {"campaign_id": campaign_id}
+            value = intake.import_value(campaign_id, raw)
+            policy(value, settings.product_limit)
             intake.create(
                 campaign_id,
                 value,
                 attachment_hints=intake.attachment_hints(raw, value),
-                imported_bytes=await request.body(),
+                imported_bytes=payload,
             )
         return {"campaign_id": campaign_id}
 

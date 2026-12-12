@@ -63,6 +63,11 @@ def delivery_manifest(snapshot, *, allow_partial=False, output_ids=None):
         if output.product_id not in snapshot["sources"]:
             problems.append("The source image is not ready. Open Production to prepare it.")
         detail = metadata.get(output.id, {})
+        description = (
+            None
+            if detail.get("reset_reason") == "source_changed"
+            else detail.get("description") or None
+        )
         outputs.append(
             {
                 "id": output.id,
@@ -75,8 +80,8 @@ def delivery_manifest(snapshot, *, allow_partial=False, output_ids=None):
                 "file": None,
                 "sha256": None,
                 "omission": " ".join(dict.fromkeys(problems)) if problems else None,
-                "accessible_description": detail.get("description") or None,
-                "producer_metadata": {"description": detail.get("description") or None},
+                "accessible_description": description,
+                "producer_metadata": {"description": description},
                 "copy_provenance": {"origin": plan.brief.copy_provenance.model_dump(mode="json")},
             }
         )
@@ -144,7 +149,7 @@ def delivery_manifest(snapshot, *, allow_partial=False, output_ids=None):
     for item in ready:
         item["file"] = paths[item["id"]]
     name = delivery_component(plan.brief.brand.name, "Campaign")
-    scope = "-selected" if selected is not None else ""
+    scope = f"-selected-{canonical_hash(sorted(selected))[:10]}" if selected is not None else ""
     manifest["package_name"] = f"{name}{scope}-{snapshot['version'][:8]}"
     require_public_metadata(manifest)
     return manifest

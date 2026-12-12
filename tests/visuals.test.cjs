@@ -44,7 +44,7 @@ function cache() {
         blob: async () => ({ type: "image/png", size: 64 }),
       };
     },
-    window: {},
+    window: { addEventListener(name, handler) { this[name] = handler; } },
     setTimeout,
     clearTimeout,
   });
@@ -212,4 +212,15 @@ test("a mounted image is retained for an unchanged partial refresh and replaced 
   assert.equal(root.current.dataset.visualUrl, visual());
   assert.equal(root.current.dataset.visualMounted, "true");
   assert.equal(requests.length, 2);
+});
+
+test("a reload pauses queued thumbnails and a restored page can resume them", async () => {
+  const { visuals, context, requests } = cache();
+  context.window.beforeunload();
+  const queued = visuals.load(visual());
+  context.window.pagehide();
+  assert.equal(requests.length, 0);
+  context.window.pageshow();
+  await queued.ready;
+  assert.equal(requests.length, 1);
 });

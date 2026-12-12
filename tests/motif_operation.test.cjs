@@ -545,7 +545,7 @@ test("fresh run clears prior operation, while same-run data retains its progress
 
 test("Stop confirmation targets the displayed run and rejects a later run", async () => {
   const h = harness();
-  h.run("stopTarget={campaign:'292e9e84-eb00-5fdb-87e8-423f5e51fac4',run:'old'}");
+  h.run("modal='stop';stopTarget={campaign:'292e9e84-eb00-5fdb-87e8-423f5e51fac4',run:'old'}");
   const stopping = h.run("confirmStop()");
   assert.equal(h.pending[0].url, "/api/campaigns/292e9e84-eb00-5fdb-87e8-423f5e51fac4/stop");
   assert.equal(h.pending[0].body.run_id, "old");
@@ -1279,4 +1279,37 @@ test("the campaign menu starts a fresh creation session after a prior committed 
   assert.equal(h.run("importFile"),null);
   assert.equal(h.run("newCampaignDraft.name"),"");
   assert.equal(h.run("modal"),"new");
+});
+
+test("a finished replacement dismisses only its matching Stop prompt, including a late click",async()=>{
+  for (const mode of ["waiting","late","other"]) {
+    const h=harness();
+    h.run("modal='stop';stopTarget={campaign:draft.campaign_id,run:'old'};closeModal=()=>{modal='';stopTarget=null}");
+    const done=h.run(mode==="late"?"confirmStop()":"poll()");
+    if(mode==="late"){
+      h.pending.shift().reject(Object.assign(new Error("Already done"),{code:"not_running"}));
+      await flush();
+    }
+    h.pending.shift().resolve({run_id:"old",active:false});
+    await flush();
+    if(mode==="other") h.run("modal='settings'");
+    h.pending.shift().resolve({...campaign("old"),regeneration:{outcome:"replaced",message:"Replacement accepted."}});
+    await done;
+    assert.equal(h.run("modal"),mode==="other"?"settings":"");
+    if(mode!=="other") assert.deepEqual(h.notices,["Replacement accepted."]);
+    assert.equal(h.pending.length,0);
+  }
+});
+
+test("manual retries keep their intent until a deliberate New campaign",async()=>{
+  const h=harness();h.context.ids=[];h.context.newCampaignDraft={};
+  h.get("#new-name").value="New";h.get("#new-brand").value="Brand";h.get("#new-audience").value="Audience";
+  h.run(`page="library";modal="new";draft=null;openModal=name=>{modal=name};
+    api=async(path,body,options)=>{ids.push(options.creationId);throw new TypeError("Reply lost")}`);
+  for(let i=0;i<2;i++)await h.run("dispatchAction({action:'create'})");
+  assert.ok(h.context.ids[0]);
+  assert.equal(h.context.ids[0],h.context.ids[1]);
+  h.run("beginCampaignCreation()");
+  await h.run("dispatchAction({action:'create'})");
+  assert.notEqual(h.context.ids[0],h.context.ids[2]);
 });

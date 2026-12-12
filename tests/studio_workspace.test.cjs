@@ -51,7 +51,7 @@ test('refresh restores product by ID after reordering, with format, language, to
  };
  f.context.openStudioWorkspace=async mode=>{
    opened.push({mode,product:f.context.currentProduct,format:f.context.currentFormat,language:f.context.lang});
-   f.run("studioWorkspace={scene:{setMode(mode,block){restoredBlock=block;restoredMode=mode;}}}");
+   f.run("studioWorkspace={campaign:'campaign',product:'product',scene:{setMode(mode,block){restoredBlock=block;restoredMode=mode;}}}");
  };
  f.run('var restoredBlock,restoredMode;');
  assert.equal(await f.run("restoreStudioNavigation({campaign:'campaign',product:'product',language:'es',format:1,mode:'text',block:'cta'})"),true);
@@ -388,4 +388,17 @@ test('Escape after a wording correction refreshes the final Handoff projection b
  await f.run('cancelStudioTool()');
  assert.deepEqual(checks,['projection','adopt']);assert.equal(f.context.model.manifest.complete,true);
  assert.equal(f.context.page,'handoff');assert.equal(f.run('originReturns'),1);assert.equal(f.run('studioWorkspace'),null);
+});
+
+test('reload retains the gallery view and resolves comparison products by stable ID',async()=>{
+ const f=fixture();
+ Object.assign(f.context,{C:{id:'campaign',markets:['en','es'],products:[{id:'first'},{id:'second'}]},
+   MARKET:{es:'es-MX',en:'en-US'},reviewTab:'products',selected:[0,1],imageMarket:'all',filter:'all',pageNum:0,
+   outputFor:()=>({url:'/current.png'}),openStudioWorkspace:async()=>f.run("studioWorkspace={campaign:'campaign',product:'first'}")});
+ f.context.fromGallery={campaign:'campaign',product:'first',language:'es',format:1,mode:'logo',block:'message',
+   gallery:{campaign:'campaign',reviewTab:'compare',products:['second','first'],formats:[1,1],lang:'en',pageNum:1,imageMarket:'es-MX',filter:'missing'}};
+ assert.equal(await f.run('restoreStudioNavigation(fromGallery)'),true);
+ f.run('restoreStudioGallery()');
+ assert.equal(f.context.reviewTab,'compare');assert.deepEqual([...f.context.selected],[1,0]);
+ assert.equal(f.context.lang,'en');assert.equal(f.context.pageNum,1);assert.equal(f.context.imageMarket,'es-MX');
 });
