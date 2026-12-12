@@ -132,7 +132,7 @@
 }
 .bf-tabs button:hover {
   background: none !important;
-  color: var(--bf-red);
+  color: #b32d20;
 }
 .bf-layout {
   display: grid;

@@ -1,5 +1,5 @@
 /* Product management and Studio collection presentation; the host owns all actions. */
-:root{--pr-ink:#283129;--pr-muted:#64715f;--pr-red:#e43d25;--pr-paper:#f4f2ea;--pr-surface:#fffef9;--pr-sage:#e9eedf;--pr-line:#cbd3c1;--pr-gutter:32px}
+:root{--pr-ink:#283129;--pr-muted:#56654f;--pr-red:#c9321d;--pr-paper:#f4f2ea;--pr-surface:#fffef9;--pr-sage:#e9eedf;--pr-line:#cbd3c1;--pr-gutter:32px}
 .pr-surface{font:14px/1.5 Noto,Arial,sans-serif;color:var(--pr-ink)}
 .pr-surface *{box-sizing:border-box}
 .pr-surface h1,.pr-surface h2,.pr-surface h3,.pr-surface p{margin:0}

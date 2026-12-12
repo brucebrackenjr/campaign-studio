@@ -7,7 +7,13 @@ let importedCampaignId = null;
 let createdCampaignId = null;
 let creationOpenError = "";
 let creationSubmitting = false;
+// Keep the intent through a lost reply. A fresh dialog always starts new work.
+let creationId = null;
+function campaignCreationId() {
+  return creationId ??= crypto.randomUUID();
+}
 function beginCampaignCreation() {
+  creationId = null;
   createdCampaignId = null;
   creationOpenError = "";
   newCampaignDraft = { name: "", brand: "", audience: "" };
@@ -101,9 +107,17 @@ async function confirmStop() {
     throw new Error(
       "The active run changed. Reopen Production before stopping work.",
     );
-  await api(`/api/campaigns/${stopTarget.campaign}/stop`, {
-    run_id: stopTarget.run,
-  });
+  const target = stopTarget;
+  try {
+    await api(`/api/campaigns/${target.campaign}/stop`, { run_id: target.run });
+  } catch (error) {
+    if (error.code !== "not_running") throw error;
+    if (target === stopTarget) await poll(target.campaign, target.run);
+    return;
+  }
+  if (target !== stopTarget || modal !== "stop") return;
+  if (operation?.run_id === target.run && operation.active)
+    operation = { ...operation, stoppable: false, stopping: true };
   closeModal();
   toast(
     "Stop requested. An in-flight request may still finish or incur a charge.",
@@ -164,6 +178,13 @@ function toast(message) {
   $("#toast").classList.add("show");
   setTimeout(() => $("#toast").classList.remove("show"), 7000);
 }
+function creationFeedback(message) {
+  const feedback = $("#creation-feedback");
+  if (!feedback) return toast(message);
+  clearToast();
+  feedback.textContent = message;
+  feedback.classList.add("creation-error");
+}
 function clearToast() {
   $("#toast").classList.remove("show");
 }
@@ -210,6 +231,7 @@ function openModal(name) {
   destroyProjectViews();
   if (!modal) lastFocus = document.activeElement;
   modal = name;
+  if (name === "new" || name === "import") clearToast();
   if (name === "unsaved") projectQueue?.suspendAutosave();
   let content;
   try {
@@ -235,7 +257,12 @@ function openModal(name) {
       $("#import-file-change").textContent = file ? "Change file" : "Choose JSON file";
       $('[data-action="doImport"]').disabled = !file;
     };
-    input.addEventListener("change", showFile);
+    const hint = $("#creation-feedback").textContent;
+    input.addEventListener("change", () => {
+      showFile();
+      $("#creation-feedback").textContent = hint;
+      $("#creation-feedback").classList.remove("creation-error");
+    });
     showFile();
   }
   $("#app").inert = true;
@@ -391,7 +418,7 @@ modalView = function () {
     return dialog(
       "What are we making?",
       `${campaignCreationRoutes("import")}<div id="creation-panel" role="tabpanel" aria-labelledby="creation-import"><p class="muted">Import a JSON brief file. You can attach images later.</p><div class="import-file"><div class="import-file-details" aria-live="polite"><span id="import-file-label" class="small muted">JSON brief</span><strong id="import-file-name">Choose a JSON brief</strong></div><label class="btn import-file-picker"><span id="import-file-change">Choose JSON file</span><input type="file" id="json-file" accept=".json,application/json" aria-label="Choose a JSON brief"></label></div><p class="small muted">JSON · up to 128 KiB</p><div class="brief-example"><a href="/static/motif/example-brief.json" download="Motif-example-brief.json">Download example JSON ↓</a><p class="small muted">Use this example with AI to create your JSON brief.</p></div><div id="import-error" role="alert"></div></div>`,
-      `<span class="small muted">English, Spanish, or both · 1–${productLimit} products · all three formats</span>${btn("Import JSON →", "doImport", "primary", importFile ? "" : "disabled")}`,
+      `<span id="creation-feedback" role="alert" class="small muted">English, Spanish, or both · 1–${productLimit} products · all three formats</span>${btn("Import JSON →", "doImport", "primary", importFile ? "" : "disabled")}`,
       false, "New campaign",
     );
   if (modal === "creation-open-failed")
@@ -489,7 +516,7 @@ modalView = function () {
   if (modal === "partial-export")
     return dialog(
       pendingExport === "zip" ? "Download the available campaign images?" : "Hand off the available images?",
-      pendingExport === "zip" ? `<p>${pendingExportIds.length} of ${model.manifest.metrics.requested_images} campaign images are available and selected. ${partialExportOmissions()} The ZIP will include the selected images and identify the missing images in its report.</p>` : `<p>${partialExportOmissions()} The package will identify every omission and include every available file.</p>`,
+      pendingExport === "zip" ? `<p>${pendingExportIds.length} of ${campaignImageCount()} campaign images are available and selected. ${partialExportOmissions()} The ZIP will include the selected images and identify the missing images in its report.</p>` : `<p>${partialExportOmissions()} The package will identify every omission and include every available file.</p>`,
       btn("Keep reviewing", "close") +
         btn(
           pendingExport === "zip"
@@ -878,27 +905,35 @@ async function prepareCurrentPlan(retry = false) {
     queueMicrotask(ensureProductionPlan);
   }
 }
+let statusRead = 0;
 async function poll(id = draft.campaign_id, runId = model?.run?.id) {
   if (!runId || !isCurrentRun(id, runId)) return;
+  // Stop can request a newer status for the same run while a read is pending.
+  // Only that newest poll owns the result and its next scheduled read.
+  const ticket = ++statusRead;
+  const current = () => ticket === statusRead && isCurrentRun(id, runId);
+  const schedule = () => setTimeout(() => current() && poll(id, runId), 700);
   try {
     const status = await api(`/api/campaigns/${id}/status`);
-    if (!isCurrentRun(id, runId) || status.run_id !== runId) return;
+    if (!current() || status.run_id !== runId) return;
     if (status.active) {
-      operation = status;
+      // A status read that began before Stop was accepted can arrive after it.
+      operation = operation?.run_id === runId && operation.stopping
+        ? { ...status, stoppable: false, stopping: true } : status;
       if (status.campaign_metrics?.campaign_id === id)
         model.campaign_metrics = status.campaign_metrics;
       if (page === "production") refreshProductionStatus();
       // Keep the scheduled poll attached to this run, even if a new plan opens.
-      setTimeout(() => poll(id, runId), 700);
+      schedule();
       return;
     }
     const observedModel = model, observedVersion = model.version;
     const result = await api(`/api/motif/campaigns/${id}`);
-    if (!isCurrentRun(id, runId) || result.run?.id !== runId) return;
+    if (!current() || result.run?.id !== runId) return;
     if (model !== observedModel || model.version !== observedVersion) {
       // A save finished while the read was in flight. Read current facts again
       // instead of replacing its newer preview with this older response.
-      setTimeout(() => poll(id, runId), 700);
+      schedule();
       return;
     }
     // Publish terminal status together with its saved result. The prior active
@@ -907,8 +942,15 @@ async function poll(id = draft.campaign_id, runId = model?.run?.id) {
     // Shared Save owns authored buffers. Refresh result facts without replacing
     // a live editor, its input focus, or its pending draft handlers.
     useData(result, { sourceCompletion: runId });
-    if (operation.notice) toast(operation.notice);
-    updateURL();
+    if (modal === "stop" && stopTarget?.campaign === id && stopTarget.run === runId) {
+      closeModal();
+      toast(result.regeneration?.message || operation.notice || "Production has finished.");
+    } else if (operation.notice) toast(operation.notice);
+    if (page === "review" && studioWorkspace?.campaign === id) {
+      // A background completion isn't navigation. Leave the editor and its
+      // return-to-gallery history entry intact, including any pending input.
+      studioWorkspace.scene?.productionFinished();
+    } else updateURL();
     if (page === "production") refreshProductionStatus();
     else render({ preserveModal: !!modal });
     if (operation.notice_code === "storage_capacity" && showNewProductionFailure()) {
@@ -931,12 +973,12 @@ async function poll(id = draft.campaign_id, runId = model?.run?.id) {
     }
     if (operation.notice) showNewProductionFailure();
   } catch (error) {
-    if (isCurrentRun(id, runId)) {
+    if (current()) {
       toast(error.message);
       // Keep the existing read-only polling cadence after a failed result read.
       // No plan or production request is repeated, and each failure is visible.
       if (operation?.run_id === runId && operation.active)
-        setTimeout(() => poll(id, runId), 700);
+        schedule();
     }
   }
 }
@@ -1160,7 +1202,7 @@ async function dispatchAction(data) {
           );
         closeModal();
         page = "production";
-        await poll();
+        void poll();
         break;
       case "import":
         importFile = null;
@@ -1197,11 +1239,11 @@ async function dispatchAction(data) {
         }
         creationSubmitting = true;
         $('[data-action="create"]').textContent = "Creating campaign…";
-        const created = await api("/api/motif/campaigns", {
+        const created = await submitCreation("/api/motif/campaigns", {
           name: $("#new-name").value,
           brand: $("#new-brand").value,
           audience: $("#new-audience").value,
-        });
+        }, { creationId: campaignCreationId() });
         creationSubmitting = false;
         createdCampaignId = created.campaign_id;
         await openCreatedCampaign();
@@ -1225,9 +1267,15 @@ async function dispatchAction(data) {
         importFile = file || importFile;
         if (!file || file.size > 131072)
           throw new Error("Choose a JSON brief up to 128 KiB.");
-        let value;
+        let text, value;
         try {
-          value = JSON.parse(await file.text());
+          text = await file.text();
+        } catch {
+          creationFeedback("Couldn’t read this file. Choose the JSON brief again.");
+          break;
+        }
+        try {
+          value = JSON.parse(text);
         } catch {
           throw new Error(
             "This file is not valid JSON. Your existing campaign is unchanged.",
@@ -1235,7 +1283,7 @@ async function dispatchAction(data) {
         }
         creationSubmitting = true;
         $('[data-action="doImport"]').textContent = "Importing JSON…";
-        const result = await api("/api/motif/import", value, { body: file });
+        const result = await submitCreation("/api/motif/import", value, { body: file, creationId: campaignCreationId() });
         creationSubmitting = false;
         importedCampaignId = result.campaign_id;
         importFile = null;
@@ -1480,6 +1528,15 @@ async function dispatchAction(data) {
       case "download":
         await downloadImage(Number(index), second, Number(third));
         break;
+      case "confirmDescription":
+        if (handoffDescriptionSave) {
+          handoffDescriptionSave.owner.confirmed = true;
+          if (await flushHandoffDescriptionSave()) {
+            $("#image-description")?.focus();
+            toast("Description confirmed.");
+          }
+        }
+        break;
       case "retryDescription":
         if (handoffDescriptionSave?.queue.state().error?.status === 409) MotifSave.refreshPage();
         else await flushHandoffDescriptionSave();
@@ -1525,17 +1582,17 @@ async function dispatchAction(data) {
         else await downloadZIP(false, null, pendingExportSelection, pendingExportIds);
         break;
       case "selectExportAll":
-        model.manifest.outputs.filter(selectableExportImage).forEach(output => handoffSelection.add(output.id));
+        selectAllAvailable();
         render();
         focusHandoffSelection();
         break;
       case "removeUnavailableSelection":
-        handoffSelection = new Set(selectedExportImages().filter(selectableExportImage).map(output => output.id));
+        setCustomSelection(selectedExportImages().filter(selectableExportImage).map(output => output.id));
         render();
         focusHandoffSelection();
         break;
       case "clearExportSelection":
-        handoffSelection = new Set();
+        setCustomSelection([]);
         render();
         focusHandoffSelection();
         break;
@@ -1594,9 +1651,17 @@ async function dispatchAction(data) {
         `/api/campaigns/${draft.campaign_id}/cleanup/status`,
       );
       guardImageCleanup(data.action);
-    } else if (action === "doImport") {
+    } else if (["create", "doImport"].includes(action) && creationSubmitting &&
+               (!error.status || error.status >= 500 || (error.status === 403 && error.code === "session")) &&
+               error.code !== "workspace_changed") {
+      const reason = error.code === "local_storage" ? "Check storage space and permissions. " : "";
+      creationFeedback(reason + "Couldn’t confirm the save. Retry here with unchanged details or the same file. Changes create a separate campaign.");
+    } else if (action === "doImport" && error.code === "busy") {
       importErrorMessage = error.message;
-      openModal(error.code === "busy" ? "import-busy" : "invalid-import");
+      openModal("import-busy");
+    } else if (action === "doImport" && (!creationSubmitting || error.status === 422)) {
+      importErrorMessage = error.message;
+      openModal("invalid-import");
     } else if (
       ["start", "startRetry"].includes(action) &&
       error.code === "missing_key"
@@ -1606,7 +1671,9 @@ async function dispatchAction(data) {
       if (error.fields?.length && !modal && ["campaign", "production"].includes(page)) {
         openInputField(error.fields[0]);
       }
-      toast(error.message);
+      if (["create", "doImport"].includes(action) && ["new", "import"].includes(modal))
+        creationFeedback(error.message);
+      else toast(error.message);
     }
   } finally {
     if (["exportZip", "confirmPartial", "retryExport"].includes(action) && typeof freezeHandoffSelection === "function") freezeHandoffSelection(false);

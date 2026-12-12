@@ -12,6 +12,7 @@ function retainStudioNavigation() {
     campaign: C.id, product: studioWorkspace.product, language: lang,
     format: currentFormat, mode: studioWorkspace.mode,
     block: studioWorkspace.scene?.selected || "message",
+    ...(studioGalleryReturn?.campaign === C.id ? { gallery: studioGalleryReturn } : {}),
   } }, "", location.href);
 }
 async function restoreStudioNavigation(context) {
@@ -26,11 +27,32 @@ async function restoreStudioNavigation(context) {
   if (studioWorkspace) finishStudioVisit();
   currentProduct = product; currentFormat = context.format; lang = context.language;
   await openStudioWorkspace(context.mode);
+  if (studioWorkspace?.campaign !== context.campaign || studioWorkspace.product !== context.product) return false;
+  const gallery = context.gallery;
+  if (gallery?.campaign === C.id && ["products", "overview", "compare"].includes(gallery.reviewTab) &&
+      Array.isArray(gallery.products) && gallery.products.length === 2 &&
+      Array.isArray(gallery.formats) && gallery.formats.length === 2 &&
+      gallery.formats.every(f => Number.isInteger(f) && FMT[f])) {
+    const indices = gallery.products.map(id => C.products.findIndex(item => item.id === id));
+    studioGalleryReturn = {
+      campaign: C.id, reviewTab: gallery.reviewTab,
+      selected: indices.map((index, i) => index < 0 ? Math.min(i, C.products.length - 1) : index),
+      products: gallery.products, formats: gallery.formats,
+      imageMarket: C.markets.some(short => MARKET[short] === gallery.imageMarket) ? gallery.imageMarket : "all",
+      pageNum: Number.isSafeInteger(gallery.pageNum) ? Math.max(0, gallery.pageNum) : 0,
+      filter: gallery.filter === "missing" ? "missing" : "all",
+      lang: C.markets.includes(gallery.lang) ? gallery.lang : lang,
+    };
+  }
   studioWorkspace?.scene?.setMode(context.mode, context.block);
+  retainStudioNavigation();
   return true;
 }
 function retainStudioGallery() {
-  if (reviewTab !== "product") studioGalleryReturn = { campaign: C.id, reviewTab, selected: [...selected], formats: [...formats], imageMarket, pageNum, filter, lang };
+  if (reviewTab !== "product") studioGalleryReturn = {
+    campaign: C.id, reviewTab, selected: [...selected], formats: [...formats],
+    products: selected.map(index => C.products?.[index]?.id), imageMarket, pageNum, filter, lang,
+  };
 }
 function restoreStudioGallery() {
   if (studioGalleryReturn?.campaign === C.id) {

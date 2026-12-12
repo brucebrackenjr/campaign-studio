@@ -1,6 +1,6 @@
 # Motif – Campaign Studio
 
-**Version 0.4.0** · Native Windows, macOS, and Linux support · [Release notes](docs/release-notes.md)
+**Version 0.4.1** · Native Windows, macOS, and Linux support · [Release notes](docs/release-notes.md)
 
 **AI-native building. Full-stack engineering. A working prototype in three and a half days.**
 
@@ -191,6 +191,8 @@ Setup is once per fresh workspace, not whenever the campaign count reaches zero.
 
 To work from your own inputs, choose **New campaign** from Home, then **Enter details** or **Import JSON**. The import tab offers a downloadable example JSON brief. Supply product photographs and the copy for each market. Add a logo if the campaign uses one. A plan with no new sources can compose and export locally.
 
+If Motif cannot confirm a new campaign or import, retry instructions appear beside the button in the open dialog. Retry there with the same details or file. If the first save finished, Motif opens that campaign, even after the server restarts on the same workspace. Changing the details, changing the file contents, or starting again with **New campaign** creates a separate campaign. If you already closed the dialog, check the Workbench first.
+
 For an import walkthrough, open **Walkthrough Assets** directly inside the extracted **Motif** folder. Choose **New campaign → Import JSON** and select **Winter at the Ranch.json**. In Campaign, attach **Bentwood toboggan.png** and **Long Ride sleigh blanket.png** to their matching products, then attach **Bridle and Bough logo.png** in Brand. The third product, **Brass sleigh-bell strap**, intentionally has no supplied image; Production explains the request and cost before you confirm generation with your own API key. The brief includes English and Spanish copy for all three formats. These four input files remain separate from the campaigns you create, so you can use them again for another walkthrough.
 
 For a repeatable installation check, use a separate data directory:
@@ -274,9 +276,11 @@ Studio autosaves text, color, font, logo, crop, and description changes. A drag 
 
 The selected format thumbnail updates from the local canvas after a completed move or resize. A layout edit leaves the other two format thumbnails alone. Wording changes update that product's formats in the selected language, and replacing the campaign logo affects every format. Production and Studio galleries request smaller images and reuse decoded thumbnails when their contents are unchanged.
 
+You can keep editing another product while a photograph is being generated. When generation finishes, Studio refreshes a blocked or outdated preview using your latest edits. You keep your place, and refreshing the preview costs no additional AI request.
+
 Navigation waits for pending saves. If a save fails, the proposed edits remain available and the interface offers a retry. If the campaign was updated elsewhere, Motif pauses saving and offers **Refresh** to load the latest changes, warning that this window’s unsaved edits will be discarded. A lost response is checked before retrying the same request. Studio uses Pillow's text layers and geometry for local browser composition; ordinary saves do not write finished images to the campaign folder.
 
-Browser Back and Forward follow the main workflow pages and campaign switches while respecting those save and confirmation checks. Returning from a Studio product restores the gallery view it was opened from, including All images or Compare.
+Browser Back and Forward follow the main workflow pages and campaign switches while respecting those save and confirmation checks. Returning from a Studio product restores the gallery view it was opened from, including the All images page and filter or the two products and format in Compare. This also works after refreshing the editor.
 
 Refreshing the page while editing restores that tab's product, market, format, tool, and selected text block. Motif reloads the saved campaign values from the server; remembering your place does not create a campaign edit.
 
@@ -286,7 +290,7 @@ Handoff shows previews from the current saved instructions. **Download ZIP** cap
 
 The ZIP contains images, an offline HTML overview, and a delivery manifest. A partial package can include valid available images and explicitly list missing outputs. Export never generates a missing source with AI; that remains a deliberate Production action.
 
-Opening an image in Handoff lets you inspect its source and edit its accessible description. The description belongs to that product, language, and format, autosaves, and appears in the corresponding downloaded report. Closing Inspect waits for a pending save. Individual PNG filenames include the market code, such as `Leaflight lantern - en-US - Square - 1080x1080.png`.
+Opening an image in Handoff lets you inspect its source and edit its accessible description. The description belongs to that product, language, and format, autosaves, and appears in the corresponding downloaded report. Closing Inspect waits for a pending save. If the photo changes, Motif keeps your description as a draft. Choose **Check description** in Handoff, then edit the text or choose **Keep this description**. Until then, the preview report and download omit that description. Individual PNG filenames include the market code, such as `Leaflight lantern - en-US - Square - 1080x1080.png`.
 
 **Configured prohibited wording is a campaign-wide export gate.** A match blocks ZIPs, individual PNGs, and the offline report preview. Correct the named text or deliberately edit the rule, allow autosave to finish, then retry. Invalid current settings must also be corrected before delivery. A saved draft is allowed to be incomplete while you work; incomplete or invalid data is not silently replaced by older image settings during export.
 
@@ -348,11 +352,11 @@ Autumn Winds-a1b2c3d4/
             └── ...
 ```
 
-Handoff initially selects all available images. Use **Clear selection**, the image checkboxes, and **Select all available** to choose outputs across products, markets, formats, and gallery pages. The single **Download ZIP** button downloads that selection and is disabled when nothing is selected. Filters affect the view, not the selected set. Returning from Studio preserves the selection; switching campaigns or reloading starts with all available images selected again.
+Handoff starts with all available images selected and includes newly available images as you fix wording or add missing photos. Changing a checkbox or clearing the selection keeps your choices fixed. **Select all available** restores automatic selection. Use **Clear selection**, the image checkboxes, and **Select all available** to choose outputs across products, markets, formats, and gallery pages. The single **Download ZIP** button downloads that selection and is disabled when nothing is selected. Filters affect the view, not the selected set. Returning from Studio preserves the selection; switching campaigns or reloading starts with all available images selected again.
 
 Download ZIP renders the selected saved images into temporary storage and sends the completed package to the browser. Its temporary files and stream close after the response. No ZIP archive, output folder, or export-history record is retained in the workspace. Preview campaign report uses temporary previews of the current saved composition; it creates no files in the campaign.
 
-The ZIP and its extracted root use the brand name and a short snapshot suffix, such as `Autumn Winds-a1b2c3d4`. A subset uses `Autumn Winds-selected-a1b2c3d4` and a **Selected images** report. Its manifest identifies the selected output IDs, while generation attempts and spend remain explicitly campaign-wide. The online **Preview campaign report** always shows the whole campaign. Product names stay readable; unsafe characters are replaced, long names are bounded, and duplicate names receive stable suffixes. Individual PNG downloads include the product, market, format, and dimensions.
+The ZIP and its extracted root use the brand name and a short snapshot suffix, such as `Autumn Winds-a1b2c3d4`. A subset also includes a short identifier for the chosen images, such as `Autumn Winds-selected-bf1d750abe-a1b2c3d4`, and a **Selected images** report. Its manifest identifies the selected output IDs, while generation attempts and spend remain explicitly campaign-wide. The online **Preview campaign report** always shows the whole campaign. Product names stay readable; unsafe characters are replaced, long names are bounded, and duplicate names receive stable suffixes. Individual PNG downloads include the product, market, format, and dimensions.
 
 Exports create the selected images from one captured version of the current editing instructions. Selecting every available image in an incomplete campaign retains the partial-download confirmation and a report of missing outputs. A smaller selection contains only its chosen images; deliberately unselected images are not reported as missing. A selected image that becomes unavailable blocks the download until it is corrected or explicitly removed from the selection. Campaign-wide wording, layout, and integrity checks still apply to subsets. The manifest records the output matrix, dimensions, file hashes, actual supplied copy, source provenance, accessible descriptions, omissions, and relevant metrics. It does not include API credentials or raw provider responses.
 
@@ -502,6 +506,8 @@ Before generation, Motif saves the exact proposed request and the number of atte
 The application distinguishes a missing image source, a usable received response, a provider failure, and a local composition failure so the remedy can fit the actual condition. See [provider and recovery notes](docs/provider.md).
 
 ## Metrics and their meaning
+
+In **Studio → Production record → Attempt & source details**, **This run** compares requests sent with that run’s allowance. **Campaign total** counts requests across runs, including regeneration attempts.
 
 Completed run records and current output coverage show what was produced; the workspace campaign count also includes drafts. Processing time, source reuse, attempts, and cost provide evidence of production efficiency. Quantifying time saved requires a measured manual baseline for the same campaign and output scope.
 

@@ -545,7 +545,7 @@ test("fresh run clears prior operation, while same-run data retains its progress
 
 test("Stop confirmation targets the displayed run and rejects a later run", async () => {
   const h = harness();
-  h.run("stopTarget={campaign:'292e9e84-eb00-5fdb-87e8-423f5e51fac4',run:'old'}");
+  h.run("modal='stop';stopTarget={campaign:'292e9e84-eb00-5fdb-87e8-423f5e51fac4',run:'old'}");
   const stopping = h.run("confirmStop()");
   assert.equal(h.pending[0].url, "/api/campaigns/292e9e84-eb00-5fdb-87e8-423f5e51fac4/stop");
   assert.equal(h.pending[0].body.run_id, "old");
@@ -1279,4 +1279,208 @@ test("the campaign menu starts a fresh creation session after a prior committed 
   assert.equal(h.run("importFile"),null);
   assert.equal(h.run("newCampaignDraft.name"),"");
   assert.equal(h.run("modal"),"new");
+});
+
+test("a finished replacement dismisses only its matching Stop prompt, including a late click",async()=>{
+  for (const mode of ["waiting","late","other"]) {
+    const h=harness();
+    h.run("modal='stop';stopTarget={campaign:draft.campaign_id,run:'old'};closeModal=()=>{modal='';stopTarget=null}");
+    const done=h.run(mode==="late"?"confirmStop()":"poll()");
+    if(mode==="late"){
+      h.pending.shift().reject(Object.assign(new Error("Already done"),{code:"not_running"}));
+      await flush();
+    }
+    h.pending.shift().resolve({run_id:"old",active:false});
+    await flush();
+    if(mode==="other") h.run("modal='settings'");
+    h.pending.shift().resolve({...campaign("old"),regeneration:{outcome:"replaced",message:"Replacement accepted."}});
+    await done;
+    assert.equal(h.run("modal"),mode==="other"?"settings":"");
+    if(mode!=="other") assert.deepEqual(h.notices,["Replacement accepted."]);
+    assert.equal(h.pending.length,0);
+  }
+});
+
+test("manual retries keep their intent until a deliberate New campaign",async()=>{
+  const h=harness();h.context.ids=[];h.context.newCampaignDraft={};
+  h.get("#new-name").value="New";h.get("#new-brand").value="Brand";h.get("#new-audience").value="Audience";
+  h.run(`page="library";modal="new";draft=null;openModal=name=>{modal=name};
+    api=async(path,body,options)=>{ids.push(options.creationId);throw new TypeError("Reply lost")}`);
+  for(let i=0;i<2;i++)await h.run("dispatchAction({action:'create'})");
+  assert.ok(h.context.ids[0]);
+  assert.equal(h.context.ids[0],h.context.ids[1]);
+  h.run("beginCampaignCreation()");
+  await h.run("dispatchAction({action:'create'})");
+  assert.notEqual(h.context.ids[0],h.context.ids[2]);
+});
+
+test("an expired creation session renews once only for the original workspace and identical request", async () => {
+  for (const mode of ["same", "changed", "still-expired", "origin", "lost"]) {
+    const h = harness(), calls = [], reads = [];
+    const workspace = 'meta[name="campaign-workspace"]', token = 'meta[name="campaign-token"]';
+    h.get(workspace).content = "one";
+    h.get(token).content = "stale";
+    h.context.DOMParser = class {
+      parseFromString() {
+        return { querySelector(selector) {
+          return { content: selector === token ? "new" : mode === "changed" ? "two" : "one" };
+        } };
+      }
+    };
+    h.context.fetch = async (url, options) => {
+      reads.push({ url, ...options });
+      return { ok: true, text: async () => "" };
+    };
+    h.context.api = async (...args) => {
+      calls.push(args);
+      if (mode === "lost") throw new TypeError("No reply");
+      if (mode === "same" && calls.length === 2) return { campaign_id: "original" };
+      throw Object.assign(Error("Rejected"), { status: 403, code: mode === "origin" ? "origin" : "session" });
+    };
+    const result = h.run('submitCreation("/api/motif/import", {name:"New"}, {body: {}, creationId: "one"})');
+    if (mode === "same") assert.equal((await result).campaign_id, "original");
+    else await assert.rejects(result, mode === "changed" ? /workspace changed/ : /Rejected|No reply/);
+    assert.equal(reads.length, ["origin", "lost"].includes(mode) ? 0 : 1);
+    if (reads.length) assert.deepEqual(reads[0], { url: "/", mode: "same-origin", redirect: "error", cache: "no-store" });
+    const renewed = ["same", "still-expired"].includes(mode);
+    assert.equal(h.get(token).content, renewed ? "new" : "stale");
+    assert.equal(calls.length, renewed ? 2 : 1);
+    if (renewed) calls[0].forEach((value, index) => assert.equal(calls[1][index], value));
+  }
+});
+
+test("a local storage problem keeps the import file without asking for JSON repairs", async () => {
+  const h = harness(), file = {size: 20, text: async () => '{"name":"New"}'};
+  h.get("#json-file").files = [file];
+  h.run(`page="library";modal="import";draft=null;openModal=name=>modal=name;
+    api=async()=>{throw Object.assign(Error("Storage failed"),{status:503,code:"local_storage"})}`);
+  await h.run("dispatchAction({action:'doImport'})");
+  assert.equal(h.run("modal"), "import");
+  assert.equal(h.run("importFile"), file);
+  assert.match(h.get("#creation-feedback").textContent, /storage space.*unchanged.*separate campaign/);
+  assert.deepEqual(h.notices, []);
+});
+
+test("completion updates a current Studio scene without replacing its history entry", async () => {
+  const h = harness();
+  h.run(`page="review";calls=[];studioWorkspace={campaign:draft.campaign_id,scene:{productionFinished:()=>calls.push("scene")}};
+    updateURL=()=>calls.push("navigation");render=()=>calls.push("render");`);
+  const polling = h.run("poll()");
+  h.pending.shift().resolve({run_id:"old",active:false});
+  await flush();
+  h.pending.shift().resolve(campaign("old"));
+  await polling;
+  assert.equal(h.run("calls.join()"), "scene,render");
+  assert.equal(h.notices.length, 0);
+});
+
+test("the first Stop click works before the Resume status read and a delayed response cannot undo Stop", async () => {
+  const h = harness();
+  h.run(`page="production";modal="retry-plan";model.plan={digest:"estimate"};model.run.allowance=3;
+    reviewRetryPlan=async()=>{modal=""};productionContext=()=>({});activeRetry=()=>null;
+    displayedPlan=()=>model.plan;currentPreparation=()=>null;
+    openModal=name=>modal=name;closeModal=()=>{modal="";stopTarget=null}`);
+  const start = h.run("dispatchAction({action:'confirmResume'})");
+  await flush();
+  const request = h.pending.shift();
+  assert.match(request.url, /\/start$/);
+  request.resolve({run_id:"old",active:true,stoppable:true,disposition:"started"});
+  await flush();
+  assert.equal(h.run("busy"), false);
+  await start;
+  const delayed = h.pending.shift();
+  assert.match(delayed.url, /\/status$/);
+  await h.run("dispatchAction({action:'stop'})");
+  assert.equal(h.run("modal"), "stop");
+  const stopping = h.run("dispatchAction({action:'confirmStop'})");
+  const stop = h.pending.shift();
+  assert.match(stop.url, /\/stop$/);
+  assert.equal(stop.body.run_id, "old");
+  stop.resolve({});
+  await stopping;
+  delayed.resolve({run_id:"old",active:true,stoppable:true});
+  await flush();
+  assert.equal(h.run("operation.stoppable"), false);
+  assert.equal(h.run("modal"), "");
+});
+
+test("a late Stop refusal supersedes stale active replies and previously scheduled polls", async () => {
+  for (const delayed of ["active", "error", "timer", "result"]) {
+    const h = harness();
+    h.run(`modal="stop";operation={run_id:"old",active:true,stoppable:true};
+      stopTarget={campaign:draft.campaign_id,run:"old"};
+      closeModal=()=>{modal="";stopTarget=null}`);
+    const earlier = h.run("poll()");
+    let stale = h.pending.shift();
+    if (delayed === "timer") {
+      stale.resolve({run_id:"old",active:true,stoppable:true});
+      await earlier;
+    } else if (delayed === "result") {
+      stale.resolve({run_id:"old",active:false});
+      await flush();
+      stale = h.pending.shift();
+    }
+    const refusal = h.run("confirmStop()");
+    h.pending.shift().reject(Object.assign(Error("Finished"), { code: "not_running" }));
+    await flush();
+    h.pending.shift().resolve({run_id:"old",active:false,stoppable:false});
+    await flush();
+    h.pending.shift().resolve({...campaign("old"),version:"final"});
+    await refusal;
+    assert.equal(h.run("modal"), "");
+    if (delayed === "timer") await h.timers.shift()();
+    else if (delayed === "result") stale.resolve({...campaign("old"),version:"stale"});
+    else if (delayed === "error") stale.reject(Error("Old status unavailable"));
+    else stale.resolve({run_id:"old",active:true,stoppable:true});
+    await earlier;
+    assert.equal(h.run("operation.active"), false, delayed);
+    assert.equal(h.run("operation.stoppable"), false, delayed);
+    assert.equal(h.run("model.version"), "final", delayed);
+    assert.equal(h.pending.length, 0, delayed);
+    assert.equal(h.timers.length, 0, delayed);
+    assert.deepEqual(h.notices, ["Production has finished."], delayed);
+  }
+});
+
+test("failed session renewal keeps the original creation open for an unchanged retry", async () => {
+  for (const action of ["create", "doImport"]) {
+    for (const mode of ["unavailable", "expired", "incomplete"]) {
+      const h = harness(), ids = [], dialog = action === "create" ? "new" : "import";
+      h.get("#json-file").files = [{size: 12, text: async () => "{}"}];
+      h.get('meta[name="campaign-workspace"]').content = "workspace";
+      h.context.DOMParser = class {
+        parseFromString() {
+          return { querySelector(selector) {
+            if (mode === "incomplete") return null;
+            return { content: selector.includes("workspace") ? "workspace" : "token" };
+          } };
+        }
+      };
+      h.context.fetch = async () => ({ ok: mode !== "unavailable", text: async () => "" });
+      h.context.api = async (_url, _body, options) => {
+        ids.push(options.creationId);
+        throw Object.assign(Error("Refresh this page"), {status:403,code:"session"});
+      };
+      h.run(`page="library";modal="${dialog}";draft=null;openModal=name=>modal=name`);
+      for (let count = 0; count < 2; count++)
+        await h.run(`dispatchAction({action:"${action}"})`);
+      assert.equal(h.run("modal"), dialog);
+      assert.equal(ids.length, mode === "expired" ? 4 : 2);
+      assert.ok(ids[0]);
+      assert.equal(new Set(ids).size, 1);
+      assert.deepEqual(h.notices, []);
+      assert.match(h.get("#creation-feedback").textContent, /Retry here with unchanged/);
+    }
+  }
+});
+
+test("unreadable files can be reselected without asking for JSON repairs", async () => {
+  const h = harness();
+  h.get("#json-file").files = [{size: 12, text: async () => { throw Error("File changed"); }}];
+  h.run('page="library";modal="import";draft=null;openModal=name=>modal=name');
+  await h.run("dispatchAction({action:'doImport'})");
+  assert.equal(h.run("modal"), "import");
+  assert.match(h.get("#creation-feedback").textContent, /read this file.*again/);
+  assert.deepEqual(h.notices, []);
+  assert.equal(h.pending.length, 0);
 });

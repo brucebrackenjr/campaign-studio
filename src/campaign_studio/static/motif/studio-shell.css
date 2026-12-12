@@ -7,10 +7,10 @@
 .ws-workspace button:disabled{cursor:default;opacity:.45}
 .ws-workspace :focus-visible{outline:2px solid #d83f2b;outline-offset:3px}
 .ws-heading{display:flex;justify-content:space-between;align-items:center;gap:20px;min-width:0}
-.ws-eyebrow{font-size:10px;font-weight:750;letter-spacing:.12em;color:#64715f}
+.ws-eyebrow{font-size:10px;font-weight:750;letter-spacing:.12em;color:#56654f}
 .ws-heading h1{font:600 36px/1.08 Barlow,Arial,sans-serif;margin-top:5px}
 .ws-heading-actions{display:flex;align-items:center;gap:18px}
-.ws-heading-actions label{display:flex;align-items:center;gap:9px;color:#64715f;font-size:12px}
+.ws-heading-actions label{display:flex;align-items:center;gap:9px;color:#56654f;font-size:12px}
 .ws-heading-actions select{background:#fffef9;border:1px solid #bac6b0;min-height:36px;padding:6px 10px;color:#283129}
 .ws-layout{display:grid;grid-template-columns:158px minmax(0,1fr) 294px;gap:18px;min-height:0}
 .ws-tools{display:flex;flex-direction:column;gap:8px;min-width:0;padding-top:1px}
@@ -18,8 +18,8 @@
 .ws-tools button:hover{background:#e7ebdf;border-color:#c4ceba}
 .ws-tools button[aria-pressed=true]{background:#fffef9;border-color:#bbc7af;box-shadow:inset 3px 0 #d83f2b}
 .ws-tools strong{font-size:15px;line-height:1.4;display:block}
-.ws-tools small{font-size:12px;line-height:1.5;display:block;color:#64715f;margin-top:3px}
-.ws-tool-symbol{font:600 23px/1.1 Barlow;min-width:20px;color:#64715f}
+.ws-tools small{font-size:12px;line-height:1.5;display:block;color:#56654f;margin-top:3px}
+.ws-tool-symbol{font:600 23px/1.1 Barlow;min-width:20px;color:#56654f}
 .ws-tools button[aria-pressed=true] .ws-tool-symbol{color:#d83f2b}
 .ws-center{min-width:0;min-height:0;display:grid;grid-template-rows:minmax(0,1fr) 78px;gap:12px}
 .ws-canvas{display:grid;place-items:center;min-height:0;min-width:0;background:#e4e8dc;border:1px solid #d2d9c8;border-radius:5px;overflow:hidden;padding:14px}
@@ -32,7 +32,7 @@
 .ws-thumb{width:56px;height:56px;background:#e4e8dc;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);place-items:center;flex-shrink:0;overflow:hidden}
 .ws-thumb img{height:100%;width:100%;object-fit:contain}
 .ws-formats strong{display:block;font-size:12px}
-.ws-formats small{display:block;font-size:11px;color:#64715f;margin-top:4px}
+.ws-formats small{display:block;font-size:11px;color:#56654f;margin-top:4px}
 .ws-controls{min-height:0;display:flex;flex-direction:column;border:1px solid #cbd3c1;background:#fffef9;border-radius:5px;overflow:hidden}
 .ws-controls-heading{padding:12px 16px 10px;border-bottom:1px solid #d4dbc9;flex-shrink:0}
 .ws-controls-heading h2{font:600 29px/1.1 Barlow,Arial,sans-serif;margin-top:6px}
@@ -40,7 +40,7 @@
 .ws-control-footer{flex-shrink:0;padding:10px 12px;border-top:1px solid #d4dbc9;background:#f8f9f1}
 .ws-control-footer[hidden]{display:none}
 .ws-control-footer>div{display:flex;gap:8px;justify-content:flex-end}
-.ws-status{font-size:11px;color:#64715f;line-height:1.5;margin-bottom:9px!important}
+.ws-status{font-size:11px;color:#56654f;line-height:1.5;margin-bottom:9px!important}
 .ws-button{display:inline-flex;align-items:center;justify-content:center;min-height:38px;padding:8px 12px;background:#fffef9;border:1px solid #bac6b0;font-weight:650!important;font-size:12px!important;white-space:nowrap}
 .ws-button:hover:not(:disabled){background:#e9eedf;border-color:#7f9174}
 .ws-primary{background:#d83f2b;border-color:#d83f2b;color:white!important}
@@ -49,7 +49,7 @@
 .ws-field{display:flex;flex-direction:column;gap:6px;font-size:12px;font-weight:650;margin-bottom:14px}
 .ws-field :is(input,select,textarea){width:100%;min-width:0;border:1px solid #bdc8b4;background:#fffef9;padding:9px 10px;font-size:13px;font-weight:400}
 .ws-field textarea{resize:vertical;min-height:72px}
-.ws-field small,.ws-helper{font-size:11px;font-weight:400;line-height:1.6;color:#64715f}
+.ws-field small,.ws-helper{font-size:11px;font-weight:400;line-height:1.6;color:#56654f}
 .ws-pair{display:grid;grid-template-columns:minmax(0,1fr) 82px;gap:10px}
 .ws-blocks{display:flex;gap:4px;padding:3px;background:#e9eedf;border-radius:4px;margin-bottom:15px}
 .ws-blocks button{flex:1;border:0;background:transparent;padding:7px 5px;font-size:12px}

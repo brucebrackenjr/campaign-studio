@@ -14,6 +14,7 @@ class StudioScene {
     this.closed = false;
     this.previewTimer = null;
     this.previewError = null;
+    this.rejectedPreviewVersion = null;
     this.gesture = null;
     this.scopeSequence = 0;
     this.pending = false;
@@ -213,7 +214,8 @@ class StudioScene {
       body.replacement = state.asset.reference;
       body.provenance = state.asset.provenance;
     }
-    if (!preview && state.description !== this.saved.description)
+    if (!preview && (state.description !== this.saved.description ||
+        state.confirmDescription !== this.saved.confirmDescription))
       body.description_edit = {
         description: state.description || null,
         expected_version:
@@ -283,6 +285,11 @@ class StudioScene {
         scene.saved = copy(submitted);
         useData(data, { applied: true });
         scene.brand = copy(data.output_brief.brand);
+        if (data.metadata?.creatives?.[scene.target]?.reset_reason !== "source_changed")
+          scene.owner.root.querySelector?.("#description-review")?.remove();
+        // A lost save response can leave a newer preview reading the old version.
+        // Retry just that read once this scene's own write is acknowledged.
+        scene.recoverSupersededPreview();
         // The saved version changes, but the same local scene and any newer input remain.
         scene.publishThumbnail();
         refreshStudioTargets();
@@ -303,6 +310,21 @@ class StudioScene {
     this.previewWork = this.performRefresh();
     return this.previewWork;
   }
+  recoverSupersededPreview() {
+    if (!this.rejectedPreviewVersion || this.rejectedPreviewVersion ===
+        (model.composition_version || model.version)) return;
+    this.rejectedPreviewVersion = null;
+    this.schedulePreview();
+  }
+  productionFinished() {
+    if (!this.current() || this.queue?.state().error?.status === 409) return;
+    // The same run's terminal poll and the rejected preview can arrive in
+    // either order. Only retry a read, built from the current scene.
+    if (this.pending) this.retryIfBusy = true;
+    else if (this.previewError?.code === "busy") this.schedulePreview();
+    else if (this.previewError?.code === "composition_conflict")
+      this.recoverSupersededPreview();
+  }
   async performRefresh() {
     if (!this.current() || this.gesture) return;
     if (this.pending) {
@@ -314,8 +336,10 @@ class StudioScene {
       return;
     }
     this.pending = true;
+    this.retryIfBusy = false;
     const sequence = this.sequence;
     const revision = model.composition_version || model.version;
+    this.rejectedPreviewVersion = null;
     try {
       const result = await api(
         `/api/campaigns/${this.owner.campaign}/scene/preview`,
@@ -363,14 +387,20 @@ class StudioScene {
       this.status("");
     } catch (error) {
       if (!this.current() || sequence !== this.sequence) return;
-      if (
-        error.status === 409 &&
-        revision !== (model.composition_version || model.version)
-      )
+      const saveConflict = this.queue?.state().error?.status === 409;
+      if (!saveConflict && (
+        (this.retryIfBusy && error.code === "busy") ||
+        (error.status === 409 && revision !== (model.composition_version || model.version))
+      ))
         this.queued = true;
       else {
         this.previewError = error;
-        this.status(error.message, true);
+        if (error.status === 409) this.rejectedPreviewVersion = revision;
+        if (!saveConflict) {
+          const updating = error.code === "composition_conflict" &&
+            typeof operation !== "undefined" && operation?.active && operation.run_id === model.run?.id;
+          this.status(updating ? "Preview out of date. Checking production…" : error.message, true);
+        }
       }
     } finally {
       this.pending = false;
@@ -1056,6 +1086,13 @@ class StudioScene {
       return;
     }
     switch (action.dataset.sceneAction) {
+      case "confirm-description":
+        this.state.confirmDescription = true;
+        if (await flushStudioSave() && this.current()) {
+          $("#image-description", this.owner.root)?.focus();
+          toast("Description confirmed.");
+        }
+        break;
       case "retry":
         this.refresh();
         break;

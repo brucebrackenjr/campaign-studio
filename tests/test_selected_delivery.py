@@ -181,3 +181,37 @@ def test_selected_export_preserves_global_wording_protection(case):
     with pytest.raises(StateError) as error:
         delivery.delivery_manifest(snapshot, output_ids=[snapshot["plan"].outputs[0].id])
     assert error.value.code == "prohibited_phrase"
+
+
+def test_selection_names_are_stable_for_same_set_and_distinct_for_other_sets(case):
+    _, snapshot = case
+    a, b, c = [item.id for item in snapshot["plan"].outputs]
+
+    def name(ids):
+        return delivery.delivery_manifest(snapshot, output_ids=ids)["package_name"]
+
+    assert name([a, b]) == name([b, a])
+    assert len({name([a, b]), name([a, c]), name(None)}) == 3
+
+
+def test_changed_photo_keeps_private_draft_out_of_download_until_reviewed(case, monkeypatch):
+    state, snapshot = case
+    first = snapshot["plan"].outputs[0].id
+    draft = snapshot["metadata"][first]
+    draft.update(reset_reason="source_changed", description="Obsolete green sailboat")
+    handoff = Handoff(state)
+    monkeypatch.setattr(handoff, "current_snapshot", lambda *_: snapshot)
+    with handoff.create_current_zip(
+        snapshot["plan"].brief.campaign_id,
+        DeliveryAction(version=snapshot["version"], output_ids=[first]),
+    ) as download:
+        manifest, contents = unpack(download)
+    assert "Obsolete green sailboat" not in str(manifest)
+    assert b"Obsolete green sailboat" not in contents[f"{manifest['package_name']}/index.html"]
+    assert not manifest["outputs"][0]["accessible_description"]
+    assert draft["description"] == "Obsolete green sailboat"
+    draft["reset_reason"] = None
+    assert (
+        delivery.delivery_manifest(snapshot)["outputs"][0]["accessible_description"]
+        == draft["description"]
+    )

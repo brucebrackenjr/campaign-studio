@@ -44,7 +44,7 @@ function cache() {
         blob: async () => ({ type: "image/png", size: 64 }),
       };
     },
-    window: {},
+    window: { addEventListener(name, handler) { this[name] = handler; } },
     setTimeout,
     clearTimeout,
   });
@@ -212,4 +212,66 @@ test("a mounted image is retained for an unchanged partial refresh and replaced 
   assert.equal(root.current.dataset.visualUrl, visual());
   assert.equal(root.current.dataset.visualMounted, "true");
   assert.equal(requests.length, 2);
+});
+
+test("a reload pauses queued thumbnails and a restored page can resume them", async () => {
+  const { visuals, context, requests } = cache();
+  context.window.beforeunload();
+  const queued = visuals.load(visual());
+  context.window.pagehide();
+  assert.equal(requests.length, 0);
+  context.window.pageshow();
+  await queued.ready;
+  assert.equal(requests.length, 1);
+});
+
+test("no timer resumes a slow unload, but staying and interacting resumes the queue", async () => {
+  const { visuals, context, requests } = cache();
+  context.setTimeout = () => assert.fail("a timeout cannot tell if navigation was cancelled");
+  const event = { defaultPrevented: false };
+  context.window.beforeunload(event);
+  // A later listener detects dirty edits and requests a leave prompt.
+  event.defaultPrevented = true;
+  const queued = visuals.load(visual());
+  assert.equal(requests.length, 0);
+  // The browser also marks an accepted Leave prompt as defaultPrevented.
+  // Scrolling the outgoing gallery is not evidence that the user stayed.
+  context.window.wheel?.();
+  context.window.touchstart?.();
+  assert.equal(requests.length, 0);
+  context.window.keydown?.({ key: "ArrowLeft", isTrusted: true });
+  context.window.click({ type: "click", isTrusted: true });
+  context.window.input({ type: "input", isTrusted: false });
+  assert.equal(requests.length, 0);
+  context.window.input({ type: "input", isTrusted: true });
+  await queued.ready;
+  assert.equal(requests.length, 1);
+  context.window.pagehide();
+  const other = visuals.load(visual("v1", "9x16"));
+  context.window.click({ type: "click", isTrusted: true, target: { closest: () => true } });
+  assert.equal(requests.length, 1);
+  context.window.pageshow();
+  await other.ready;
+  assert.equal(requests.length, 2);
+});
+
+test("input on the outgoing page cannot restart reads during a slow reload", async () => {
+  const { visuals, context, requests } = cache();
+  context.window.beforeunload({ defaultPrevented: false });
+  const queued = visuals.load(visual());
+  for (const type of ["wheel", "click", "keydown", "touchstart"])
+    context.window[type]?.();
+  assert.equal(requests.length, 0);
+  context.window.pageshow();
+  await queued.ready;
+  assert.equal(requests.length, 1);
+});
+
+test("a retained page can resume previews by activating a control without editing", async () => {
+  const { visuals, context, requests } = cache();
+  context.window.beforeunload({ defaultPrevented: true });
+  const queued = visuals.load(visual());
+  context.window.click({ type: "click", isTrusted: true, target: { closest: () => true } });
+  await queued.ready;
+  assert.equal(requests.length, 1);
 });

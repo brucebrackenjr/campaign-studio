@@ -448,3 +448,121 @@ test("persistent resize handles announce the selected logo, headline, or CTA", (
     assert.ok(handles.every(handle => handle["aria-label"].startsWith(`Resize ${name} from `)));
   }
 });
+
+test("acknowledging a lost save retries the stale preview once, with current text", async (t) => {
+  const { scene, requests, acknowledge, timers } = harness(t);
+  scene.state.values.message = "First edit";
+  const lost = scene.queue.flush(); await tick();
+  requests[0].reject(new TypeError("Reply lost"));
+  await assert.rejects(lost);
+  scene.state.values.message = "Latest edit";
+  const preview = scene.refresh(); await tick();
+  requests[1].reject(Object.assign(new Error("Stale read"), {status:409}));
+  await preview;
+  assert.equal(scene.rejectedPreviewVersion,"v1");
+  const retry = scene.queue.flush(); await tick();
+  assert.deepEqual(requests[2].request,requests[0].request);
+  acknowledge(2,"v2"); await tick();
+  acknowledge(3,"v3"); await retry;
+  assert.equal(timers.size,1);
+  const refresh = [...timers.values()][0](); await tick();
+  assert.match(requests[4].path,/scene\/preview$/);
+  assert.equal(requests[4].request.revision_id,"v3");
+  assert.match(JSON.stringify(requests[4].request),/Latest edit/);
+  scene.resource = async () => ({});
+  requests[4].resolve({source:{url:"/source.png",key:"source"},logo:null,text_blocks:{},findings:[]});
+  await refresh;
+  assert.equal(scene.previewError,null);
+  assert.equal(scene.rejectedPreviewVersion,null);
+});
+
+test("keeping a description after a photo change confirms its existing text once", async t => {
+  const { scene, globals, requests, acknowledge } = harness(t);
+  scene.state.description = scene.saved.description = "A red sled";
+  globals.model.metadata.creatives[scene.target] = { version: 3, reset_reason: "source_changed" };
+  scene.state.confirmDescription = true;
+  const save = scene.queue.flush(); await tick();
+  assert.deepEqual(requests[0].request.description_edit, {description:"A red sled",expected_version:3});
+  acknowledge(0, "v2", {[scene.target]:{version:4,description:"A red sled",reset_reason:null}});
+  await save;
+  assert.equal(scene.queue.dirty(),false);
+  assert.equal(scene.body(scene.state).description_edit,undefined);
+});
+
+test("completion recovers only a blocked preview whether the busy reply arrives early or late", async (t) => {
+  for (const mode of ["early", "late", "conflict"]) {
+    const { scene, requests, globals, timers } = harness(t);
+    globals.model.output_brief.markets = { "en-US": {} };
+    const loading = scene.refresh();
+    if (mode !== "early") scene.productionFinished();
+    requests[0].reject(Object.assign(new Error("Blocked"), { status: 409, code: mode === "conflict" ? "conflict" : "busy" }));
+    await loading;
+    if (mode === "early") scene.productionFinished();
+    if (mode === "conflict") {
+      assert.equal(timers.size, 0);
+      continue;
+    }
+    assert.equal(timers.size, 1);
+    scene.state.values.cta = "New wording";
+    const retry = timers.get(scene.previewTimer)();
+    assert.equal(requests[1].request.values.cta, "New wording");
+    requests[1].reject(Object.assign(new Error("Still busy"), { status: 409, code: "busy" }));
+    await retry;
+    assert.equal(requests.length, 2);
+    assert.ok(requests.every(item => item.path.endsWith("/scene/preview")));
+    assert.equal(timers.size, 1, "no additional retry scheduled");
+  }
+});
+
+test("the terminal poll recovers a superseded preview once in either arrival order", async (t) => {
+  for (const order of ["preview first", "poll first"]) {
+    const { scene, requests, globals, timers, messages } = harness(t);
+    globals.model.output_brief.markets = { "en-US": {} };
+    globals.model.run = { id: "run" };
+    globals.operation = { active: true, run_id: "run" };
+    globals.model.composition_version = "c1";
+    const finish = () => {
+      globals.model.composition_version = "c2";
+      globals.operation.active = false;
+      scene.productionFinished();
+    };
+    const conflict = Object.assign(new Error("Another tab"), { status: 409, code: "composition_conflict" });
+    const reading = scene.refresh();
+    if (order === "poll first") finish();
+    requests[0].reject(conflict);
+    await reading;
+    if (order === "preview first") {
+      assert.doesNotMatch(messages.at(-1).message, /Another tab/);
+      finish();
+    }
+    assert.equal(timers.size, 1);
+    scene.state.values.cta = "Latest";
+    const retry = timers.get(scene.previewTimer)();
+    assert.equal(requests[1].request.values.cta, "Latest");
+    requests[1].reject(conflict);
+    await retry;
+    scene.productionFinished();
+    assert.equal(timers.size, 1, "no retry loop on the same version");
+    assert.equal(messages.at(-1).message, "Another tab");
+    assert.ok(requests.every(item => item.path.endsWith("/scene/preview")));
+    assert.equal(requests.length, 2);
+  }
+});
+
+test("terminal recovery leaves real conflicts, unchanged versions, and closed scenes alone", async (t) => {
+  for (const mode of ["unchanged", "save conflict", "closed", "unrelated"]) {
+    const { scene, requests, globals, timers } = harness(t);
+    globals.model.output_brief.markets = { "en-US": {} };
+    globals.model.composition_version = "c1";
+    const reading = scene.refresh();
+    const code = mode === "unrelated" ? "conflict" : "composition_conflict";
+    requests[0].reject(Object.assign(new Error("Conflict"), { status: 409, code }));
+    await reading;
+    globals.model.version = "v2";
+    if (mode !== "unchanged") globals.model.composition_version = "c2";
+    if (mode === "save conflict") scene.queue.state = () => ({ error: { status: 409 } });
+    if (mode === "closed") scene.current = () => false;
+    scene.productionFinished();
+    assert.equal(timers.size, 0, mode);
+  }
+});

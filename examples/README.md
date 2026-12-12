@@ -1,6 +1,6 @@
 # Campaign examples and engineering fixtures
 
-For Motif **0.3.2**. These inputs exercise the same local application services as ordinary campaigns.
+These inputs exercise the same local application services as ordinary campaigns.
 
 ## Included seasonal campaigns
 
@@ -8,7 +8,7 @@ The official launcher installs two ordinary campaigns once in an absent or empty
 
 For the import walkthrough, use **Walkthrough Assets** beside the main README in the Motif folder. Import **Winter at the Ranch.json**, attach **Bentwood toboggan.png** and **Long Ride sleigh blanket.png** to their matching products, and attach **Bridle and Bough logo.png** in Brand. The Brass sleigh-bell strap deliberately has no supplied image, so Production can demonstrate the separately confirmed generation request. All inputs are together in that one folder; each new import creates a separate campaign and leaves these files unchanged.
 
-The source package also contains the [Autumn brief and assets](../src/campaign_studio/resources/campaigns/autumn-winds/) and [Bridle brief and assets](../src/campaign_studio/resources/campaigns/bridle-and-bough/). To import another copy, select its `brief.json` in **Import brief**, then attach the named logo and image files. If using a separately supplied import ZIP, extract it first. Motif imports JSON, not ZIP files. Every import receives a fresh UUID, including duplicate display names.
+The source package also contains the [Autumn brief and assets](../src/campaign_studio/resources/campaigns/autumn-winds/) and [Bridle brief and assets](../src/campaign_studio/resources/campaigns/bridle-and-bough/). To import another copy, choose **New campaign → Import JSON** and select its `brief.json`, then attach the named logo and image files. If using a separately supplied import ZIP, extract it first. Motif imports JSON, not ZIP files. Each new import creates a separate campaign, even if the name matches. If a reply is lost, retry with the same file in the same dialog to reopen the saved campaign. Editing the file or starting a new dialog creates a new campaign.
 
 Autumn can be inspected, corrected, and exported without a key. Bridle’s missing concept requires the producer’s own key and explicit plan confirmation. Existing workspaces are not automatically populated, and deleted examples are not reinserted. An interrupted first setup retains its records and resumes verified unfinished examples at the next launch; edited or deleted examples are not replaced.
 

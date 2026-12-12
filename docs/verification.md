@@ -1,6 +1,6 @@
 # Verification
 
-Motif 0.4.0 saves editing instructions throughout the workflow and creates finished images for download. The checks below cover that distinction, the files delivered to a producer, and the packaged installation.
+Motif 0.4.1 saves editing instructions throughout the workflow and creates finished images for download. The checks below cover that distinction, the files delivered to a producer, and the packaged installation.
 
 ## Repeatable local checks
 
@@ -21,6 +21,22 @@ uv run --locked campaign-studio sample-run --replay --data-dir ./motif-check-dat
 The check commands use separate ordinary campaign records and require no provider key. The synthetic two-product case composes 12 outputs and corrects six. The three-product, one-market case produces nine. Saved-source replay composes 12, corrects six, reopens storage, and exports with zero new attempts. A missing or changed replay master is refused locally instead of triggering a purchase.
 
 JavaScript tests use Node’s built-in runner without npm dependencies. Provider and configuration failure tests use dummy credentials and controlled transport. Do not point development checks at a workspace containing work you want to keep.
+
+## Version 0.4.1 verification
+
+- In Chromium and WebKit, a controlled generation finished after a Spanish call to action saved but before its next preview reached the server. The rejected read arrived before the final production status. Studio displayed the new wording without a manual retry, kept it after reload, and restored Compare. Controller tests also reverse the response order and check that a second rejection at the same version stops recovery.
+- In a Chromium reload with a pending rename, the test held the next document for 2.95 seconds. After accepting Leave, scrolling and pressing ArrowLeft started zero additional thumbnails. After canceling the reload, editing the name resumed the queue.
+- At 1152 × 720 in WebKit and 1280 × 800 in Chromium, tests dropped the reply after saving a campaign. Both manual and JSON retry messages fit beside their buttons. The manual instruction remained visible past the old seven-second timeout.
+- Use Autumn at Home to check Handoff after fixing a product headline, shared English copy, and both languages. Default selections returned from 27, 15, and zero to 30 images. A deliberate single selection survived a filter, a page change, and a repair. A cleared selection stayed empty.
+- Winter at the Ranch reported 12 of 18 before delivery and six omissions in the receipt. Supplying the missing photograph brought the selection to 18. Checks compared PNG counts, hashes, and manifest records in full, partial, and selected packages.
+- Browser tests discarded successful responses for manual creation, JSON import, and a Studio save. A retry reopened the same campaign, and the latest headline appeared in the editor and after reload. A separate two-window check confirmed that a stale write still requires a refresh.
+- After discarding a committed reply, restart the local server on the same workspace and retry in the original tab. Chromium reopened the original campaign ID for both manual creation and JSON import. A simulated storage failure kept the file selected, and an unsupported schema version produced a field-specific instruction.
+- While a simulated replacement was running, Chromium and WebKit opened another product from Compare in Spanish Story. The blocked preview returned automatically. WebKit also kept an edited call to action through reload and restored both Compare panes.
+- After Resume, a delayed first status read left Stop available on the first click. The confirmation showed no stale product, and the late status response did not re-enable Stop. All generation used simulated transport.
+- With the replacement document delayed by 1.6 seconds, the outgoing Studio gallery issued zero additional thumbnail requests in Chromium, Firefox, and WebKit. Campaign tabs on hover measured 5.66∶1 contrast, and missing-image instructions measured at least 5.46∶1 on both stripes.
+- Replacing a photograph preserved its draft description and excluded it from the delivery until confirmation. Two subsets of one saved version produced different ZIP and folder names.
+- A simulated provider exercised initial generation, a completed replacement with Stop still open, an accepted Stop, and a provider error. The final run showed one request against its allowance of one, with four campaign attempts.
+- Chromium, WebKit, and Firefox restored All images and Compare after refreshing the editor. A Chromium accessibility scan covered 14 states, including creation, both galleries, editor tools, and Handoff. The scan found no violations in those states under the tested WCAG A and AA rules.
 
 ## Version 0.4.0 verification
 

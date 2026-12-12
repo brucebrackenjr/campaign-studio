@@ -214,7 +214,9 @@ async function startDisplayedPlan() {
     openModal("duplicate-start");
     return;
   }
-  await poll(campaign, run);
+  // The active controls are already visible. A slow status read must not
+  // keep the action dispatcher locked while the producer tries to stop.
+  void poll(campaign, run);
 }
 function showNewProductionFailure() {
   const code = operation?.notice_code || model?.notice?.code;
@@ -280,6 +282,12 @@ function attemptsModal() {
   const allowance = selected
     ? model.output_plan?.allowance
     : model.run?.allowance;
+  const total = model.campaign_metrics?.attempted_requests ?? model.manifest?.metrics?.attempted_requests;
+  const requestCount = count => count === 0 ? "No image requests" :
+    Number.isInteger(count) ? `${count} ${count === 1 ? "request" : "requests"}` : "Not recorded";
+  const runCount = attempts.length && Number.isInteger(allowance)
+    ? `${attempts.length} of ${allowance} ${allowance === 1 ? "request" : "requests"}`
+    : requestCount(attempts.length);
   const uncertain = attempts.some((item) =>
     ["unknown", "dispatching"].includes(item.state),
   );
@@ -301,7 +309,7 @@ function attemptsModal() {
     .join("");
   return dialog(
     "A useful record of the work.",
-    `${dataRow("Campaign / revision", `${C.name} / ${selected ? C.revision : "current production run"}`)}${dataRow("This run · request allowance", `${attempts.length} used of ${allowance ?? "not recorded"}`)}${selected ? dataRow("Attempts at this revision", `${model.manifest.metrics.attempted_requests} used of ${model.manifest.metrics.request_allowance} allowance`) : ""}${uncertain ? notice("The request result was not confirmed.", "A charge may still apply. Saved work is preserved; nothing is resent automatically.") : ""}${campaign.detail ? `<p class="small muted"><strong>Campaign estimate:</strong> ${campaign.has_known_portion ? esc(campaign.spend_helper) + " " : ""}${esc(campaign.detail)}</p>` : ""}${rows || "<p>No image requests were dispatched in this saved run.</p>"}${dataRow("Local processing", selected && model.manifest.metrics.elapsed_processing_seconds != null ? `${model.manifest.metrics.elapsed_processing_seconds} seconds for this saved operation` : operation?.elapsed_seconds != null ? `${operation.elapsed_seconds} seconds for this operation` : "Not recorded for this operation")}<p class="small muted">Receipt availability and attempt outcomes describe the selected run’s current retained record; later recovery can update them. Exact prompts, settings, and retained responses remain in the private local record. Only sanitized provenance travels in a handoff. Usage supports an estimate, not a provider bill.</p>`,
+    `${dataRow("Campaign", C.name)}${dataRow("This run", runCount)}${dataRow("Campaign total", requestCount(total))}${uncertain ? notice("The request result was not confirmed.", "A charge may still apply. Saved work is preserved; nothing is resent automatically.") : ""}${campaign.detail ? `<p class="small muted"><strong>Campaign estimate:</strong> ${campaign.has_known_portion ? esc(campaign.spend_helper) + " " : ""}${esc(campaign.detail)}</p>` : ""}${rows || "<p>No image requests were dispatched in this saved run.</p>"}${dataRow("Local processing", selected && model.manifest.metrics.elapsed_processing_seconds != null ? `${model.manifest.metrics.elapsed_processing_seconds} seconds for this saved operation` : operation?.elapsed_seconds != null ? `${operation.elapsed_seconds} seconds for this operation` : "Not recorded for this operation")}<p class="small muted">Receipt availability and attempt outcomes describe the selected run’s current retained record; later recovery can update them. Exact prompts, settings, and retained responses remain in the private local record. Only sanitized provenance travels in a handoff. Usage supports an estimate, not a provider bill.</p>`,
     btn("View prompt context", "settings") + btn("Done", "close", "primary"),
   );
 }
@@ -495,7 +503,7 @@ async function confirmRegeneration() {
     operation = result;
     page = "production"; updateURL(); render();
     regenerationReview = null;
-    if (result.active) await poll(review.campaign, result.run_id);
+    if (result.active) void poll(review.campaign, result.run_id);
   } catch (error) {
     review.confirming = false;
     review.uncertain = !error.status;
@@ -537,7 +545,7 @@ async function resolveRegenerationStatus() {
       confirmedRegeneration: { operationId: review.operation_id, version: review.version } });
     operation = result;
     if (page === "production") refreshProductionStatus();
-    if (result.active && isCurrentRun(review.campaign, result.run_id)) await poll(review.campaign, result.run_id);
+    if (result.active && isCurrentRun(review.campaign, result.run_id)) void poll(review.campaign, result.run_id);
   } catch (error) {
     review.confirming = false;
     review.error = "The saved request status could not be read. This check sent no image request. Try checking again.";

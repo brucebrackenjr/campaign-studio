@@ -68,8 +68,40 @@ const MotifVisuals = (() => {
       entries.delete(id);
     }
   }
+  // A reload cancels in-flight reads. Don't start the rest of the gallery
+  // queue from their completion handlers while WebKit tears the page down.
+  let suspended = false, pageHidden = false, pendingUnload = null;
+  function resume() {
+    if (!suspended || pageHidden) return;
+    suspended = false;
+    pendingUnload = null;
+    pump();
+  }
+  window.addEventListener?.("beforeunload", (event) => {
+    suspended = true;
+    pendingUnload = event;
+  });
+  window.addEventListener?.("pagehide", () => {
+    suspended = pageHidden = true;
+    pendingUnload = null;
+    clearTimeout(warmTimer);
+  });
+  window.addEventListener?.("pageshow", () => {
+    pageHidden = false;
+    resume();
+  });
+  // Both choices prevent beforeunload. Scrolling and raw keystrokes can
+  // reach a departing document. Wait for an edit or an activated control
+  // before resuming work on a retained page, including keyboard activation.
+  function resumeAfterPrompt(event) {
+    if (!pendingUnload?.defaultPrevented || !event.isTrusted) return;
+    if (event.type === "input" || event.target?.closest?.("button, a[href], [role=button]"))
+      resume();
+  }
+  for (const type of ["input", "click"])
+    window.addEventListener?.(type, resumeAfterPrompt, { capture: true, passive: true });
   function pump() {
-    while (running < 3 && jobs.length) {
+    while (!suspended && running < 3 && jobs.length) {
       const job = jobs.shift();
       running++;
       job().finally(() => {

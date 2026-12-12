@@ -132,6 +132,7 @@ function paintStudioSave(state) {
     controls.prepend(node);
   }
   if (state.phase === "conflict") {
+    owner.scene?.status("");
     for (const selector of ["#text-status", "#frame-status", "[data-lg-status]"]) {
       const previewStatus = owner.root.querySelector(selector);
       if (previewStatus) previewStatus.textContent = "";
