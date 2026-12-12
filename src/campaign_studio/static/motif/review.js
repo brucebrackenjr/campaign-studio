@@ -142,6 +142,8 @@ let reportPreviewURL = null;
 async function exportFailure(error, target, snapshot, kind, allowPartial, operationId = null, outputIds = null, capturedIds = null) {
   if (await wordingExportRefused(error)) return;
   if (!model?.manifest || deliveryPath() !== target) return;
+  // A replacement workspace cannot report on or cancel the original job.
+  if (error.code === "workspace_changed") operationId = null;
   let progress = null;
   if (operationId) {
     try { progress = await api(`${target}/progress/${operationId}`); } catch {}

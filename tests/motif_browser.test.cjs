@@ -1363,6 +1363,18 @@ test("explicit ZIP retry can renew a rejected session only in the same workspace
   }
 });
 
+test("a different workspace never receives progress or cancellation for the original ZIP", async () => {
+  const h = harness(), calls = [];
+  h.context.api = async path => calls.push(path);
+  h.context.changed = Object.assign(new Error("Workspace changed"), {code:"workspace_changed"});
+  await h.run('exportFailure(changed,deliveryPath(),deliveryVersion(),"zip",false,"original")');
+  assert.equal(h.run('exportRecovery.code'), "workspace_changed");
+  await h.run("cancelExport()");
+  assert.deepEqual(calls, []);
+  assert.equal(h.context.modal, "");
+  assert.equal(h.run("exportRecovery"), null);
+});
+
 test("Cancel export dismisses an interrupted transfer while the server is still offline", async () => {
   const h = harness();
   h.run('modal="export-failure";exportRecovery={operationId:"job",target:"/delivery",interrupted:true}');
