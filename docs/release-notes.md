@@ -1,6 +1,6 @@
 # Motif v0.4.2 – Studio and campaign refinements
 
-- Refresh Studio to return to the same gallery page, filters, and comparison. The gallery reuses square covers for their smaller tiles and loads visible previews in reading order.
+- Refresh Studio to return to the same gallery page, filters, and comparison. All Products and All Images share previews across all three formats. Visible previews load in reading order.
 - Selection labels move clear of adjacent text and logos when space allows. Editing handles remain available even when a label cannot fit.
 - Campaign names show a 25-character limit as you type past it. Reloading during a rename can recover the proposed name in the same tab. You still decide whether to save it.
 - Newly attached product photos show their original filenames in the editor. Existing photographs stay in place.

@@ -166,9 +166,7 @@ function studioView() {
     id: product.id, name: product.name,
     sourceAvailable: !!model.editable_products?.[product.id] || !!model.source_urls?.[product.id] ||
       (model.concept_preview_version === model.version && !!model.concept_previews?.[product.id]),
-    // The small square reuses the card's already decoded square cover.
-    thumbnails: Object.fromEntries(C.markets.flatMap(language => FMT.map((format, f) =>
-      [`${MARKET[language]}|${format.ratio}`, format.ratio === "1:1" ? null : outputFor(index, language, f)?.thumbnail_url || null]))),
+    // One gallery preview per layout serves the card, format strip, and All Images.
     outputs: Object.fromEntries(C.markets.flatMap(language => FMT.map((format, f) =>
       [`${MARKET[language]}|${format.ratio}`, outputFor(index, language, f)?.gallery_url || outputFor(index, language, f)?.url || null]))),
   }));

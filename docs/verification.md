@@ -29,7 +29,7 @@ JavaScript tests use Node’s built-in runner without npm dependencies. Provider
 - Try a 26-character campaign name, then shorten it to 25. Reload while renaming and verify that cancel keeps the previous name.
 - Attach a photo, reopen its product, and check the original filename. Repeat with a new product and a workspace from the previous release.
 - Use a simulated provider failure with a delayed status read. Confirm that a late Stop shows one recovery dialog and makes no additional generation request.
-- On the five-product gallery, check that each small square and its cover use one preview request. Record cold and repeat visits separately.
+- On the five-product gallery, check that 20 visible image placements share 15 previews. Switch to All Images and verify reuse of matching layouts. Record cold and repeat visits separately.
 
 ## Version 0.4.1 verification
 

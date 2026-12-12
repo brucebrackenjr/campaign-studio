@@ -475,3 +475,17 @@ test('uncertain confirmation checks only saved status and retains an explicit pa
  assert.match(notice,/Review a new paid request/);
  assert.match(notice,/This check sent no image request/);
 });
+
+test("Studio cards reuse the All Images URLs for every format", () => {
+  const h = harness();
+  h.run(`C={products:draft.products,markets:['en']};
+    outputFor=(i,language,f)=>({url:'/full/'+i+'/'+f,thumbnail_url:'/small/'+i+'/'+f,gallery_url:'/gallery/'+i+'/'+f});
+    reviewTab='products';imageMarket='all';lang='en';`);
+  const cards = h.run('studioView()');
+  const images = h.run("reviewTab='overview'; studioView()");
+  const sources = html => [...html.matchAll(/<img src="([^"]+)"/g)].map(match => match[1]);
+  assert.equal(sources(cards).length, 12);
+  assert.equal(sources(images).length, 9);
+  assert.deepEqual(new Set(sources(cards)), new Set(sources(images)));
+  assert.ok(sources(cards).every(url => url.startsWith("/gallery/")));
+});
