@@ -76,6 +76,7 @@ _ACTION["field_scopes"] = _COPY
 _ACTION["placements"] = {key: _TEXT_PLACEMENT for key in _COPY}
 _ACTION.update(framing=_FRAMING, product_id=None, ratio=None)
 _LABELS = {
+    "schema_version": "Brief version",
     "name": "Campaign name",
     "audience": "Audience",
     "creative_direction": "Scene direction",
@@ -230,6 +231,8 @@ def validation_issues(error, *, imported_fields: bool = False) -> list[dict]:
                 and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_ -]{0,79}", key)
             ):
                 message = f"Remove the unsupported field “{key}”."
+        elif path == ["schema_version"]:
+            code, message = "schema_version", "Use the number 1 for schema_version."
         elif kind == "missing":
             code, message = "required", "Provide this required field."
         elif kind in {"union_tag_invalid", "union_tag_not_found"}:

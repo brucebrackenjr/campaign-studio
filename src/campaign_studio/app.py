@@ -1,6 +1,7 @@
 """The local four-task interface with explicit mutation and provider boundaries."""
 
 import asyncio
+import hashlib
 import secrets
 import sqlite3
 from contextlib import asynccontextmanager
@@ -73,6 +74,13 @@ def create_app(
         app.state.operation_errors = {}
         app.state.operation_times = {}
         app.state.csrf = secrets.token_urlsafe(32)
+        # An open creation dialog may outlive the server. Distinguish the same
+        # database from a different workspace later served at this address.
+        database = storage.path("private/state.sqlite3")
+        info = database.stat()
+        app.state.workspace_id = hashlib.sha256(
+            f"{database.resolve()}:{info.st_dev}:{info.st_ino}".encode("utf-8", "surrogatepass")
+        ).hexdigest()
         app.state.credentials = credentials
         app.state.provider_factory = provider_factory or (
             lambda: OpenAIImages(credentials.current_key())

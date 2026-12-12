@@ -68,6 +68,25 @@ let dirty = false,
   keyLoadedAt = null,
   busy = false;
 
+// Only a rejected creation may renew the tab's session. Never replay a paid
+// action, a save, or an ambiguous response. Reuse the exact submitted bytes.
+async function submitCreation(path, body, options) {
+  try {
+    return await api(path, body, options);
+  } catch (error) {
+    if (error.status !== 403 || error.code !== "session") throw error;
+    const response = await fetch("/", { mode: "same-origin", redirect: "error", cache: "no-store" });
+    if (!response.ok) throw error;
+    const shell = new DOMParser().parseFromString(await response.text(), "text/html");
+    const workspace = $('meta[name="campaign-workspace"]')?.content;
+    const token = $('meta[name="campaign-token"]', shell)?.content;
+    if (!workspace || !token || workspace !== $('meta[name="campaign-workspace"]', shell)?.content)
+      throw Object.assign(new Error("The workspace changed. Reopen the original workspace and check Continue working before creating another campaign."), { code: "workspace_changed" });
+    $('meta[name="campaign-token"]').content = token;
+    return api(path, body, options);
+  }
+}
+
 async function apiResponse(path, body, options = {}) {
   const { creationId, ...fetchOptions } = options;
   const response = await fetch(path, {

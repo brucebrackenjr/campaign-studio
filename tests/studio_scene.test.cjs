@@ -488,3 +488,28 @@ test("keeping a description after a photo change confirms its existing text once
   assert.equal(scene.queue.dirty(),false);
   assert.equal(scene.body(scene.state).description_edit,undefined);
 });
+
+test("completion recovers only a blocked preview whether the busy reply arrives early or late", async (t) => {
+  for (const mode of ["early", "late", "conflict"]) {
+    const { scene, requests, globals, timers } = harness(t);
+    globals.model.output_brief.markets = { "en-US": {} };
+    const loading = scene.refresh();
+    if (mode !== "early") scene.productionFinished();
+    requests[0].reject(Object.assign(new Error("Blocked"), { status: 409, code: mode === "conflict" ? "conflict" : "busy" }));
+    await loading;
+    if (mode === "early") scene.productionFinished();
+    if (mode === "conflict") {
+      assert.equal(timers.size, 0);
+      continue;
+    }
+    assert.equal(timers.size, 1);
+    scene.state.values.cta = "New wording";
+    const retry = timers.get(scene.previewTimer)();
+    assert.equal(requests[1].request.values.cta, "New wording");
+    requests[1].reject(Object.assign(new Error("Still busy"), { status: 409, code: "busy" }));
+    await retry;
+    assert.equal(requests.length, 2);
+    assert.ok(requests.every(item => item.path.endsWith("/scene/preview")));
+    assert.equal(timers.size, 1, "no additional retry scheduled");
+  }
+});

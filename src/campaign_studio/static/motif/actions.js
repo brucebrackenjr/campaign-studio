@@ -116,6 +116,8 @@ async function confirmStop() {
     return;
   }
   if (target !== stopTarget || modal !== "stop") return;
+  if (operation?.run_id === target.run && operation.active)
+    operation = { ...operation, stoppable: false, stopping: true };
   closeModal();
   toast(
     "Stop requested. An in-flight request may still finish or incur a charge.",
@@ -896,7 +898,9 @@ async function poll(id = draft.campaign_id, runId = model?.run?.id) {
     const status = await api(`/api/campaigns/${id}/status`);
     if (!isCurrentRun(id, runId) || status.run_id !== runId) return;
     if (status.active) {
-      operation = status;
+      // A status read that began before Stop was accepted can arrive after it.
+      operation = operation?.run_id === runId && operation.stopping
+        ? { ...status, stoppable: false, stopping: true } : status;
       if (status.campaign_metrics?.campaign_id === id)
         model.campaign_metrics = status.campaign_metrics;
       if (page === "production") refreshProductionStatus();
@@ -923,7 +927,11 @@ async function poll(id = draft.campaign_id, runId = model?.run?.id) {
       closeModal();
       toast(result.regeneration?.message || operation.notice || "Production has finished.");
     } else if (operation.notice) toast(operation.notice);
-    updateURL();
+    if (page === "review" && studioWorkspace?.campaign === id) {
+      // A background completion isn't navigation. Leave the editor and its
+      // return-to-gallery history entry intact, including any pending input.
+      studioWorkspace.scene?.productionFinished();
+    } else updateURL();
     if (page === "production") refreshProductionStatus();
     else render({ preserveModal: !!modal });
     if (operation.notice_code === "storage_capacity" && showNewProductionFailure()) {
@@ -1175,7 +1183,7 @@ async function dispatchAction(data) {
           );
         closeModal();
         page = "production";
-        await poll();
+        void poll();
         break;
       case "import":
         importFile = null;
@@ -1212,7 +1220,7 @@ async function dispatchAction(data) {
         }
         creationSubmitting = true;
         $('[data-action="create"]').textContent = "Creating campaign…";
-        const created = await api("/api/motif/campaigns", {
+        const created = await submitCreation("/api/motif/campaigns", {
           name: $("#new-name").value,
           brand: $("#new-brand").value,
           audience: $("#new-audience").value,
@@ -1250,7 +1258,7 @@ async function dispatchAction(data) {
         }
         creationSubmitting = true;
         $('[data-action="doImport"]').textContent = "Importing JSON…";
-        const result = await api("/api/motif/import", value, { body: file, creationId: campaignCreationId() });
+        const result = await submitCreation("/api/motif/import", value, { body: file, creationId: campaignCreationId() });
         creationSubmitting = false;
         importedCampaignId = result.campaign_id;
         importFile = null;
@@ -1619,11 +1627,15 @@ async function dispatchAction(data) {
       );
       guardImageCleanup(data.action);
     } else if (["create", "doImport"].includes(action) && creationSubmitting &&
-               (!error.status || error.status >= 500) && !error.code && !error.fields?.length) {
-      toast("Couldn’t confirm the save. Try again here to open the same campaign.");
-    } else if (action === "doImport") {
+               (!error.status || error.status >= 500) && error.code !== "workspace_changed") {
+      const reason = error.code === "local_storage" ? "Check storage space and permissions. " : "";
+      toast(reason + "Couldn’t confirm the save. Retry here with unchanged details or the same file. Changes create a separate campaign.");
+    } else if (action === "doImport" && error.code === "busy") {
       importErrorMessage = error.message;
-      openModal(error.code === "busy" ? "import-busy" : "invalid-import");
+      openModal("import-busy");
+    } else if (action === "doImport" && (!creationSubmitting || error.status === 422)) {
+      importErrorMessage = error.message;
+      openModal("invalid-import");
     } else if (
       ["start", "startRetry"].includes(action) &&
       error.code === "missing_key"

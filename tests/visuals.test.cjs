@@ -224,3 +224,21 @@ test("a reload pauses queued thumbnails and a restored page can resume them", as
   await queued.ready;
   assert.equal(requests.length, 1);
 });
+
+test("no timer resumes a slow unload, but staying and interacting resumes the queue", async () => {
+  const { visuals, context, requests } = cache();
+  context.setTimeout = () => assert.fail("a timeout cannot tell if navigation was cancelled");
+  context.window.beforeunload();
+  const queued = visuals.load(visual());
+  assert.equal(requests.length, 0);
+  context.window.keydown();
+  await queued.ready;
+  assert.equal(requests.length, 1);
+  context.window.pagehide();
+  const other = visuals.load(visual("v1", "9x16"));
+  context.window.pointerdown();
+  assert.equal(requests.length, 1);
+  context.window.pageshow();
+  await other.ready;
+  assert.equal(requests.length, 2);
+});

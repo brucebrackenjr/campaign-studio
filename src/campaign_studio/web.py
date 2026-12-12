@@ -282,8 +282,10 @@ def routes() -> APIRouter:
             "elapsed_seconds": elapsed,
             "stoppable": bool(
                 active
-                and run["state"] != "complete"
-                and progress.get("stage", "").startswith("Generating")
+                and (
+                    run["state"] == "confirmed"
+                    or (run["state"] == "running" and progress.get("product_id"))
+                )
                 and not run["stop_requested"]
                 and (
                     source_plan.replacement is not None
@@ -309,6 +311,8 @@ def routes() -> APIRouter:
 
     def launch(request, run_id, operation):
         require_idle(request)
+        # Resume reuses a run ID. The last product belonged to the prior attempt.
+        services(request).state.live_progress.pop(run_id, None)
         request.app.state.operation_errors.pop(run_id, None)
         request.app.state.operation_times[run_id] = {"started": time.monotonic(), "finished": None}
 

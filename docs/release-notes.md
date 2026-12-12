@@ -3,11 +3,11 @@
 - Handoff includes newly available images after a wording correction or photo upload. A custom selection, including an empty one, stays fixed until you change it.
 - Partial ZIP confirmations and receipts use the campaign’s full image count and agree about how many images are missing.
 - Production record separates the latest run’s allowance from total campaign attempts and removes the placeholder revision number.
-- Retrying a new campaign or JSON import in the same dialog after a lost reply opens the saved campaign. Connection failures leave the entered details or chosen file available.
-- Studio refreshes a stale preview after a delayed save acknowledgment. A conflicting edit in another window presents one recovery action.
+- After a lost reply, retry with the same details or file in the same dialog to open the saved campaign, even if the server restarted on the same workspace. Import distinguishes storage failures from invalid briefs and identifies the supported JSON version.
+- Studio refreshes a stale preview after a delayed save acknowledgment. When generation finishes, a blocked preview recovers without losing the active editor or gallery choices. A conflicting edit in another window presents one recovery action.
 - After replacing a photo, you can review its existing description in Inspect or Handoff. The old text stays out of reports and downloads until edited or confirmed.
-- A Stop prompt closes when its run finishes. Production shows whether the current photo or its replacement was kept.
-- Darker labels, workflow steps, and controls improve contrast on cream and sage backgrounds.
+- Resume clears the previous product name. Stop works as soon as the button appears, and the prompt closes when its run finishes. Production shows whether the current photo or its replacement was kept.
+- Darker workflow labels, Campaign tabs on hover, and missing-image instructions improve contrast on cream, sage, and striped backgrounds.
 - After an editor refresh, Back to Studio restores the originating gallery page, filter, and comparison choices. Reloading also pauses queued thumbnails as the old page closes.
 - Different image subsets receive distinct ZIP and extracted folder names for the same saved campaign.
 - The JSON brief guide identifies the input schema version independently of the application release.

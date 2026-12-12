@@ -214,7 +214,9 @@ async function startDisplayedPlan() {
     openModal("duplicate-start");
     return;
   }
-  await poll(campaign, run);
+  // The active controls are already visible. A slow status read must not
+  // keep the action dispatcher locked while the producer tries to stop.
+  void poll(campaign, run);
 }
 function showNewProductionFailure() {
   const code = operation?.notice_code || model?.notice?.code;
@@ -501,7 +503,7 @@ async function confirmRegeneration() {
     operation = result;
     page = "production"; updateURL(); render();
     regenerationReview = null;
-    if (result.active) await poll(review.campaign, result.run_id);
+    if (result.active) void poll(review.campaign, result.run_id);
   } catch (error) {
     review.confirming = false;
     review.uncertain = !error.status;
@@ -543,7 +545,7 @@ async function resolveRegenerationStatus() {
       confirmedRegeneration: { operationId: review.operation_id, version: review.version } });
     operation = result;
     if (page === "production") refreshProductionStatus();
-    if (result.active && isCurrentRun(review.campaign, result.run_id)) await poll(review.campaign, result.run_id);
+    if (result.active && isCurrentRun(review.campaign, result.run_id)) void poll(review.campaign, result.run_id);
   } catch (error) {
     review.confirming = false;
     review.error = "The saved request status could not be read. This check sent no image request. Try checking again.";

@@ -314,6 +314,12 @@ class StudioScene {
     this.previewWork = this.performRefresh();
     return this.previewWork;
   }
+  productionFinished() {
+    // A busy response can arrive after the terminal status read. Only retry
+    // that preview, and let the current scene build it from the latest input.
+    if (this.pending) this.retryIfBusy = true;
+    else if (this.previewError?.code === "busy") this.schedulePreview();
+  }
   async performRefresh() {
     if (!this.current() || this.gesture) return;
     if (this.pending) {
@@ -325,6 +331,7 @@ class StudioScene {
       return;
     }
     this.pending = true;
+    this.retryIfBusy = false;
     const sequence = this.sequence;
     const revision = model.composition_version || model.version;
     this.rejectedPreviewVersion = null;
@@ -376,8 +383,8 @@ class StudioScene {
     } catch (error) {
       if (!this.current() || sequence !== this.sequence) return;
       if (
-        error.status === 409 &&
-        revision !== (model.composition_version || model.version)
+        (this.retryIfBusy && error.code === "busy") ||
+        (error.status === 409 && revision !== (model.composition_version || model.version))
       )
         this.queued = true;
       else {

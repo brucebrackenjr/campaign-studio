@@ -1313,3 +1313,92 @@ test("manual retries keep their intent until a deliberate New campaign",async()=
   await h.run("dispatchAction({action:'create'})");
   assert.notEqual(h.context.ids[0],h.context.ids[2]);
 });
+
+test("an expired creation session renews once only for the original workspace and identical request", async () => {
+  for (const mode of ["same", "changed", "still-expired", "origin", "lost"]) {
+    const h = harness(), calls = [], reads = [];
+    const workspace = 'meta[name="campaign-workspace"]', token = 'meta[name="campaign-token"]';
+    h.get(workspace).content = "one";
+    h.get(token).content = "stale";
+    h.context.DOMParser = class {
+      parseFromString() {
+        return { querySelector(selector) {
+          return { content: selector === token ? "new" : mode === "changed" ? "two" : "one" };
+        } };
+      }
+    };
+    h.context.fetch = async (url, options) => {
+      reads.push({ url, ...options });
+      return { ok: true, text: async () => "" };
+    };
+    h.context.api = async (...args) => {
+      calls.push(args);
+      if (mode === "lost") throw new TypeError("No reply");
+      if (mode === "same" && calls.length === 2) return { campaign_id: "original" };
+      throw Object.assign(Error("Rejected"), { status: 403, code: mode === "origin" ? "origin" : "session" });
+    };
+    const result = h.run('submitCreation("/api/motif/import", {name:"New"}, {body: {}, creationId: "one"})');
+    if (mode === "same") assert.equal((await result).campaign_id, "original");
+    else await assert.rejects(result, mode === "changed" ? /workspace changed/ : /Rejected|No reply/);
+    assert.equal(reads.length, ["origin", "lost"].includes(mode) ? 0 : 1);
+    if (reads.length) assert.deepEqual(reads[0], { url: "/", mode: "same-origin", redirect: "error", cache: "no-store" });
+    const renewed = ["same", "still-expired"].includes(mode);
+    assert.equal(h.get(token).content, renewed ? "new" : "stale");
+    assert.equal(calls.length, renewed ? 2 : 1);
+    if (renewed) calls[0].forEach((value, index) => assert.equal(calls[1][index], value));
+  }
+});
+
+test("a local storage problem keeps the import file without asking for JSON repairs", async () => {
+  const h = harness(), file = {size: 20, text: async () => '{"name":"New"}'};
+  h.get("#json-file").files = [file];
+  h.run(`page="library";modal="import";draft=null;openModal=name=>modal=name;
+    api=async()=>{throw Object.assign(Error("Storage failed"),{status:503,code:"local_storage"})}`);
+  await h.run("dispatchAction({action:'doImport'})");
+  assert.equal(h.run("modal"), "import");
+  assert.equal(h.run("importFile"), file);
+  assert.match(h.notices[0], /storage space.*unchanged.*separate campaign/);
+});
+
+test("completion updates a current Studio scene without replacing its history entry", async () => {
+  const h = harness();
+  h.run(`page="review";calls=[];studioWorkspace={campaign:draft.campaign_id,scene:{productionFinished:()=>calls.push("scene")}};
+    updateURL=()=>calls.push("navigation");render=()=>calls.push("render");`);
+  const polling = h.run("poll()");
+  h.pending.shift().resolve({run_id:"old",active:false});
+  await flush();
+  h.pending.shift().resolve(campaign("old"));
+  await polling;
+  assert.equal(h.run("calls.join()"), "scene,render");
+  assert.equal(h.notices.length, 0);
+});
+
+test("the first Stop click works before the Resume status read and a delayed response cannot undo Stop", async () => {
+  const h = harness();
+  h.run(`page="production";modal="retry-plan";model.plan={digest:"estimate"};model.run.allowance=3;
+    reviewRetryPlan=async()=>{modal=""};productionContext=()=>({});activeRetry=()=>null;
+    displayedPlan=()=>model.plan;currentPreparation=()=>null;
+    openModal=name=>modal=name;closeModal=()=>{modal="";stopTarget=null}`);
+  const start = h.run("dispatchAction({action:'confirmResume'})");
+  await flush();
+  const request = h.pending.shift();
+  assert.match(request.url, /\/start$/);
+  request.resolve({run_id:"old",active:true,stoppable:true,disposition:"started"});
+  await flush();
+  assert.equal(h.run("busy"), false);
+  await start;
+  const delayed = h.pending.shift();
+  assert.match(delayed.url, /\/status$/);
+  await h.run("dispatchAction({action:'stop'})");
+  assert.equal(h.run("modal"), "stop");
+  const stopping = h.run("dispatchAction({action:'confirmStop'})");
+  const stop = h.pending.shift();
+  assert.match(stop.url, /\/stop$/);
+  assert.equal(stop.body.run_id, "old");
+  stop.resolve({});
+  await stopping;
+  delayed.resolve({run_id:"old",active:true,stoppable:true});
+  await flush();
+  assert.equal(h.run("operation.stoppable"), false);
+  assert.equal(h.run("modal"), "");
+});

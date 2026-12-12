@@ -367,3 +367,38 @@ def test_success_then_stop_does_not_resurrect_old_failure_or_hide_other_product_
     assert [item["product_id"] for item in attempts] == ["product-1", "product-1", "product-2"]
     assert provider_notice(attempts).code == "rejected_key"
     assert attempts[0]["error_kind"] == "http_503" and attempts[1]["state"] == "decoded"
+
+
+def test_resume_clears_last_product_and_allows_stop_before_first_poll(tmp_path, monkeypatch):
+    state, _, run_id, _ = generated_case(tmp_path, concept_count=2)
+    cid = state.run(run_id)["campaign_id"]
+    digest = state.plan(run_id).digest
+    state.set_status(run_id, "stopped")
+    app = create_app(
+        Settings(data_dir=state.storage.root), key_available=lambda: True, provider_factory=object
+    )
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        client.headers["X-Campaign-Token"] = app.state.csrf
+        ws = app.state.workspace
+        ws.state.live_progress[run_id] = {
+            "stage": "Generating an image for Previous",
+            "product_id": "product-1",
+        }
+
+        async def waiting(run, provider):
+            async with asyncio.timeout(5):
+                while not ws.state.run(run)["stop_requested"]:
+                    await asyncio.sleep(0.01)
+
+        monkeypatch.setattr(app.state.runner, "execute", waiting)
+        response = client.post(
+            f"/api/campaigns/{cid}/start",
+            json={"run_id": run_id, "digest": digest, "allowance": 2, "retry": True},
+        )
+        assert response.status_code == 202, response.text
+        assert response.json()["stage"] == "Preparing source images"
+        assert response.json()["stoppable"] is True
+        assert client.post(f"/api/campaigns/{cid}/stop", json={"run_id": run_id}).is_success
+        assert ws.state.run(run_id)["stop_requested"]
+        assert not ws.state.attempts(run_id)

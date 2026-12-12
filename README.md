@@ -191,7 +191,7 @@ Setup is once per fresh workspace, not whenever the campaign count reaches zero.
 
 To work from your own inputs, choose **New campaign** from Home, then **Enter details** or **Import JSON**. The import tab offers a downloadable example JSON brief. Supply product photographs and the copy for each market. Add a logo if the campaign uses one. A plan with no new sources can compose and export locally.
 
-If Motif cannot confirm a new campaign or import, retry in the same dialog with the same details or file. If the first save finished, Motif opens that campaign. Starting again with **New campaign** creates a separate campaign.
+If Motif cannot confirm a new campaign or import, leave the dialog open and retry with the same details or file. If the first save finished, Motif opens that campaign, even after the server restarts on the same workspace. Changing the details, changing the file contents, or starting again with **New campaign** creates a separate campaign. If you already closed the dialog, check the Workbench first.
 
 For an import walkthrough, open **Walkthrough Assets** directly inside the extracted **Motif** folder. Choose **New campaign → Import JSON** and select **Winter at the Ranch.json**. In Campaign, attach **Bentwood toboggan.png** and **Long Ride sleigh blanket.png** to their matching products, then attach **Bridle and Bough logo.png** in Brand. The third product, **Brass sleigh-bell strap**, intentionally has no supplied image; Production explains the request and cost before you confirm generation with your own API key. The brief includes English and Spanish copy for all three formats. These four input files remain separate from the campaigns you create, so you can use them again for another walkthrough.
 

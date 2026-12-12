@@ -38,3 +38,43 @@ def test_same_intent_survives_server_restart_and_new_intent_creates_again(tmp_pa
                 assert client.get(f"/api/motif/campaigns/{first}").json()["version"] == version
                 assert submit(client, payload, str(uuid4())) != first
                 assert submit(client, {**payload, "name": "Changed input"}, key) != first
+
+
+def test_creation_session_changes_on_restart_but_workspace_identity_stays_local(tmp_path):
+    from re import search
+
+    def session(root, previous_token=None):
+        app = create_app(Settings(data_dir=root), key_available=lambda: False)
+        with TestClient(app, base_url="http://127.0.0.1") as client:
+            shell = client.get("/").text
+            identity = search(r'name="campaign-workspace" content="([0-9a-f]{64})"', shell)[1]
+            assert str(root) not in shell
+            assert f'content="{app.state.csrf}"' in shell
+            if previous_token:
+                result = client.post(
+                    "/api/motif/campaigns",
+                    json={"name": "Stale session"},
+                    headers={"X-Campaign-Token": previous_token, "X-Creation-Id": str(uuid4())},
+                )
+                assert result.status_code == 403 and result.json()["code"] == "session"
+                assert not client.get("/api/motif/workspace").json()["campaigns"]
+            return identity, app.state.csrf
+
+    original, token = session(tmp_path / "one")
+    assert session(tmp_path / "one", token)[0] == original
+    assert session(tmp_path / "two", token)[0] != original
+
+
+def test_import_explains_unsupported_schema_version_without_echoing_input(tmp_path):
+    app = create_app(Settings(data_dir=tmp_path), key_available=lambda: False)
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        client.headers["X-Campaign-Token"] = app.state.csrf
+        _, brief = write_sample(app.state.workspace.storage)
+        payload = brief.model_dump(mode="json")
+        payload["schema_version"] = "PRIVATE_UNSUPPORTED"
+        result = client.post("/api/motif/import", json=payload)
+        assert result.status_code == 422
+        assert "PRIVATE_UNSUPPORTED" not in result.text
+        (issue,) = result.json()["field_errors"]
+        assert issue["path"] == ["schema_version"]
+        assert "1" in issue["message"] and "schema_version" in issue["message"]

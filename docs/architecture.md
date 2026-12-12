@@ -85,7 +85,7 @@ Tables such as `revisions` and `package_exports` support workspaces from earlier
 
 ## Creating a campaign
 
-Each New campaign dialog gets a random identifier. For manual entry and JSON import, the server derives a stable campaign ID from that identifier, the route, and a hash of the submitted bytes. Under the existing creation lock, it checks for a saved draft before creating anything. Repeating the same submission after a lost response returns the same ID, even across a server restart. A fresh dialog or different input produces a new ID. This requires no separate receipt table.
+Each New campaign dialog gets a random identifier. For manual entry and JSON import, the server derives a stable campaign ID from that identifier, the route, and a hash of the submitted bytes. Under the existing creation lock, it checks for a saved draft before creating anything. If a reply is lost, the producer can submit the same details or file again in that dialog. After a server restart, the old session token is rejected before the write. For creation and import only, the browser checks the new session against the original workspace and retries once with the new token and the same input. The same workspace path and database file identity must match. A network failure never triggers an automatic resubmission. A fresh dialog or different input produces a new ID. This requires no separate receipt table.
 
 ## Autosave and two browser windows
 
@@ -99,7 +99,7 @@ For example, two windows open the same campaign. Window B moves a logo and saves
 
 The check covers the whole campaign. Two windows editing different products can therefore still conflict. Neither a successful save nor a conflict changes the campaign’s folder name.
 
-Studio tracks the saved version used by a rejected preview. When the same editor receives its own delayed save acknowledgment with a newer version, it requests the latest preview again. A conflicting write in a second window still requires a refresh.
+Studio tracks the saved version used by a rejected preview. When the same editor receives its own delayed save acknowledgment with a newer version, it requests the latest preview again. When generation finishes while the editor is open, Studio keeps the current tool, gallery return point, and unsaved input. If generation blocked a preview, Studio requests it again from the current scene. A conflicting write in a second window still requires a refresh.
 
 ## How previews stay editable
 
