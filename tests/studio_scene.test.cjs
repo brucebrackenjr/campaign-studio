@@ -277,18 +277,42 @@ test("an unchanged native change event preserves apply-all scope and the pending
   assert.equal(scene.sequence, 13);
 });
 
-test("scene hit testing uses the visible padded CTA frame above overlapping headline and logo", (t) => {
+test("text bounds outrank neighboring text padding and real overlaps follow paint order", (t) => {
   const { scene } = harness(t);
   scene.output = { getBoundingClientRect: () => ({ width: 540, height: 540 }) };
   scene.textBounds = (id) => id === "cta" ? [100, 100, 200, 110] : [0, 0, 400, 300];
   scene.logoBounds = () => [0, 0, 1080, 1080];
   const frame = scene.selectionFrame("cta");
   assert.equal(frame.height, 64);
-  assert.equal(scene.hit({ x: 150, y: 70 }), "cta", "transparent padding belongs to the visible CTA selection");
+  assert.equal(scene.hit({ x: 150, y: 105 }), "cta", "both text blocks overlap");
+  assert.equal(scene.hit({ x: 150, y: 70 }), "message", "only the headline covers this point");
   assert.equal(scene.hit({ x: 20, y: 20 }), "message");
   assert.equal(scene.hit({ x: 1000, y: 1000 }), "logo");
+  scene.textBounds = (id) => id === "cta" ? [100, 100, 200, 110] : null;
+  assert.equal(scene.hit({ x: 150, y: 70 }), "cta", "padding remains available over the logo");
   scene.logoBounds = () => null;
   assert.equal(scene.hit({ x: 1000, y: 1000 }), "framing");
+});
+
+test("Story reset keeps both neighboring text blocks individually selectable", t => {
+  const { scene } = harness(t);
+  scene.size = { w: 1080, h: 1920 };
+  scene.output = { getBoundingClientRect: () => ({ width: 262, height: 466 }) };
+  scene.textBounds = id => id === "cta" ? [65, 1558, 359, 1596] : [65, 1454, 590, 1514];
+  scene.logoBounds = () => null;
+  assert.equal(scene.hit({ x: 327, y: 1484 }), "message");
+  assert.equal(scene.hit({ x: 212, y: 1577 }), "cta");
+  for (const height of [466, 568]) {
+    scene.output = { getBoundingClientRect: () => ({ width: height * 9 / 16, height }) };
+    const headline = scene.selectionFrame("message"), cta = scene.selectionFrame("cta");
+    assert.equal(cta.height, 64);
+    assert.equal(headline.height, 64);
+    assert.ok(cta.top - 13 > 1484 * height / 1920);
+    assert.ok(headline.top + headline.height + 13 < 1577 * height / 1920);
+    assert.ok(cta.top + cta.height <= height);
+    assert.ok(headline.top >= 0);
+    assert.equal(scene.hit({ x: 212, y: 1620 }), "cta", "padding still works below the CTA");
+  }
 });
 
 test("retained scene signatures preserve unaffected formats and reject changed owned image or font contents", () => {

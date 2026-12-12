@@ -703,6 +703,17 @@ class StudioScene {
     );
   }
   hit(point) {
+    // Short text has a larger grab area. Check the two actual text rectangles
+    // first so that padding alone cannot steal the neighboring line's drag.
+    const text = MotifSceneGeometry.hitTest(
+      point,
+      {
+        message: { bounds: this.textBounds("message") },
+        cta: { bounds: this.textBounds("cta") },
+      },
+      null,
+    );
+    if (text !== "framing") return text;
     const rect = this.output.getBoundingClientRect();
     const bounds = (id) => {
       const frame = this.selectionFrame(id);
@@ -730,15 +741,34 @@ class StudioScene {
     const bounds = id === "logo" ? this.logoBounds() : this.textBounds(id);
     if (!bounds) return null;
     const rect = this.output.getBoundingClientRect();
-    return MotifManipulation.selectionFrame(
+    const sx = rect.width / this.size.w, sy = rect.height / this.size.h;
+    const frame = MotifManipulation.selectionFrame(
       {
-        left: (bounds[0] / this.size.w) * rect.width,
-        top: (bounds[1] / this.size.h) * rect.height,
-        width: ((bounds[2] - bounds[0]) / this.size.w) * rect.width,
-        height: ((bounds[3] - bounds[1]) / this.size.h) * rect.height,
+        left: bounds[0] * sx,
+        top: bounds[1] * sy,
+        width: (bounds[2] - bounds[0]) * sx,
+        height: (bounds[3] - bounds[1]) * sy,
       },
-      { width: rect.width, height: rect.height },
+      rect,
     );
+    if (id === "logo" || !frame.expanded) return frame;
+    const other = this.textBounds(id === "message" ? "cta" : "message");
+    if (!other) return frame;
+    // Shift only the spare vertical padding. Keep 26px corner targets clear
+    // of the neighboring line where possible, without moving artwork.
+    const radius = 13, inset = 1;
+    if (
+      other[2] * sx < frame.left - radius ||
+      other[0] * sx > frame.left + frame.width + radius
+    ) return frame;
+    if (other[3] <= bounds[1]) {
+      const limit = Math.min(bounds[1] * sy - inset, rect.height - frame.height);
+      frame.top = Math.max(frame.top, Math.min(other[3] * sy + radius, limit));
+    } else if (other[1] >= bounds[3]) {
+      const limit = Math.max(bounds[3] * sy + inset - frame.height, 0);
+      frame.top = Math.min(frame.top, Math.max(other[1] * sy - radius - frame.height, limit));
+    }
+    return frame;
   }
   paintSelection() {
     if (!this.selection) return;

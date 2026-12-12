@@ -265,7 +265,7 @@ Refresh Studio in the same browser tab to return to your gallery page, filters, 
 
 Studio displays previews built from the current sources and saved editing instructions. Open a product to keep its image in one workspace: tools are on the left, the canvas is in the center, selected-tool controls are on the right, and the three formats are below the canvas. Inspect opens first. Choose a market and format, then select a tool:
 
-You can also select directly on the image. Click a logo, headline, or call to action to open its controls; click the photograph outside those bounds for Framing. Where elements overlap, the topmost bounding box wins, including its transparent space. Choose **Inspect** explicitly to return to image details. Switching tools retains the same editing scene and does not wait for another preview.
+You can also select directly on the image. Click a logo, headline, or call to action to open its controls. Click the photograph outside those bounds for Framing. Where elements overlap, the topmost bounding box wins, including its transparent space. When two lines sit close together, each line takes priority over the extra grab space around its neighbor. Choose **Inspect** explicitly to return to image details. Switching tools retains the same editing scene and does not wait for another preview.
 
 | Control | Scope and behavior |
 | --- | --- |

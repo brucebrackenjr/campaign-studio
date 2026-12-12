@@ -2,7 +2,7 @@
 
 - Refresh Studio to return to the same gallery page, filters, and comparison. All Products and All Images share previews across all three formats. Visible previews load in reading order.
 - Selection labels move clear of adjacent text and logos when space allows. Editing handles remain available even when a label cannot fit.
-- **Reset text layout** updates the font and color controls immediately. When the default headline or call to action would cover the logo, both move to the other left corner if they fit there.
+- **Reset text layout** updates the font and color controls immediately. When the default headline or call to action would cover the logo, both move to the other left corner if they fit there. Clicking or dragging a headline next to the call to action selects the correct line even in a small Story preview.
 - Campaign names show a 25-character limit as you type past it. Reloading during a rename can recover the proposed name in the same tab. You still decide whether to save it.
 - Newly attached product photos show their original filenames in the editor. Production shows the new photo as soon as you replace it, even when preparing a generation plan for another product.
 - When generation fails just as you press Stop, the recovery dialog explains the outcome once.
