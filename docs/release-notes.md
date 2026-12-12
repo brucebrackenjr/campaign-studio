@@ -11,6 +11,7 @@
 - After an editor refresh, Back to Studio restores the originating gallery page, filter, and comparison choices. Reloading pauses queued thumbnails. Scrolling or pressing an arrow key while the old page closes keeps them paused.
 - Different image subsets receive distinct ZIP and extracted folder names for the same saved campaign.
 - The JSON brief guide identifies the input schema version independently of the application release.
+- Both installation paths use OpenTelemetry API 1.45.2, which includes the [upstream security fix](https://github.com/advisories/GHSA-mf5v-w3w3-f6cg).
 
 # Motif v0.4.0 – Direct editing and flexible delivery
 
