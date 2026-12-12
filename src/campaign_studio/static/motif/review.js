@@ -197,7 +197,14 @@ function exportFailureModal() {
 async function cancelExport() {
   const previous = exportRecovery;
   if (previous?.operationId) {
-    await api(`${previous.target}/cancel`, { operation_id: previous.operationId });
+    try {
+      await api(`${previous.target}/cancel`, { operation_id: previous.operationId });
+    } catch (error) {
+      // An interrupted download can outlive the local process. Dismiss the
+      // retry prompt even while offline. Temporary jobs expire server-side.
+      if (!previous.interrupted && previous.code !== "session") throw error;
+      if (error.status && error.code !== "session") throw error;
+    }
   }
   exportRecovery = null;
   closeModal();
@@ -273,7 +280,7 @@ async function downloadZIP(allowPartial, retryOperationId = null, outputIds = nu
       ...(outputIds === null ? {} : { output_ids: outputIds }),
     };
     const submit = () => apiResponse(`${target}/zip`, payload);
-    const response = await (retryOperationId ? withSessionRenewal(submit) : submit());
+    const response = await withSessionRenewal(submit);
     if (response.headers.get("Content-Type")?.split(";")[0] !== "application/zip")
       throw new Error("Motif did not receive the ZIP. Try the download again.");
     const blob = await response.blob();

@@ -703,19 +703,21 @@ class StudioScene {
       (value, index) => value * scale + (index % 2 ? y : x),
     );
   }
-  textHit(point) {
+  // The painted layers' bounds take precedence over extra grab space. Keep
+  // their paint order for real overlaps, including transparent logo pixels.
+  layerHit(point) {
     return MotifSceneGeometry.hitTest(
       point,
       {
         message: { bounds: this.textBounds("message") },
         cta: { bounds: this.textBounds("cta") },
       },
-      null,
+      this.logoBounds(),
     );
   }
   hit(point) {
-    const text = this.textHit(point);
-    if (text !== "framing") return text;
+    const layer = this.layerHit(point);
+    if (layer !== "framing") return layer;
     const rect = this.output.getBoundingClientRect();
     const bounds = (id) => {
       const frame = this.selectionFrame(id);
@@ -859,14 +861,14 @@ class StudioScene {
     let id = this.marking ? "area" : corner ? active : this.hit(point);
     if (corner && !this.marking) {
       // The handle has a 10px square inside a 26px target. Its transparent
-      // padding must not resize this layer when the user grabs another line.
+      // padding must not resize this layer when the user grabs another layer.
       const r = handle.getBoundingClientRect();
       const onSquare = Math.abs(event.clientX - r.left - r.width / 2) <= 5 &&
         Math.abs(event.clientY - r.top - r.height / 2) <= 5;
       if (!onSquare) {
-        const text = this.textHit(point);
-        if (text !== "framing" && text !== active) {
-          id = text;
+        const layer = this.layerHit(point);
+        if (layer !== "framing" && layer !== active) {
+          id = layer;
           corner = null;
         }
       }

@@ -255,7 +255,11 @@ const MotifVisuals = (() => {
         if (
           C.id !== campaign ||
           (model?.composition_version || model?.version) !== version ||
-          studioWorkspace
+          studioWorkspace ||
+          // Planning can retire every preview URL. The updated Production
+          // cards mount again when it finishes, including after a retry.
+          (page === "production" && (model?.unplanned_draft ||
+            currentPreparation()?.status === "pending"))
         )
           return;
         for (const output of model?.manifest?.outputs || [])

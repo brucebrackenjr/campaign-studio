@@ -69,7 +69,7 @@ let dirty = false,
   busy = false;
 
 // Renew once after an explicit session rejection, only for creation or a
-// user-requested ZIP retry. Never replay a save, paid action, or lost response.
+// user-requested ZIP. Never replay a save, paid action, or lost response.
 async function withSessionRenewal(submit) {
   try {
     return await submit();

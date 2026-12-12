@@ -289,8 +289,9 @@ test("text bounds outrank neighboring text padding and real overlaps follow pain
   assert.equal(scene.hit({ x: 20, y: 20 }), "message");
   assert.equal(scene.hit({ x: 1000, y: 1000 }), "logo");
   scene.textBounds = (id) => id === "cta" ? [100, 100, 200, 110] : null;
-  assert.equal(scene.hit({ x: 150, y: 70 }), "cta", "padding remains available over the logo");
+  assert.equal(scene.hit({ x: 150, y: 70 }), "logo", "the real logo outranks extra CTA padding");
   scene.logoBounds = () => null;
+  assert.equal(scene.hit({ x: 150, y: 70 }), "cta", "padding is available on the photo");
   assert.equal(scene.hit({ x: 1000, y: 1000 }), "framing");
 });
 
@@ -708,4 +709,26 @@ test("Framing reports individually positioned text instead of the unused corner"
   scene.state.framing.text_placements = {};
   context.Scene.prototype.paintControlsState.call(scene);
   assert.deepEqual(anchor, { value: "bottom", disabled: false });
+});
+
+test("a reset Story logo stays draggable under headline and corner padding", t => {
+  const { scene } = harness(t);
+  scene.size = { w: 1080, h: 1920 };
+  scene.ready = true;
+  scene.output = { getBoundingClientRect: () => ({left:0,top:0,width:235,height:418}), setPointerCapture(){} };
+  scene.selection = { focus(){} };
+  scene.textBounds = id => id === "cta" ? [65,401,359,439] : [65,297,590,357];
+  scene.logoBounds = () => [65,67,475,243];
+  scene.readGesture = id => ({id});
+  scene.setMode = () => {};
+  scene.selected = "message";
+  assert.equal(scene.hit({x:270, y:155}), "logo");
+  for (const offset of [10, 0]) {
+    const handle = {dataset:{mfCorner:"nw"},focus(){},
+      closest: s => s === "[data-mf-corner]" ? handle : null,
+      getBoundingClientRect: () => ({left:18-13,top:32-offset-13,width:26,height:26})};
+    scene.pointerDown({button:0,target:handle,clientX:18,clientY:32,preventDefault(){},stopPropagation(){}});
+    assert.equal(scene.gesture.id, offset ? "logo" : "message");
+    assert.equal(!!scene.gesture.corner, !offset);
+  }
 });

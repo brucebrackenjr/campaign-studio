@@ -311,3 +311,30 @@ test("visible previews start in reading order and promote pending prefetch only 
   await Promise.all([...loading, later, queued, first, last].map(entry => entry.ready));
   assert.deepEqual(requests.slice(3), ["/first", "/queued", "/last", "/later"]);
 });
+
+test("Production waits for a current estimate before fetching Studio previews", async () => {
+  const { visuals, context, requests } = cache();
+  let timer, status = "pending";
+  Object.assign(context, {
+    $$: () => [], page: "production", studioWorkspace: null,
+    MARKET: { en: "en-US" }, lang: "en",
+    currentPreparation: () => ({ status }),
+    setTimeout: fn => { timer = fn; },
+  });
+  const output = context.model.manifest.outputs[0];
+  output.gallery_url = visual();
+  visuals.mount({});
+  timer();
+  assert.deepEqual(requests, []);
+  status = "error";
+  context.model.unplanned_draft = true;
+  visuals.mount({});
+  timer();
+  assert.deepEqual(requests, []);
+  status = "ready";
+  context.model.unplanned_draft = false;
+  output.gallery_url = visual("v2");
+  visuals.mount({});
+  timer();
+  assert.deepEqual(requests, [visual("v2")]);
+});

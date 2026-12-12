@@ -1362,3 +1362,16 @@ test("explicit ZIP retry can renew a rejected session only in the same workspace
     else assert.match(h.run('exportRecovery.message'), /workspace changed/);
   }
 });
+
+test("Cancel export dismisses an interrupted transfer while the server is still offline", async () => {
+  const h = harness();
+  h.run('modal="export-failure";exportRecovery={operationId:"job",target:"/delivery",interrupted:true}');
+  h.context.api = async () => { throw new TypeError("Failed to fetch"); };
+  await h.run("cancelExport()");
+  assert.equal(h.context.modal, "");
+  assert.equal(h.run("exportRecovery"), null);
+  h.run('modal="export-failure";exportRecovery={operationId:"job",target:"/delivery",interrupted:true}');
+  h.context.api = async () => { throw Object.assign(Error("Local error"), {status: 500}); };
+  await assert.rejects(h.run("cancelExport()"), /Local error/);
+  assert.equal(h.context.modal, "export-failure");
+});
