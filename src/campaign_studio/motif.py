@@ -367,19 +367,7 @@ def campaign_data(workspace, campaign_id, *, verify_saved_files=True):
                 "source": retained,
                 "url": f"/campaigns/{campaign_id}/sources/{product['id']}/1x1?retained=true",
             }
-    result["photo_names"] = {}
-    if photo_refs:
-        with workspace.storage.connect() as db:
-            result["photo_names"] = {
-                ref: name
-                for ref, name in db.execute(
-                    "SELECT u.reference, u.display_name FROM uploads u "
-                    "JOIN file_owners f USING(reference) WHERE f.campaign_id=? "
-                    "AND u.display_name IS NOT NULL",
-                    (campaign_id,),
-                )
-                if ref in photo_refs
-            }
+    result["photo_names"] = Intake(workspace.storage).photo_names(campaign_id, document, photo_refs)
     if run:
         result["run"] = {
             key: run[key] for key in ("id", "state", "allowance", "current_revision", "created_at")

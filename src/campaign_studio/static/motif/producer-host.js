@@ -7,7 +7,10 @@ function productPhotoName(path) {
   const label = typeof model !== "undefined" && model?.photo_names?.[path];
   // Legacy workspaces never recorded the source filename. Keep a readable
   // label without presenting the storage token as part of the user's name.
-  return label || path.split("/").pop().replace(/-[a-f0-9]{32}(?=\.(png|jpe?g)$)/i, "");
+  if (label) return label;
+  const name = path.split("/").pop();
+  if (/^[a-f0-9]{32}\.(png|jpe?g)$/i.test(name)) return "Product photo";
+  return name.replace(/-(?:[a-f0-9]{4}){3,16}(?=\.(png|jpe?g)$)/i, "");
 }
 function productPhotoView(product) {
   const current = product.source.path ? product.source : null;

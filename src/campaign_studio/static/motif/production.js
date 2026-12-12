@@ -40,6 +40,8 @@ function acknowledgePlanSources(before, result) {
   reconcilePreparedSources(before, result.project.authored.brief);
   reconcileAppliedBrief(draft, before, result.project.authored.brief);
   model.project = copy(result.project);
+  // A newer local attachment can coexist with a just-prepared snapshot.
+  if (result.photo_names) Object.assign(model.photo_names ??= {}, result.photo_names);
   model.version = result.version;
   projectQueue.applied(result.project);
   dirty = true;

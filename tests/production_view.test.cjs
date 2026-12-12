@@ -489,3 +489,13 @@ test("Studio cards reuse the All Images URLs for every format", () => {
   assert.deepEqual(new Set(sources(cards)), new Set(sources(images)));
   assert.ok(sources(cards).every(url => url.startsWith("/gallery/")));
 });
+
+test("photo labels prefer the exact name and hide legacy upload and frozen tokens", () => {
+  const h = harness();
+  for (const count of [12, 16, 32, 64]) {
+    const path = "Inputs/products/lantern-" + "e".repeat(count) + ".png";
+    assert.equal(h.run(`productPhotoName("${path}")`), "lantern.png");
+  }
+  assert.equal(h.run('productPhotoName("a".repeat(32)+".jpg")'), "Product photo");
+  assert.equal(h.run('model.photo_names={ref:"Original-abcdef123456.png"};productPhotoName("ref")'), "Original-abcdef123456.png");
+});

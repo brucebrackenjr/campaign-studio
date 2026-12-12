@@ -371,6 +371,24 @@ class Intake:
             raise ActionError("upload", "This uploaded image is unavailable.", 404)
         return path
 
+    def photo_names(self, campaign_id, document, references):
+        """Look up only the current campaign's attached or retained photos."""
+        frozen = document.get("frozen_photo_names", {})
+        if not references:
+            return {}
+        with self.storage.connect() as db:
+            names = {}
+            for ref in references:
+                row = db.execute(
+                    "SELECT u.display_name FROM file_owners f "
+                    "LEFT JOIN uploads u USING(reference) "
+                    "WHERE f.campaign_id=? AND f.reference=?",
+                    (campaign_id, ref),
+                ).fetchone()
+                if row and (name := row[0] or frozen.get(ref)):
+                    names[ref] = name
+            return names
+
     def read(self, campaign_id):
         from campaign_studio.cleanup import require_campaign_available
 
@@ -940,9 +958,29 @@ class Intake:
             if "logo" in frozen.assets:
                 authored["brand"]["logo_path"] = frozen.brief.brand.logo_path
             products = {p.id: p for p in frozen.brief.products}
+            # The frozen input takes over from the upload. Preserve only its
+            # display label, outside the plan, rendering inputs, and export.
+            copies = {}
             for product in authored["products"]:
                 if products[product["id"]].source.role != "concept":
-                    product["source"]["path"] = products[product["id"]].source.path
+                    target = products[product["id"]].source.path
+                    copies[target] = product["source"]["path"]
+                    product["source"]["path"] = target
+            names = self.photo_names(campaign_id, document, set(copies.values()))
+            retained = document["authored"].get("form_drafts", {}).get("product_images", {})
+            kept = {source.get("path") for source in retained.values() if isinstance(source, dict)}
+            frozen_names = {
+                path: name
+                for path, name in document.get("frozen_photo_names", {}).items()
+                if path in kept
+            }
+            frozen_names.update(
+                {target: names[ref] for target, ref in copies.items() if ref in names}
+            )
+            if frozen_names:
+                document["frozen_photo_names"] = frozen_names
+            else:
+                document.pop("frozen_photo_names", None)
             if authored.get("replay") and frozen.brief.replay:
                 for pid, source in authored["replay"]["sources"].items():
                     source["path"] = frozen.brief.replay.sources[pid].path

@@ -220,3 +220,37 @@ def test_display_names_stay_separate_from_owned_names_and_legacy_rows(ui):
     assert "display_name" not in Intake(workspace.storage).upload(
         image_bytes(), "image/png", campaign, "product", "Lantern"
     )
+
+
+def test_original_photo_label_follows_a_planned_copy_and_a_second_plan(ui):
+    client, workspace = ui
+    receipt = asyncio.run(install_campaigns(workspace))
+    intake = Intake(workspace.storage)
+    campaign = next(
+        entry["id"]
+        for entry in receipt["campaigns"]
+        if len(intake.read(entry["id"])["value"]["products"]) == 3
+    )
+    edit = authored_edit(client, campaign)
+    product = edit["authored"]["brief"]["products"][0]
+    payload = workspace.storage.path(product["source"]["path"]).read_bytes()
+    name = "Toboggan 2026 #2.png"
+    uploaded = intake.upload(
+        payload, "image/png", campaign, "product", "Winter", original_filename=name
+    )
+    product["source"]["path"] = uploaded["reference"]
+    url = f"/api/motif/campaigns/{campaign}"
+    for i in range(2):
+        edit["authored"]["brief"]["audience"] = f"Winter visitors {i}"
+        saved = client.post(url + "/authored", json=edit)
+        assert saved.status_code == 200, saved.text
+        plan = client.post(url + "/plan", json={"version": saved.json()["version"]})
+        assert plan.status_code == 200, plan.text
+        current = client.get(url).json()
+        ref = current["value"]["products"][0]["source"]["path"]
+        assert "/Inputs/products/" in ref
+        assert current["photo_names"][ref] == name
+        assert name not in str(plan.json()["plan"])
+        assert name not in str(current["manifest"])
+        assert name not in str(current["value"])
+        edit = authored_edit(client, campaign)

@@ -60,7 +60,7 @@ One `Workspace` folder holds the saved work for this installation. It contains o
 
 Folders are created when needed. A campaign created from scratch has no imported brief to preserve, so Motif does not invent an `original.json` file for it. Current editing creates no permanent `Outputs/`, `Exports/`, or ZIP archive. It also creates no separate working `draft.json`, `plan.json`, or `manifest.json` files beside the images.
 
-The optional `uploads.display_name` column stores the basename of a newly attached product photo for display. Existing records keep a null value. Motif uses the owned reference for every file read, write, and export.
+The optional `uploads.display_name` column stores the basename of a newly attached product photo for display. Existing records keep a null value. When a production plan copies a photo into its run folder, the campaign document keeps the corresponding display label outside the creative brief and export. Motif uses the owned reference for every file read, write, and export.
 
 Uploaded files have readable names followed by unique identifiers, such as `leaflight-lantern-<identifier>.png`. The name helps a person recognize the file; the identifier distinguishes separate uploads with the same name. Moving text or changing the crop does not rename the photograph.
 
