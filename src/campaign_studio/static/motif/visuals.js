@@ -90,12 +90,13 @@ const MotifVisuals = (() => {
     pageHidden = false;
     resume();
   });
-  // Input can still reach the outgoing page. Only a requested leave prompt
-  // can indicate a decision to stay. Check after all unload listeners ran.
+  // A leave prompt marks the event as prevented for either choice. A wheel
+  // or touch scroll can still reach the outgoing page, so wait for a click
+  // or key on the retained document before restarting queued previews.
   function resumeAfterPrompt() {
     if (pendingUnload?.defaultPrevented) resume();
   }
-  for (const type of ["pointerdown", "keydown", "wheel", "touchstart"])
+  for (const type of ["click", "keydown"])
     window.addEventListener?.(type, resumeAfterPrompt, { capture: true, passive: true });
   function pump() {
     while (!suspended && running < 3 && jobs.length) {

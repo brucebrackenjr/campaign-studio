@@ -1440,3 +1440,45 @@ test("a late Stop refusal supersedes stale active replies and previously schedul
     assert.deepEqual(h.notices, ["Production has finished."], delayed);
   }
 });
+
+test("failed session renewal keeps the original creation open for an unchanged retry", async () => {
+  for (const action of ["create", "doImport"]) {
+    for (const mode of ["unavailable", "expired", "incomplete"]) {
+      const h = harness(), ids = [], dialog = action === "create" ? "new" : "import";
+      h.get("#json-file").files = [{size: 12, text: async () => "{}"}];
+      h.get('meta[name="campaign-workspace"]').content = "workspace";
+      h.context.DOMParser = class {
+        parseFromString() {
+          return { querySelector(selector) {
+            if (mode === "incomplete") return null;
+            return { content: selector.includes("workspace") ? "workspace" : "token" };
+          } };
+        }
+      };
+      h.context.fetch = async () => ({ ok: mode !== "unavailable", text: async () => "" });
+      h.context.api = async (_url, _body, options) => {
+        ids.push(options.creationId);
+        throw Object.assign(Error("Refresh this page"), {status:403,code:"session"});
+      };
+      h.run(`page="library";modal="${dialog}";draft=null;openModal=name=>modal=name`);
+      for (let count = 0; count < 2; count++)
+        await h.run(`dispatchAction({action:"${action}"})`);
+      assert.equal(h.run("modal"), dialog);
+      assert.equal(ids.length, mode === "expired" ? 4 : 2);
+      assert.ok(ids[0]);
+      assert.equal(new Set(ids).size, 1);
+      assert.equal(h.notices.length, 2);
+      for (const notice of h.notices) assert.match(notice, /Retry here with unchanged/);
+    }
+  }
+});
+
+test("unreadable files can be reselected without asking for JSON repairs", async () => {
+  const h = harness();
+  h.get("#json-file").files = [{size: 12, text: async () => { throw Error("File changed"); }}];
+  h.run('page="library";modal="import";draft=null;openModal=name=>modal=name');
+  await h.run("dispatchAction({action:'doImport'})");
+  assert.equal(h.run("modal"), "import");
+  assert.match(h.notices[0], /read this file.*again/);
+  assert.equal(h.pending.length, 0);
+});

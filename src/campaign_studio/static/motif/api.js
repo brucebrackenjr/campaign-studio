@@ -80,8 +80,10 @@ async function submitCreation(path, body, options) {
     const shell = new DOMParser().parseFromString(await response.text(), "text/html");
     const workspace = $('meta[name="campaign-workspace"]')?.content;
     const token = $('meta[name="campaign-token"]', shell)?.content;
-    if (!workspace || !token || workspace !== $('meta[name="campaign-workspace"]', shell)?.content)
-      throw Object.assign(new Error("The workspace changed. Reopen the original workspace and check Continue working before creating another campaign."), { code: "workspace_changed" });
+    const currentWorkspace = $('meta[name="campaign-workspace"]', shell)?.content;
+    if (!workspace || !token || !currentWorkspace) throw error;
+    if (workspace !== currentWorkspace)
+      throw Object.assign(new Error("The workspace changed. Reopen the original workspace and check the Workbench before creating another campaign."), { code: "workspace_changed" });
     $('meta[name="campaign-token"]').content = token;
     return api(path, body, options);
   }

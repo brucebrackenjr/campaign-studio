@@ -234,12 +234,17 @@ test("no timer resumes a slow unload, but staying and interacting resumes the qu
   event.defaultPrevented = true;
   const queued = visuals.load(visual());
   assert.equal(requests.length, 0);
+  // The browser also marks an accepted Leave prompt as defaultPrevented.
+  // Scrolling the outgoing gallery is not evidence that the user stayed.
+  context.window.wheel?.();
+  context.window.touchstart?.();
+  assert.equal(requests.length, 0);
   context.window.keydown();
   await queued.ready;
   assert.equal(requests.length, 1);
   context.window.pagehide();
   const other = visuals.load(visual("v1", "9x16"));
-  context.window.pointerdown();
+  context.window.click();
   assert.equal(requests.length, 1);
   context.window.pageshow();
   await other.ready;
@@ -250,8 +255,8 @@ test("input on the outgoing page cannot restart reads during a slow reload", asy
   const { visuals, context, requests } = cache();
   context.window.beforeunload({ defaultPrevented: false });
   const queued = visuals.load(visual());
-  for (const type of ["wheel", "pointerdown", "keydown", "touchstart"])
-    context.window[type]();
+  for (const type of ["wheel", "click", "keydown", "touchstart"])
+    context.window[type]?.();
   assert.equal(requests.length, 0);
   context.window.pageshow();
   await queued.ready;

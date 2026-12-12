@@ -1254,9 +1254,15 @@ async function dispatchAction(data) {
         importFile = file || importFile;
         if (!file || file.size > 131072)
           throw new Error("Choose a JSON brief up to 128 KiB.");
-        let value;
+        let text, value;
         try {
-          value = JSON.parse(await file.text());
+          text = await file.text();
+        } catch {
+          toast("Couldn’t read this file. Choose the JSON brief again.");
+          break;
+        }
+        try {
+          value = JSON.parse(text);
         } catch {
           throw new Error(
             "This file is not valid JSON. Your existing campaign is unchanged.",
@@ -1633,7 +1639,8 @@ async function dispatchAction(data) {
       );
       guardImageCleanup(data.action);
     } else if (["create", "doImport"].includes(action) && creationSubmitting &&
-               (!error.status || error.status >= 500) && error.code !== "workspace_changed") {
+               (!error.status || error.status >= 500 || (error.status === 403 && error.code === "session")) &&
+               error.code !== "workspace_changed") {
       const reason = error.code === "local_storage" ? "Check storage space and permissions. " : "";
       toast(reason + "Couldn’t confirm the save. Retry here with unchanged details or the same file. Changes create a separate campaign.");
     } else if (action === "doImport" && error.code === "busy") {
