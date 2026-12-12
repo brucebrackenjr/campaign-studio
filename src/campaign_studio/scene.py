@@ -27,6 +27,32 @@ class SceneEdit(TextEdit):
     description_edit: CreativeUpdate | None = None
 
 
+class ScenePreview(SceneEdit):
+    # Resolve a reset against the current wording and logo before autosave.
+    reset_text_layout: bool = False
+
+
+def _reset_layout(output, logo_bounds, blocks):
+    """Keep the chosen anchor unless only the opposite anchor clears the logo."""
+    left, top, right, bottom = logo_bounds
+
+    def overlaps(layout):
+        return any(
+            x1 < right and x2 > left and y1 < bottom and y2 > top
+            for x1, y1, x2, y2 in (block["bounds"] for block in layout)
+        )
+
+    if overlaps(blocks):
+        other = "bottom" if output.framing.copy_placement == "top" else "top"
+        framing = output.framing.model_copy(update={"copy_placement": other})
+        alternate = text_blocks(output.text, output.ratio, framing, validate=False)
+        if not overlaps(alternate) and all(
+            0 <= b["bounds"][1] <= b["bounds"][3] <= output.height for b in alternate
+        ):
+            return framing, alternate
+    return output.framing, blocks
+
+
 def render_scene(previews, workspace, campaign_id, edit):
     from campaign_studio.compositions import candidate
     from campaign_studio.rendering import blocks_output
@@ -119,8 +145,16 @@ def render_scene(previews, workspace, campaign_id, edit):
                 finally:
                     placed.close()
                     default.close()
+            framing = output.framing
+            layout = text_blocks(output.text, output.ratio, framing, validate=False)
+            if edit.reset_text_layout and logo_data and not framing.text_placements:
+                framing, layout = _reset_layout(output, logo_data["bounds"], layout)
+                if framing != output.framing:
+                    for key in ("render_outputs", "recheck_outputs"):
+                        if output.id not in impact[key]:
+                            impact[key].append(output.id)
             blocks = {}
-            for block in text_blocks(output.text, output.ratio, output.framing, validate=False):
+            for block in layout:
                 with text_block_overlay(
                     block["lines"], (output.width, output.height), plan.brief.brand.text_color
                 ) as layer:
@@ -154,7 +188,7 @@ def render_scene(previews, workspace, campaign_id, edit):
                 },
                 "logo": logo_data,
                 "text_blocks": blocks,
-                "framing": output.framing.model_dump(mode="json"),
+                "framing": framing.model_dump(mode="json"),
                 "findings": [f.model_dump(mode="json") for f in findings],
                 "impact": impact,
             }

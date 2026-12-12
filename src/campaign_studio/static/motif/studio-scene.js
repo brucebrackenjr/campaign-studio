@@ -195,6 +195,7 @@ class StudioScene {
       JSON.stringify(state.framing) !== JSON.stringify(this.saved.framing)
     )
       body.framing = copy(state.framing);
+    if (preview && state.pendingTextReset) body.reset_text_layout = true;
     for (const field of ["message", "cta"]) {
       if (
         preview ||
@@ -230,28 +231,16 @@ class StudioScene {
       prepare: async () => {
         if (scene.gesture || scene.uploading || scene.lengthIssue())
           return false;
-        if (
-          Object.keys(scene.pendingStyles).some((id) =>
-            scene.state.values[id].trim(),
-          )
-        ) {
+        const needsLayout = () =>
+          scene.state.pendingTextReset ||
+          Object.keys(scene.pendingStyles).some((id) => scene.state.values[id].trim());
+        if (needsLayout()) {
           await scene.refresh();
-          // A style chosen during the first request invalidates that packet.
-          // Wait for a current packet before deciding that preparation failed.
-          if (
-            !scene.previewError &&
-            Object.keys(scene.pendingStyles).some((id) =>
-              scene.state.values[id].trim(),
-            )
-          )
-            await scene.refresh();
-          if (
-            Object.keys(scene.pendingStyles).some((id) =>
-              scene.state.values[id].trim(),
-            )
-          ) {
+          // The first packet may predate Reset or a newer style choice.
+          if (!scene.previewError && needsLayout()) await scene.refresh();
+          if (needsLayout()) {
             const error = new Error(
-              "The text preview could not be prepared. Retry the preview to keep your style choices.",
+              "The text preview could not be prepared. Retry the preview to keep your layout and style choices.",
             );
             scene.status(error.message, true);
             throw error;
@@ -370,6 +359,11 @@ class StudioScene {
       this.previewError = null;
       this.findings = result.findings;
       this.rasterDirty = false;
+      if (this.state.pendingTextReset) {
+        this.state.framing.copy_placement = result.framing.copy_placement;
+        delete this.state.pendingTextReset;
+        this.queue.schedule();
+      }
       let styled = false;
       for (const [id, style] of Object.entries(this.pendingStyles))
         if (this.blocks[id]) {
@@ -501,9 +495,8 @@ class StudioScene {
   textControls() {
     const root = $('[data-ws-slot="controls"]', this.owner.root);
     const placement = {
-      ...(this.state.framing.text_placements[this.selected] ||
-        this.blocks[this.selected]?.placement ||
-        {}),
+      color: null,
+      ...this.state.framing.text_placements[this.selected],
       ...this.pendingStyles[this.selected],
     };
     const style = $("#scene-text-style", root);
@@ -526,6 +519,12 @@ class StudioScene {
     if (!this.current()) return;
     const resetLogo = $('[data-scene-action="reset-logo"]', this.owner.root);
     if (resetLogo) resetLogo.disabled = !this.logo;
+    const anchor = $("#scene-copy-placement", this.owner.root);
+    if (anchor) {
+      anchor.value = this.state.framing.copy_placement;
+      anchor.disabled = !!this.state.pendingTextReset ||
+        Object.keys(this.state.framing.text_placements).length > 0;
+    }
     const framingTools = $(".framing-tools", this.owner.root);
     if (framingTools && this.layers && !this.prepared) {
       const f = this.state.framing,
@@ -691,6 +690,7 @@ class StudioScene {
     ];
   }
   textBounds(id) {
+    if (this.state.pendingTextReset) return null;
     const layer = this.layers?.blocks[id],
       block = this.blocks[id];
     if (!layer || !block) return null;
@@ -1113,6 +1113,9 @@ class StudioScene {
         break;
       case "reset-text":
         this.state.framing.text_placements = {};
+        this.state.pendingStyles = {};
+        this.state.pendingTextReset = true;
+        this.textControls();
         this.changed({ raster: true });
         break;
       case "reset-logo":
@@ -1204,7 +1207,7 @@ class StudioScene {
   style(patch) {
     const p =
       this.state.framing.text_placements[this.selected] ||
-      this.blocks[this.selected]?.placement;
+      (this.state.pendingTextReset ? null : this.blocks[this.selected]?.placement);
     const current = { ...p, ...this.pendingStyles[this.selected] };
     if (Object.entries(patch).every(([key, value]) => current[key] === value))
       return;

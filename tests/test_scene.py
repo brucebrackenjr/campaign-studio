@@ -216,3 +216,58 @@ def test_same_path_font_replacement_changes_visual_identity_and_pixels(tmp_path,
         assert latest.status_code == 200
         assert latest.headers["cache-control"] == "private, no-cache"
         assert latest.content != initial.content
+
+
+def test_reset_preview_uses_the_clear_anchor_only_on_request(tmp_path):
+    with campaign(tmp_path) as (client, ws, url):
+        cid = url.rsplit("/", 1)[1]
+        before = read(ws.storage, cid)
+        for anchor, y, expected in (
+            ("top", 0.04, "bottom"),
+            ("bottom", 0.71, "top"),
+            ("top", 0.49, "top"),
+            ("bottom", 0.49, "bottom"),
+        ):
+            frame = {
+                "copy_placement": anchor,
+                "logo_placement": {"left": 0.05, "top": y, "width": 0.41},
+                "text_placements": {},
+                "zoom": 1.2,
+            }
+            body, response = request_scene(client, ws, cid, framing=frame)
+            assert response.json()["framing"]["copy_placement"] == anchor
+            reset = client.post(
+                f"/api/campaigns/{cid}/scene/preview", json={**body, "reset_text_layout": True}
+            )
+            assert reset.status_code == 200, reset.text
+            scene = reset.json()
+            assert scene["framing"] == {**response.json()["framing"], "copy_placement": expected}
+            _, top, _, bottom = scene["logo"]["bounds"]
+            for block in scene["text_blocks"].values():
+                assert block["bounds"][3] <= top or block["bounds"][1] >= bottom
+                assert block["placement"]["font_id"] == "noto_sans"
+                assert block["placement"]["color"] is None
+            _, replay = request_scene(client, ws, cid, framing=scene["framing"])
+            assert {k: v["bounds"] for k, v in replay.json()["text_blocks"].items()} == {
+                k: v["bounds"] for k, v in scene["text_blocks"].items()
+            }
+        assert read(ws.storage, cid) == before
+
+
+def test_reset_uses_cta_bounds_and_keeps_anchor_when_neither_corner_clears():
+    from types import SimpleNamespace
+
+    from campaign_studio.brief import Copy, Framing
+    from campaign_studio.imaging import text_blocks
+    from campaign_studio.scene import _reset_layout
+
+    text = Copy(message="Hello", cta="Explore the entire collection")
+    output = SimpleNamespace(text=text, ratio="1:1", height=1080, framing=Framing())
+    layout = text_blocks(text, output.ratio, output.framing)
+    cta = layout[1]["bounds"]
+    assert cta[1] > layout[0]["bounds"][3]
+    lower, shifted = _reset_layout(output, cta, layout)
+    assert lower.copy_placement == "bottom"
+    assert shifted[0]["bounds"][1] > cta[3]
+    assert _reset_layout(output, [0, 0, 1080, 1080], layout) == (output.framing, layout)
+    assert _reset_layout(output, [0, 0, 1, 1], layout) == (output.framing, layout)

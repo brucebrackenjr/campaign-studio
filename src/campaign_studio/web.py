@@ -36,7 +36,7 @@ from campaign_studio.regeneration import RegenerationConfirm, RegenerationReview
 from campaign_studio.rendering import blocks_output
 from campaign_studio.review import RevisionTarget
 from campaign_studio.runner import SavedSourceError
-from campaign_studio.scene import SceneEdit, render_scene
+from campaign_studio.scene import SceneEdit, ScenePreview, render_scene
 from campaign_studio.state import StateError
 from campaign_studio.storage import CapacityError, StorageError
 from campaign_studio.workspace import (
@@ -896,7 +896,7 @@ def routes() -> APIRouter:
         return JSONResponse(status(request, campaign_id), status_code=202)
 
     @router.post("/api/campaigns/{campaign_id}/scene/preview")
-    async def scene_preview(request: Request, campaign_id: CampaignID, edit: SceneEdit):
+    async def scene_preview(request: Request, campaign_id: CampaignID, edit: ScenePreview):
         require_idle(request)
         return await asyncio.to_thread(
             render_scene, request.app.state.previews, services(request), campaign_id, edit

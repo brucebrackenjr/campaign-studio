@@ -577,3 +577,71 @@ test("editor labels avoid the neighboring headline, edges, and crowded artwork",
   assert.deepEqual(geometry.labelPosition(corner, badge, canvas, []), { left: -55, top: -27 });
   assert.equal(geometry.labelPosition({ ...canvas, left: 0, top: 0 }, badge, canvas, []), null);
 });
+
+function resetText(scene) {
+  return scene.click({
+    target: { closest: selector => selector === "[data-scene-action]"
+      ? { dataset: { sceneAction: "reset-text" } } : null },
+    preventDefault() {}, stopPropagation() {},
+  });
+}
+
+test("Reset clears both styles immediately and saves the measured corner after a stale preview", async t => {
+  const { scene, globals, requests, acknowledge, context } = harness(t);
+  const old = { left: 0.4, top: 0.3, width: 0.5, font_id: "barlow_condensed", color: "#112233" };
+  scene.state.framing.copy_placement = "top";
+  scene.state.framing.text_placements = { message: old, cta: old };
+  scene.state.pendingStyles.cta = { font_id: "barlow_condensed" };
+  scene.blocks.message = { placement: old };
+  const controls = [];
+  globals.$ = () => ({});
+  globals.$$ = () => [];
+  globals.MotifEditorControls = { textStyleControls: args => controls.push(args) };
+  scene.textControls = context.Scene.prototype.textControls;
+  scene.resource = async () => ({});
+  const response = anchor => ({
+    source: {}, logo: null, framing: { copy_placement: anchor }, text_blocks: {}, findings: [],
+  });
+  const prior = scene.refresh();
+  await resetText(scene);
+  assert.deepEqual(plain(scene.state.pendingStyles), {});
+  assert.deepEqual(plain(scene.state.framing.text_placements), {});
+  assert.equal(controls.at(-1).fontId, "noto_sans");
+  assert.equal(controls.at(-1).color, null);
+  const saving = scene.queue.flush();
+  requests[0].resolve(response("top"));
+  await prior; await tick();
+  assert.equal(requests[1].request.reset_text_layout, true);
+  assert.ok(requests[1].path.endsWith("/scene/preview"));
+  requests[1].resolve(response("bottom"));
+  await tick();
+  assert.ok(requests[2].path.endsWith("/scene/save"));
+  assert.equal(requests[2].request.framing.copy_placement, "bottom");
+  assert.equal(requests[2].request.reset_text_layout, undefined);
+  assert.deepEqual(plain(requests[2].request.values), {});
+  acknowledge(2, "v2"); await saving;
+  assert.equal(scene.queue.dirty(), false);
+});
+
+test("style picked during Reset uses the new layout, even after a preview failure", async t => {
+  const { scene, globals, requests, acknowledge } = harness(t);
+  scene.blocks.message = { placement: { font_id: "barlow_condensed", left: 0.6 } };
+  scene.resource = globals.decodedImage = async () => ({});
+  await resetText(scene);
+  scene.style({ color: "#223344" });
+  const fail = scene.queue.flush();
+  requests[0].reject(new Error("Offline"));
+  await assert.rejects(fail, /Retry the preview/);
+  assert.equal(requests.length, 1);
+  const save = scene.queue.flush();
+  const placement = { font_id: "noto_sans", left: 0.06, top: 0.7 };
+  requests[1].resolve({
+    source: {}, framing: { copy_placement: "bottom" },
+    text_blocks: { message: { placement, url: "message" } },
+  });
+  await tick();
+  assert.deepEqual(plain(requests[2].request.framing.text_placements.message),
+    { ...placement, color: "#223344" });
+  acknowledge(2, "v2"); await save;
+  assert.equal(scene.queue.dirty(), false);
+});
