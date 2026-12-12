@@ -90,13 +90,15 @@ const MotifVisuals = (() => {
     pageHidden = false;
     resume();
   });
-  // A leave prompt marks the event as prevented for either choice. A wheel
-  // or touch scroll can still reach the outgoing page, so wait for a click
-  // or key on the retained document before restarting queued previews.
-  function resumeAfterPrompt() {
-    if (pendingUnload?.defaultPrevented) resume();
+  // Both choices prevent beforeunload. Scrolling and raw keystrokes can
+  // reach a departing document. Wait for an edit or an activated control
+  // before resuming work on a retained page, including keyboard activation.
+  function resumeAfterPrompt(event) {
+    if (!pendingUnload?.defaultPrevented || !event.isTrusted) return;
+    if (event.type === "input" || event.target?.closest?.("button, a[href], [role=button]"))
+      resume();
   }
-  for (const type of ["click", "keydown"])
+  for (const type of ["input", "click"])
     window.addEventListener?.(type, resumeAfterPrompt, { capture: true, passive: true });
   function pump() {
     while (!suspended && running < 3 && jobs.length) {

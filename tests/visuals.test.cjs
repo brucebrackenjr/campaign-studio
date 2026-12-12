@@ -239,12 +239,16 @@ test("no timer resumes a slow unload, but staying and interacting resumes the qu
   context.window.wheel?.();
   context.window.touchstart?.();
   assert.equal(requests.length, 0);
-  context.window.keydown();
+  context.window.keydown?.({ key: "ArrowLeft", isTrusted: true });
+  context.window.click({ type: "click", isTrusted: true });
+  context.window.input({ type: "input", isTrusted: false });
+  assert.equal(requests.length, 0);
+  context.window.input({ type: "input", isTrusted: true });
   await queued.ready;
   assert.equal(requests.length, 1);
   context.window.pagehide();
   const other = visuals.load(visual("v1", "9x16"));
-  context.window.click();
+  context.window.click({ type: "click", isTrusted: true, target: { closest: () => true } });
   assert.equal(requests.length, 1);
   context.window.pageshow();
   await other.ready;
@@ -259,6 +263,15 @@ test("input on the outgoing page cannot restart reads during a slow reload", asy
     context.window[type]?.();
   assert.equal(requests.length, 0);
   context.window.pageshow();
+  await queued.ready;
+  assert.equal(requests.length, 1);
+});
+
+test("a retained page can resume previews by activating a control without editing", async () => {
+  const { visuals, context, requests } = cache();
+  context.window.beforeunload({ defaultPrevented: true });
+  const queued = visuals.load(visual());
+  context.window.click({ type: "click", isTrusted: true, target: { closest: () => true } });
   await queued.ready;
   assert.equal(requests.length, 1);
 });

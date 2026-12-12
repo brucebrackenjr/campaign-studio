@@ -178,6 +178,13 @@ function toast(message) {
   $("#toast").classList.add("show");
   setTimeout(() => $("#toast").classList.remove("show"), 7000);
 }
+function creationFeedback(message) {
+  const feedback = $("#creation-feedback");
+  if (!feedback) return toast(message);
+  clearToast();
+  feedback.textContent = message;
+  feedback.classList.add("creation-error");
+}
 function clearToast() {
   $("#toast").classList.remove("show");
 }
@@ -224,6 +231,7 @@ function openModal(name) {
   destroyProjectViews();
   if (!modal) lastFocus = document.activeElement;
   modal = name;
+  if (name === "new" || name === "import") clearToast();
   if (name === "unsaved") projectQueue?.suspendAutosave();
   let content;
   try {
@@ -249,7 +257,12 @@ function openModal(name) {
       $("#import-file-change").textContent = file ? "Change file" : "Choose JSON file";
       $('[data-action="doImport"]').disabled = !file;
     };
-    input.addEventListener("change", showFile);
+    const hint = $("#creation-feedback").textContent;
+    input.addEventListener("change", () => {
+      showFile();
+      $("#creation-feedback").textContent = hint;
+      $("#creation-feedback").classList.remove("creation-error");
+    });
     showFile();
   }
   $("#app").inert = true;
@@ -405,7 +418,7 @@ modalView = function () {
     return dialog(
       "What are we making?",
       `${campaignCreationRoutes("import")}<div id="creation-panel" role="tabpanel" aria-labelledby="creation-import"><p class="muted">Import a JSON brief file. You can attach images later.</p><div class="import-file"><div class="import-file-details" aria-live="polite"><span id="import-file-label" class="small muted">JSON brief</span><strong id="import-file-name">Choose a JSON brief</strong></div><label class="btn import-file-picker"><span id="import-file-change">Choose JSON file</span><input type="file" id="json-file" accept=".json,application/json" aria-label="Choose a JSON brief"></label></div><p class="small muted">JSON · up to 128 KiB</p><div class="brief-example"><a href="/static/motif/example-brief.json" download="Motif-example-brief.json">Download example JSON ↓</a><p class="small muted">Use this example with AI to create your JSON brief.</p></div><div id="import-error" role="alert"></div></div>`,
-      `<span class="small muted">English, Spanish, or both · 1–${productLimit} products · all three formats</span>${btn("Import JSON →", "doImport", "primary", importFile ? "" : "disabled")}`,
+      `<span id="creation-feedback" role="alert" class="small muted">English, Spanish, or both · 1–${productLimit} products · all three formats</span>${btn("Import JSON →", "doImport", "primary", importFile ? "" : "disabled")}`,
       false, "New campaign",
     );
   if (modal === "creation-open-failed")
@@ -1258,7 +1271,7 @@ async function dispatchAction(data) {
         try {
           text = await file.text();
         } catch {
-          toast("Couldn’t read this file. Choose the JSON brief again.");
+          creationFeedback("Couldn’t read this file. Choose the JSON brief again.");
           break;
         }
         try {
@@ -1642,7 +1655,7 @@ async function dispatchAction(data) {
                (!error.status || error.status >= 500 || (error.status === 403 && error.code === "session")) &&
                error.code !== "workspace_changed") {
       const reason = error.code === "local_storage" ? "Check storage space and permissions. " : "";
-      toast(reason + "Couldn’t confirm the save. Retry here with unchanged details or the same file. Changes create a separate campaign.");
+      creationFeedback(reason + "Couldn’t confirm the save. Retry here with unchanged details or the same file. Changes create a separate campaign.");
     } else if (action === "doImport" && error.code === "busy") {
       importErrorMessage = error.message;
       openModal("import-busy");
@@ -1658,7 +1671,9 @@ async function dispatchAction(data) {
       if (error.fields?.length && !modal && ["campaign", "production"].includes(page)) {
         openInputField(error.fields[0]);
       }
-      toast(error.message);
+      if (["create", "doImport"].includes(action) && ["new", "import"].includes(modal))
+        creationFeedback(error.message);
+      else toast(error.message);
     }
   } finally {
     if (["exportZip", "confirmPartial", "retryExport"].includes(action) && typeof freezeHandoffSelection === "function") freezeHandoffSelection(false);

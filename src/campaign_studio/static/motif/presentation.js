@@ -148,7 +148,7 @@ function modalView() {
       return dialog(
         "What are we making?",
         `${campaignCreationRoutes("manual")}<div id="creation-panel" role="tabpanel" aria-labelledby="creation-manual">${input("Campaign name", "new-name", newCampaignDraft.name, "text", "A name you will recognize in saved work.")}${input("Brand name", "new-brand", newCampaignDraft.brand)}${area("Audience", "new-audience", newCampaignDraft.audience)}</div>`,
-        `<span class="small muted">Start with a draft. Add the rest as you go.</span>${btn("Create campaign →", "create", "primary")}`,
+        `<span id="creation-feedback" role="alert" class="small muted">Start with a draft. Add the rest as you go.</span>${btn("Create campaign →", "create", "primary")}`,
       );
     case "product":
       return productEditorView();

@@ -24,6 +24,9 @@ JavaScript tests use Node’s built-in runner without npm dependencies. Provider
 
 ## Version 0.4.1 verification
 
+- In Chromium and WebKit, a controlled generation finished after a Spanish call to action saved but before its next preview reached the server. The rejected read arrived before the final production status. Studio displayed the new wording without a manual retry, kept it after reload, and restored Compare. Controller tests also reverse the response order and check that a second rejection at the same version stops recovery.
+- In a Chromium reload with a pending rename, the test held the next document for 2.95 seconds. After accepting Leave, scrolling and pressing ArrowLeft started zero additional thumbnails. After canceling the reload, editing the name resumed the queue.
+- At 1152 × 720 in WebKit and 1280 × 800 in Chromium, tests dropped the reply after saving a campaign. Both manual and JSON retry messages fit beside their buttons. The manual instruction remained visible past the old seven-second timeout.
 - Use Autumn at Home to check Handoff after fixing a product headline, shared English copy, and both languages. Default selections returned from 27, 15, and zero to 30 images. A deliberate single selection survived a filter, a page change, and a repair. A cleared selection stayed empty.
 - Winter at the Ranch reported 12 of 18 before delivery and six omissions in the receipt. Supplying the missing photograph brought the selection to 18. Checks compared PNG counts, hashes, and manifest records in full, partial, and selected packages.
 - Browser tests discarded successful responses for manual creation, JSON import, and a Studio save. A retry reopened the same campaign, and the latest headline appeared in the editor and after reload. A separate two-window check confirmed that a stale write still requires a refresh.

@@ -513,3 +513,56 @@ test("completion recovers only a blocked preview whether the busy reply arrives 
     assert.equal(timers.size, 1, "no additional retry scheduled");
   }
 });
+
+test("the terminal poll recovers a superseded preview once in either arrival order", async (t) => {
+  for (const order of ["preview first", "poll first"]) {
+    const { scene, requests, globals, timers, messages } = harness(t);
+    globals.model.output_brief.markets = { "en-US": {} };
+    globals.model.run = { id: "run" };
+    globals.operation = { active: true, run_id: "run" };
+    globals.model.composition_version = "c1";
+    const finish = () => {
+      globals.model.composition_version = "c2";
+      globals.operation.active = false;
+      scene.productionFinished();
+    };
+    const conflict = Object.assign(new Error("Another tab"), { status: 409, code: "composition_conflict" });
+    const reading = scene.refresh();
+    if (order === "poll first") finish();
+    requests[0].reject(conflict);
+    await reading;
+    if (order === "preview first") {
+      assert.doesNotMatch(messages.at(-1).message, /Another tab/);
+      finish();
+    }
+    assert.equal(timers.size, 1);
+    scene.state.values.cta = "Latest";
+    const retry = timers.get(scene.previewTimer)();
+    assert.equal(requests[1].request.values.cta, "Latest");
+    requests[1].reject(conflict);
+    await retry;
+    scene.productionFinished();
+    assert.equal(timers.size, 1, "no retry loop on the same version");
+    assert.equal(messages.at(-1).message, "Another tab");
+    assert.ok(requests.every(item => item.path.endsWith("/scene/preview")));
+    assert.equal(requests.length, 2);
+  }
+});
+
+test("terminal recovery leaves real conflicts, unchanged versions, and closed scenes alone", async (t) => {
+  for (const mode of ["unchanged", "save conflict", "closed", "unrelated"]) {
+    const { scene, requests, globals, timers } = harness(t);
+    globals.model.output_brief.markets = { "en-US": {} };
+    globals.model.composition_version = "c1";
+    const reading = scene.refresh();
+    const code = mode === "unrelated" ? "conflict" : "composition_conflict";
+    requests[0].reject(Object.assign(new Error("Conflict"), { status: 409, code }));
+    await reading;
+    globals.model.version = "v2";
+    if (mode !== "unchanged") globals.model.composition_version = "c2";
+    if (mode === "save conflict") scene.queue.state = () => ({ error: { status: 409 } });
+    if (mode === "closed") scene.current = () => false;
+    scene.productionFinished();
+    assert.equal(timers.size, 0, mode);
+  }
+});

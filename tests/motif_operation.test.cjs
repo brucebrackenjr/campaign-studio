@@ -1357,7 +1357,8 @@ test("a local storage problem keeps the import file without asking for JSON repa
   await h.run("dispatchAction({action:'doImport'})");
   assert.equal(h.run("modal"), "import");
   assert.equal(h.run("importFile"), file);
-  assert.match(h.notices[0], /storage space.*unchanged.*separate campaign/);
+  assert.match(h.get("#creation-feedback").textContent, /storage space.*unchanged.*separate campaign/);
+  assert.deepEqual(h.notices, []);
 });
 
 test("completion updates a current Studio scene without replacing its history entry", async () => {
@@ -1467,8 +1468,8 @@ test("failed session renewal keeps the original creation open for an unchanged r
       assert.equal(ids.length, mode === "expired" ? 4 : 2);
       assert.ok(ids[0]);
       assert.equal(new Set(ids).size, 1);
-      assert.equal(h.notices.length, 2);
-      for (const notice of h.notices) assert.match(notice, /Retry here with unchanged/);
+      assert.deepEqual(h.notices, []);
+      assert.match(h.get("#creation-feedback").textContent, /Retry here with unchanged/);
     }
   }
 });
@@ -1479,6 +1480,7 @@ test("unreadable files can be reselected without asking for JSON repairs", async
   h.run('page="library";modal="import";draft=null;openModal=name=>modal=name');
   await h.run("dispatchAction({action:'doImport'})");
   assert.equal(h.run("modal"), "import");
-  assert.match(h.notices[0], /read this file.*again/);
+  assert.match(h.get("#creation-feedback").textContent, /read this file.*again/);
+  assert.deepEqual(h.notices, []);
   assert.equal(h.pending.length, 0);
 });
