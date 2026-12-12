@@ -758,23 +758,34 @@ class StudioScene {
       },
       rect,
     );
-    if (id === "logo" || !frame.expanded) return frame;
-    const other = this.textBounds(id === "message" ? "cta" : "message");
-    if (!other) return frame;
-    // Shift only the spare vertical padding. Keep 26px corner targets clear
-    // of the neighboring line where possible, without moving artwork.
-    const radius = 13;
-    if (
-      other[2] * sx < frame.left - radius ||
-      other[0] * sx > frame.left + frame.width + radius
-    ) return frame;
-    if (other[3] <= bounds[1]) {
-      const limit = Math.min(bounds[1] * sy - 2, rect.height - frame.height);
-      frame.top = Math.max(frame.top, Math.min(other[3] * sy + radius, limit));
-    } else if (other[1] >= bounds[3]) {
-      const limit = Math.max(bounds[3] * sy + 2 - frame.height, 0);
-      frame.top = Math.min(frame.top, Math.max(other[1] * sy - radius - frame.height, limit));
+    if (!frame.expanded) return frame;
+    // Keep the usual 64px grab space where it fits. Between close layers,
+    // trim spare padding before a painted corner can cover either neighbor.
+    // The invisible part of a 26px handle yields to the actual artwork.
+    let top = 0, bottom = rect.height;
+    for (const other of ["logo", "message", "cta"]) {
+      if (other === id) continue;
+      const box = other === "logo" ? this.logoBounds() : this.textBounds(other);
+      if (!box || box[2] * sx < frame.left - 6 ||
+          box[0] * sx > frame.left + frame.width + 6) continue;
+      const clearance = id === "logo" || other === "logo" ? 7 : 13;
+      if (box[3] <= bounds[1]) top = Math.max(top, box[3] * sy + clearance);
+      if (box[1] >= bounds[3]) bottom = Math.min(bottom, box[1] * sy - clearance);
     }
+    // Keep handles separate and the selected bounds inside the outline.
+    // Very tight manual arrangements may leave no clear gap on one side.
+    const y = bounds[1] * sy, end = bounds[3] * sy;
+    const pad = id === "logo" ? 0 : 2;
+    top = Math.max(0, Math.min(top, y - pad));
+    bottom = Math.min(rect.height, Math.max(bottom, end + pad));
+    frame.height = Math.min(frame.height, Math.max(27, bottom - top));
+    const low = Math.max(0, end + pad - frame.height);
+    const high = Math.min(y - pad, rect.height - frame.height);
+    const desired = bottom - top < frame.height
+      ? (y + end - frame.height) / 2
+      : Math.max(top, Math.min(bottom - frame.height, frame.top));
+    frame.top = Math.max(0, Math.min(rect.height - frame.height,
+      Math.max(low, Math.min(high, desired))));
     return frame;
   }
   paintSelection() {

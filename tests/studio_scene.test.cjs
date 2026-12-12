@@ -732,3 +732,27 @@ test("a reset Story logo stays draggable under headline and corner padding", t =
     assert.equal(!!scene.gesture.corner, !offset);
   }
 });
+
+test("a tight Story outline clears the adjacent artwork and keeps separate handles", t => {
+  const { scene } = harness(t);
+  scene.size = { w: 1080, h: 1920 };
+  const logo = [65,67,475,243], headline = [65,297,590,357], cta = [65,401,359,439];
+  scene.textBounds = id => id === "cta" ? cta : headline;
+  scene.logoBounds = () => logo;
+  for (const height of [418,466,568]) {
+    const scale = height / 1920;
+    scene.output = { getBoundingClientRect: () => ({width:1080 * scale,height}) };
+    const brand = scene.selectionFrame("logo"), title = scene.selectionFrame("message");
+    assert.ok(brand.top + brand.height + 6 < headline[1] * scale);
+    // The outline is 2px wide. Its larger corner squares sit outside
+    // the horizontal extent of the other layers.
+    assert.ok(title.top > logo[3] * scale + 2);
+    assert.ok(title.left + 6 < logo[0] * scale);
+    assert.ok(title.left + title.width - 6 > logo[2] * scale);
+    assert.ok(title.top + title.height + 1 < cta[1] * scale);
+    assert.ok(title.top < headline[1] * scale && title.top + title.height > headline[3] * scale);
+    assert.ok(brand.height >= 26 && title.height >= 26);
+  }
+  assert.deepEqual(logo,[65,67,475,243]);
+  assert.deepEqual(headline,[65,297,590,357]);
+});
