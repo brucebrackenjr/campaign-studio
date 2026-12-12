@@ -180,3 +180,26 @@ test('navigation waits for the active estimate and checks saves after release',a
   assert.deepEqual(events,['flush']);
   assert.equal(h.context.page,'handoff');
 });
+
+test('a later workflow click replaces the destination without bypassing the pending save',async()=>{
+  const h=harness();
+  const actions=readFileSync('src/campaign_studio/static/motif/actions.js','utf8');
+  h.run(actions.slice(actions.indexOf('async function navigate('),actions.indexOf('const originalModalView')));
+  const dispatch=actions.slice(actions.indexOf('async function dispatchAction('));
+  h.run(dispatch.slice(0,dispatch.indexOf('\n}')+2));
+  const events=[];
+  Object.assign(h.context,{studioWorkspace:null,localDialog:false,captureProject(){},storageView:null,
+    closeModal(){},render(){},updateURL(){},scrollTo(){},
+    flushCurrentWork:async()=>{events.push('flush');return true},toast(){events.push('warning')}});
+  const pending=h.run('prepareCurrentPlan()');
+  h.saves.shift().resolve();await flush();
+  h.context.busy=true;
+  const nav=h.run('navigate("review")');await flush();
+  await h.run('dispatchAction({action:"nav:campaign"})');
+  assert.deepEqual(events,[]);
+  assert.equal(h.context.page,'production');
+  h.calls[0].resolve({version:'v2',plan:{digest:'current'},unplanned_draft:false,project:{authored:{brief:structuredClone(h.context.draft)}}});
+  await pending;await nav;
+  assert.deepEqual(events,['flush']);
+  assert.equal(h.context.page,'campaign');
+});

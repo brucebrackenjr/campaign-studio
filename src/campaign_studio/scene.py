@@ -36,7 +36,7 @@ class ScenePreview(SceneEdit):
 
 
 def _reset_layout(output, logo_bounds, blocks, background=None, color=None):
-    """Keep a clear anchor. Try the space under the logo on a low-contrast photo."""
+    """Avoid the logo and prefer a substantially clearer background for the copy."""
     left, top, right, bottom = logo_bounds
 
     def overlaps(layout):
@@ -74,9 +74,11 @@ def _reset_layout(output, logo_bounds, blocks, background=None, color=None):
                 scores.append(values[len(values) // 5])
         return min(scores)
 
-    # Preserve an already readable default and avoid changing the brand color.
+    # Even a readable bottom line can run across a detailed subject. Move it
+    # only for a clear improvement, with a higher bar for a readable default.
     current = separation(blocks)
-    if current >= 64:
+    gain = 32 if current < 64 else 64
+    if current + gain > 255:
         return framing, blocks
     gap = round(min(output.width, output.height) * 0.05)
     offset = bottom + gap - blocks[0]["bounds"][1]
@@ -91,7 +93,7 @@ def _reset_layout(output, logo_bounds, blocks, background=None, color=None):
         placements[block["id"]] = TextPlacement(**position)
     below = framing.model_copy(update={"text_placements": placements})
     shifted = text_blocks(output.text, output.ratio, below, validate=False)
-    if not overlaps(shifted) and separation(shifted) >= max(80, current + 32):
+    if not overlaps(shifted) and separation(shifted) >= max(80, current + gain):
         return below, shifted
     return framing, blocks
 

@@ -147,6 +147,12 @@ function projectSaveQueue({ capture, restore, send, changed, autosave, acknowled
       base: structuredClone(owner.base),
       authored: structuredClone(capture()),
     };
+    // Identify this particular rename draft across a reload before its reply.
+    // Retries reuse the ID. A matching name alone could belong to another tab.
+    if (pending.authored.form_drafts?.fields?.rename && !pending.rename_id &&
+        globalThis.crypto?.randomUUID) {
+      pending.rename_id = crypto.randomUUID().replaceAll("-", "");
+    }
     const request = pending;
     let succeeded = false, rejected = false;
     publish("saving");
@@ -301,6 +307,9 @@ function projectSaveQueue({ capture, restore, send, changed, autosave, acknowled
     observe,
     authored: () => structuredClone(record?.authored),
     version: () => record?.version,
+    pendingRenameId: () => pending?.rename_id,
+    ownsRename: (id, previous) => !!id && record?.rename_receipt?.id === id &&
+      record.rename_receipt.previous === previous && record.rename_receipt.version === record.version,
     suspendAutosave() {
       autosaveSuspended = true;
       cancelTimer();
@@ -682,10 +691,11 @@ function rememberPendingRename() {
     // A closed proposal stays closed. An explicit discard must supersede the
     // last saved proposal even if the user reloads before autosave fires.
     const pending = projectBuffers.form_drafts.fields?.rename?.["rename-name"];
-    if (!field && pending === undefined && !projectQueue.authored()?.form_drafts?.fields?.rename) return;
+    const inFlight = projectQueue.pendingRenameId?.();
+    if (!field && !inFlight && pending === undefined && !projectQueue.authored()?.form_drafts?.fields?.rename) return;
     sessionStorage.setItem(renameRecoveryKey, JSON.stringify({
       workspace, campaign: draft.campaign_id, page, version: projectQueue.version(),
-      open: !!field, name: field ? field.value : pending ?? null,
+      inFlight, open: !!field, name: field ? field.value : pending ?? null,
     }));
   } catch { /* Private storage may be unavailable. The unload warning still applies. */ }
 }
@@ -698,7 +708,8 @@ function restorePendingRename() {
   if (!saved || performance.getEntriesByType("navigation")[0]?.type !== "reload" ||
       !draft || saved.workspace !== $('meta[name="campaign-workspace"]')?.content ||
       saved.campaign !== draft.campaign_id || saved.page !== page ||
-      saved.version !== projectQueue?.version() || (modal && modal !== "rename")) return;
+      (saved.version !== projectQueue?.version() && !projectQueue?.ownsRename?.(saved.inFlight, saved.version)) ||
+      (modal && modal !== "rename")) return;
   if (saved.open === false) {
     if (saved.name !== null && typeof saved.name !== "string") return;
     if (modal === "rename") closeModal({ retain: false });

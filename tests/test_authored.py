@@ -1361,3 +1361,25 @@ def test_shared_studio_action_reconciles_stale_campaign_control_and_preserves_ot
     assert field not in final["brief"]["products"][1]["copy_overrides"][market]
     assert final["brief"]["markets"][market]["copy"][field] == "One explicit shared edit"
     assert final["form_drafts"] == expected["form_drafts"]
+
+
+def test_rename_receipt_only_recognizes_exact_latest_draft(project):
+    client, _, cid = project
+    url = f"/api/motif/campaigns/{cid}/authored"
+    request = action(client, cid)
+    request["authored"]["form_drafts"] = {"fields": {"rename": {"rename-name": "Autumn"}}}
+    request["rename_id"] = "a" * 32
+    reply = client.post(url, json=request)
+    assert reply.status_code == 200
+    assert client.get(url).json()["rename_receipt"] == {
+        "id": request["rename_id"],
+        "previous": request["version"],
+        "version": reply.json()["version"],
+    }
+    assert client.post(url, json=request).json() == reply.json()
+    assert client.post(url, json={**request, "rename_id": "b" * 32}).status_code == 409
+    assert client.post(url, json={**request, "rename_id": "invalid"}).status_code == 422
+    next_save = action(client, cid)
+    next_save["authored"]["form_drafts"] = {}
+    assert client.post(url, json=next_save).status_code == 200
+    assert "rename_receipt" not in client.get(url).json()

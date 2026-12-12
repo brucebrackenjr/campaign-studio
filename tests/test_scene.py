@@ -300,3 +300,30 @@ def test_reset_moves_low_contrast_copy_below_logo_only_if_the_whole_block_fits()
         assert not _reset_layout(output, [65, 32, 378, 1024], blocks, photo, "#202020")[
             0
         ].text_placements
+
+
+def test_reset_prefers_clear_space_for_copy_over_moderately_readable_detail():
+    from types import SimpleNamespace
+
+    from PIL import Image
+
+    from campaign_studio.brief import Copy, Framing
+    from campaign_studio.imaging import text_blocks
+    from campaign_studio.scene import _reset_layout
+
+    output = SimpleNamespace(
+        text=Copy(message="Stay a little longer.", cta="Explore autumn."),
+        ratio="9:16",
+        width=1080,
+        height=1920,
+        framing=Framing(copy_placement="bottom"),
+    )
+    blocks = text_blocks(output.text, output.ratio, output.framing)
+    logo = [65, 32, 378, 241]
+    with Image.new("L", (135, 240), 128) as photo:
+        photo.paste(13, (0, 30, 135, 96))
+        frame, moved = _reset_layout(output, logo, blocks, photo, "#FFFFFF")
+        assert frame.text_placements
+        assert 241 < moved[0]["bounds"][1] < moved[1]["bounds"][3] < 768
+        photo.paste(108, (0, 30, 135, 96))
+        assert _reset_layout(output, logo, blocks, photo, "#FFFFFF") == (output.framing, blocks)

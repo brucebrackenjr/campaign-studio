@@ -54,6 +54,7 @@ class AuthoredSave(Contract):
     version: str | None = Field(max_length=64)
     base: AuthoredBase
     authored: dict
+    rename_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
 
 
 class AuthoredProjects:
@@ -101,7 +102,7 @@ class AuthoredProjects:
         else:
             self.reconcile_applied_fields(document, authored)
         base = self.base(campaign_id)
-        return {
+        result = {
             "version": document["version"],
             "saved_at": document.get("saved_at"),
             "authored_hash": canonical_hash(authored),
@@ -109,6 +110,14 @@ class AuthoredProjects:
             "base": base,
             "authored_base": document.get("authored_base", base),
         }
+        receipt = document.get("authored_receipt", {})
+        if receipt.get("rename_id") and receipt["version"] == document["version"]:
+            result["rename_receipt"] = {
+                "id": receipt["rename_id"],
+                "previous": receipt["request_version"],
+                "version": receipt["version"],
+            }
+        return result
 
     def edit_authored_base(self, campaign_id, revision_id):
         """Bind an explicit Apply to its saved work and comparison image."""
@@ -365,6 +374,7 @@ class AuthoredProjects:
             if (
                 receipt.get("request_hash") == digest
                 and receipt.get("request_version") == action.version
+                and receipt.get("rename_id") == action.rename_id
                 and receipt.get("version") == previous["version"]
                 and base == current_base
             ):
@@ -417,6 +427,8 @@ class AuthoredProjects:
                 "request_hash": digest,
                 "request_version": action.version,
             }
+            if action.rename_id:
+                result["authored_receipt"]["rename_id"] = action.rename_id
             project = self.storage.project(campaign_id)
             from campaign_studio.output_files import sync_draft_comparisons
 

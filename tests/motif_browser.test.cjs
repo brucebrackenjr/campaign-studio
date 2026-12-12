@@ -86,6 +86,8 @@ function harness() {
     useData(value) { if (value.output_run_id) context.model = value; },
   });
   context.apiResponse = context.api;
+  const session = readFileSync("src/campaign_studio/static/motif/api.js", "utf8");
+  vm.runInContext(session.slice(session.indexOf("async function withSessionRenewal("), session.indexOf("async function submitCreation(")), context);
   const originalAPI = context.api;
   context.api = (url,body) => url.includes("/progress/") ? Promise.reject(new Error("No temporary export job")) : originalAPI(url,body);
   context.window = context;
@@ -1326,9 +1328,37 @@ test("an interrupted ZIP transfer explains how to retry without hiding server er
     await h.run('exportFailure(interrupted,deliveryPath(),deliveryVersion(),"zip",false)');
     const html = h.run("exportFailureModal()");
     assert.match(html,/ZIP download was interrupted/);
+    assert.doesNotMatch(html,/not ready yet/);
+    assert.match(html,/Check that Motif is running/);
     assert.match(html,/Retry ZIP download/);
     assert.ok(!html.includes(message));
   }
   await h.run('exportFailure(new Error("Select fewer images."),deliveryPath(),deliveryVersion(),"zip",false)');
   assert.match(h.run("exportFailureModal()"), /Select fewer images/);
+});
+
+test("explicit ZIP retry can renew a rejected session only in the same workspace", async () => {
+  for (const same of [true, false]) {
+    const h = harness(), calls = [];
+    h.context.model.manifest.metrics = {completed_images: 6};
+    h.context.damagedFiles = () => false;
+    h.context.$ = (key, root) => root ? root.querySelector(key) : h.get(key);
+    h.get('meta[name="campaign-workspace"]').content = "orig";
+    h.get('meta[name="campaign-token"]').content = "stale";
+    h.context.DOMParser = class {
+      parseFromString() {
+        return {querySelector: key => ({content: key.includes("token") ? "new" : same ? "orig" : "other"})};
+      }
+    };
+    h.context.fetch = async () => ({ok: true, text: async () => ""});
+    h.context.apiResponse = async (path, body) => {
+      calls.push({path, body});
+      throw Object.assign(new Error("Rejected"), {status:403,code:"session"});
+    };
+    await h.run('downloadZIP(false,"retry-id")');
+    assert.equal(calls.length, same ? 2 : 1);
+    assert.equal(h.get('meta[name="campaign-token"]').content, same ? "new" : "stale");
+    if (same) assert.deepEqual(calls[0], calls[1]);
+    else assert.match(h.run('exportRecovery.message'), /workspace changed/);
+  }
 });

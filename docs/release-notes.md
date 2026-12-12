@@ -6,9 +6,9 @@
 - In a small Story preview, you can grab either line next to a resize handle without resizing the other line. The handles sit farther from the lettering.
 - Campaign names show a 25-character limit as you type past it. Reloading during a rename can recover the proposed name in the same tab. Closing keeps the proposal, canceling discards it, and confirming updates the name in the Brief too.
 - Newly attached product photos show their original filenames in the editor. Production shows the new photo as soon as you replace it, even when preparing a generation plan for another product.
-- You can restore a previous photo after switching to generation, reviewing an estimate, and reloading. If you leave Production while an estimate is loading, Motif finishes the check and continues to your destination.
+- You can restore a previous photo after switching to generation, reviewing an estimate, and reloading. If you leave Production while an estimate is loading, Motif finishes the check and continues to the last destination you chose.
 - When generation fails just as you press Stop, the recovery dialog explains the outcome once.
-- If a ZIP transfer is interrupted, Handoff explains how to try the download again.
+- If a ZIP transfer is interrupted, you can retry from Handoff even after restarting Motif on the same workspace.
 
 # Motif v0.4.1 – Reliable saves, previews, and downloads
 

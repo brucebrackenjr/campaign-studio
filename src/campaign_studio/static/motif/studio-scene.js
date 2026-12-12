@@ -476,7 +476,7 @@ class StudioScene {
     } else if (this.owner.mode === "framing") {
       root.innerHTML = this.prepared
         ? "<p>This prepared product uses a separate background. Photo framing is unavailable for this source.</p>"
-        : `<div class="framing-tools mf-editor-tools">${framingControl("Zoom", "scene-zoom", frame.zoom * 100, 100, 200, `${Math.round(frame.zoom * 100)}%`, "100% fills this format. Zoom in to reframe.")}${framingControl("Horizontal position", "scene-focal", frame.focal_x * 100, 0, 100, framePositionLabel(frame.focal_x * 100, "horizontal"))}${framingControl("Vertical position", "scene-vertical", frame.focal_y * 100, 0, 100, framePositionLabel(frame.focal_y * 100, "vertical"))}<div class="field"><label for="scene-copy-placement">Copy placement</label><select id="scene-copy-placement" ${Object.keys(frame.text_placements).length ? "disabled" : ""}><option value="top" ${frame.copy_placement === "top" ? "selected" : ""}>Top left</option><option value="bottom" ${frame.copy_placement === "bottom" ? "selected" : ""}>Bottom left</option></select></div><section class="framing-protection"><strong>Product area</strong><label><input type="checkbox" id="scene-show-safety" ${this.showSafety ? "checked" : ""}> Show safety area</label><p class="small muted">Mark the product area to protect it when cropping.</p><button type="button" class="btn small" data-scene-action="mark">${this.marking ? "Finish marking" : "Mark area"}</button><button type="button" class="btn small" data-scene-action="clear-area">Clear</button></section><button type="button" class="btn" data-scene-action="reset-frame">Reset framing</button></div>`;
+        : `<div class="framing-tools mf-editor-tools">${framingControl("Zoom", "scene-zoom", frame.zoom * 100, 100, 200, `${Math.round(frame.zoom * 100)}%`, "100% fills this format. Zoom in to reframe.")}${framingControl("Horizontal position", "scene-focal", frame.focal_x * 100, 0, 100, framePositionLabel(frame.focal_x * 100, "horizontal"))}${framingControl("Vertical position", "scene-vertical", frame.focal_y * 100, 0, 100, framePositionLabel(frame.focal_y * 100, "vertical"))}<div class="field"><label for="scene-copy-placement">Copy placement</label><select id="scene-copy-placement"><option value="custom" disabled hidden>Positioned in Text</option><option value="top">Top left</option><option value="bottom">Bottom left</option></select></div><section class="framing-protection"><strong>Product area</strong><label><input type="checkbox" id="scene-show-safety" ${this.showSafety ? "checked" : ""}> Show safety area</label><p class="small muted">Mark the product area to protect it when cropping.</p><button type="button" class="btn small" data-scene-action="mark">${this.marking ? "Finish marking" : "Mark area"}</button><button type="button" class="btn small" data-scene-action="clear-area">Clear</button></section><button type="button" class="btn" data-scene-action="reset-frame">Reset framing</button></div>`;
     } else {
       const template = document.createElement("template");
       template.innerHTML = inspectorModal();
@@ -522,9 +522,9 @@ class StudioScene {
     if (resetLogo) resetLogo.disabled = !this.logo;
     const anchor = $("#scene-copy-placement", this.owner.root);
     if (anchor) {
-      anchor.value = this.state.framing.copy_placement;
-      anchor.disabled = !!this.state.pendingTextReset ||
-        Object.keys(this.state.framing.text_placements).length > 0;
+      const custom = Object.keys(this.state.framing.text_placements).length > 0;
+      anchor.value = custom ? "custom" : this.state.framing.copy_placement;
+      anchor.disabled = !!this.state.pendingTextReset || custom;
     }
     const framingTools = $(".framing-tools", this.owner.root);
     if (framingTools && this.layers && !this.prepared) {

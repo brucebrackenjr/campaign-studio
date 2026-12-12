@@ -68,11 +68,11 @@ let dirty = false,
   keyLoadedAt = null,
   busy = false;
 
-// Only a rejected creation may renew the tab's session. Never replay a paid
-// action, a save, or an ambiguous response. Reuse the exact submitted bytes.
-async function submitCreation(path, body, options) {
+// Renew once after an explicit session rejection, only for creation or a
+// user-requested ZIP retry. Never replay a save, paid action, or lost response.
+async function withSessionRenewal(submit) {
   try {
-    return await api(path, body, options);
+    return await submit();
   } catch (error) {
     if (error.status !== 403 || error.code !== "session") throw error;
     const response = await fetch("/", { mode: "same-origin", redirect: "error", cache: "no-store" });
@@ -83,10 +83,14 @@ async function submitCreation(path, body, options) {
     const currentWorkspace = $('meta[name="campaign-workspace"]', shell)?.content;
     if (!workspace || !token || !currentWorkspace) throw error;
     if (workspace !== currentWorkspace)
-      throw Object.assign(new Error("The workspace changed. Reopen the original workspace and check the Workbench before creating another campaign."), { code: "workspace_changed" });
+      throw Object.assign(new Error("The workspace changed. Reopen the original workspace before trying again."), { code: "workspace_changed" });
     $('meta[name="campaign-token"]').content = token;
-    return api(path, body, options);
+    return submit();
   }
+}
+
+async function submitCreation(path, body, options) {
+  return withSessionRenewal(() => api(path, body, options));
 }
 
 async function apiResponse(path, body, options = {}) {

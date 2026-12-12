@@ -695,3 +695,17 @@ test("Story resize targets yield to adjacent ink outside the painted square", t 
     }
   }
 });
+
+test("Framing reports individually positioned text instead of the unused corner", t => {
+  const { scene, context, globals } = harness(t);
+  const anchor = {};
+  globals.$ = key => key === "#scene-copy-placement" ? anchor : null;
+  globals.model.output_brief.markets = {};
+  scene.state.framing.copy_placement = "bottom";
+  scene.state.framing.text_placements = { message: { top: 0.2 } };
+  context.Scene.prototype.paintControlsState.call(scene);
+  assert.deepEqual(anchor, { value: "custom", disabled: true });
+  scene.state.framing.text_placements = {};
+  context.Scene.prototype.paintControlsState.call(scene);
+  assert.deepEqual(anchor, { value: "bottom", disabled: false });
+});

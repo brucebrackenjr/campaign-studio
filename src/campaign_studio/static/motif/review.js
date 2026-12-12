@@ -149,9 +149,9 @@ async function exportFailure(error, target, snapshot, kind, allowPartial, operat
   const interrupted = kind === "zip" && !error.status && !error.code &&
     (error.name === "TypeError" || error.name === "NetworkError");
   const message = interrupted
-    ? "The ZIP download was interrupted. Check that Motif is running, then retry the download."
+    ? "Check that Motif is running, then retry the download."
     : error.message;
-  exportRecovery = { target, snapshot, kind, allowPartial, operationId, outputIds, capturedIds, progress, code: error.code, message };
+  exportRecovery = { target, snapshot, kind, allowPartial, operationId, outputIds, capturedIds, progress, code: error.code, interrupted, message };
   openModal("export-failure");
 }
 function exportRequiresRefresh(recovery) {
@@ -188,7 +188,8 @@ function exportFailureModal() {
   const failedList = labels.length > 1 ? `<ul>${labels.map(label => `<li>${esc(label)}</li>`).join("")}</ul>` : "";
   const created = Number.isInteger(progress?.completed) ? `<p>${progress.completed} of ${progress.total} images have been created. Retrying keeps those images and creates the failed ones.</p>` : "";
   return dialog(
-    recovery?.kind === "report" ? "The report could not be opened." : "The download is not ready yet.",
+    recovery?.kind === "report" ? "The report could not be opened." :
+      recovery?.interrupted ? "The ZIP download was interrupted." : "The download is not ready yet.",
     `${notice(detail, "", "block")}${failedList}${created}${changed ? '<p>Your campaign has changed. Start a new export to include the latest saved edits.</p>' : ''}`,
     btn("Cancel export", "cancelExport") + btn(changed ? "Start new export" : recovery?.kind === "zip" ? progress?.status === "failed" ? "Retry failed images" : "Retry ZIP download" : "Retry report preview", "retryExport", "primary"),
   );
@@ -265,12 +266,14 @@ async function downloadZIP(allowPartial, retryOperationId = null, outputIds = nu
   const operationId = retryOperationId || crypto.randomUUID().replaceAll("-", "");
   const stopProgress = watchDeliveryProgress(C.id, operationId, button);
   try {
-    const response = await apiResponse(`${target}/zip`, {
+    const payload = {
       operation_id: operationId,
       version: snapshot,
       allow_partial: allowPartial,
       ...(outputIds === null ? {} : { output_ids: outputIds }),
-    });
+    };
+    const submit = () => apiResponse(`${target}/zip`, payload);
+    const response = await (retryOperationId ? withSessionRenewal(submit) : submit());
     if (response.headers.get("Content-Type")?.split(";")[0] !== "application/zip")
       throw new Error("Motif did not receive the ZIP. Try the download again.");
     const blob = await response.blob();

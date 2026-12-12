@@ -376,8 +376,10 @@ async function navigate(target) {
     const estimate = currentPreparation();
     if (estimate?.status === "pending" && estimate.finished) {
       const owner = draft, dialog = modal;
+      estimate.destination = target;
       await estimate.finished;
       if (draft !== owner || page !== "production" || modal !== dialog) return;
+      target = estimate.destination;
     }
   }
   if (draft && !await flushCurrentWork()) {
@@ -1077,6 +1079,14 @@ async function dispatchAction(data) {
     return;
   }
   if (busy) {
+    // A second tab click can change the destination of the same waiting
+    // navigation. Only that navigation can flush saves and switch pages.
+    if (draft && page === "production" && !modal &&
+        /^nav:(campaign|production|review|handoff)$/.test(data.action)) {
+      const estimate = currentPreparation();
+      if (estimate?.status === "pending" && estimate.destination)
+        estimate.destination = data.action.slice(4);
+    }
     // Inventory is a read-only request. Cancel it without taking ownership of
     // the earlier action's busy flag; its own finally releases that guard.
     if (

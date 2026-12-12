@@ -1202,3 +1202,22 @@ test('exact regeneration receipt advances a lost-start source guard while preser
   h.queue.stop();
  }
 });
+
+test("an unacknowledged rename can cross only its own committed version on reload", async () => {
+  const h = harness();
+  h.context.crypto = require("node:crypto");
+  h.current.form_drafts = { fields: { rename: { "rename-name": "Autumn" } } };
+  h.reply = async () => { throw new Error("connection lost"); };
+  await assert.rejects(h.queue.save(), /connection lost/);
+  const id = h.queue.pendingRenameId();
+  assert.match(id, /^[a-f0-9]{32}$/);
+  await assert.rejects(h.queue.save(), /connection lost/);
+  assert.equal(h.calls[1].value.rename_id, id);
+  const next = { ...h.saved, version: "v2", rename_receipt: { id, previous: "v1", version: "v2" } };
+  h.queue.open("campaign", next);
+  assert.equal(h.queue.ownsRename(id, "v1"), true);
+  assert.equal(h.queue.ownsRename(id, "older"), false);
+  assert.equal(h.queue.ownsRename("different", "v1"), false);
+  h.queue.open("campaign", { ...next, version: "v3" });
+  assert.equal(h.queue.ownsRename(id, "v1"), false);
+});
