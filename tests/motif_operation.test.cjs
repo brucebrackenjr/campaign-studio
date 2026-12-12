@@ -1402,3 +1402,41 @@ test("the first Stop click works before the Resume status read and a delayed res
   assert.equal(h.run("operation.stoppable"), false);
   assert.equal(h.run("modal"), "");
 });
+
+test("a late Stop refusal supersedes stale active replies and previously scheduled polls", async () => {
+  for (const delayed of ["active", "error", "timer", "result"]) {
+    const h = harness();
+    h.run(`modal="stop";operation={run_id:"old",active:true,stoppable:true};
+      stopTarget={campaign:draft.campaign_id,run:"old"};
+      closeModal=()=>{modal="";stopTarget=null}`);
+    const earlier = h.run("poll()");
+    let stale = h.pending.shift();
+    if (delayed === "timer") {
+      stale.resolve({run_id:"old",active:true,stoppable:true});
+      await earlier;
+    } else if (delayed === "result") {
+      stale.resolve({run_id:"old",active:false});
+      await flush();
+      stale = h.pending.shift();
+    }
+    const refusal = h.run("confirmStop()");
+    h.pending.shift().reject(Object.assign(Error("Finished"), { code: "not_running" }));
+    await flush();
+    h.pending.shift().resolve({run_id:"old",active:false,stoppable:false});
+    await flush();
+    h.pending.shift().resolve({...campaign("old"),version:"final"});
+    await refusal;
+    assert.equal(h.run("modal"), "");
+    if (delayed === "timer") await h.timers.shift()();
+    else if (delayed === "result") stale.resolve({...campaign("old"),version:"stale"});
+    else if (delayed === "error") stale.reject(Error("Old status unavailable"));
+    else stale.resolve({run_id:"old",active:true,stoppable:true});
+    await earlier;
+    assert.equal(h.run("operation.active"), false, delayed);
+    assert.equal(h.run("operation.stoppable"), false, delayed);
+    assert.equal(h.run("model.version"), "final", delayed);
+    assert.equal(h.pending.length, 0, delayed);
+    assert.equal(h.timers.length, 0, delayed);
+    assert.deepEqual(h.notices, ["Production has finished."], delayed);
+  }
+});

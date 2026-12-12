@@ -70,25 +70,33 @@ const MotifVisuals = (() => {
   }
   // A reload cancels in-flight reads. Don't start the rest of the gallery
   // queue from their completion handlers while WebKit tears the page down.
-  let suspended = false, pageHidden = false;
+  let suspended = false, pageHidden = false, pendingUnload = null;
   function resume() {
     if (!suspended || pageHidden) return;
     suspended = false;
+    pendingUnload = null;
     pump();
   }
-  window.addEventListener?.("beforeunload", () => { suspended = true; });
+  window.addEventListener?.("beforeunload", (event) => {
+    suspended = true;
+    pendingUnload = event;
+  });
   window.addEventListener?.("pagehide", () => {
     suspended = pageHidden = true;
+    pendingUnload = null;
     clearTimeout(warmTimer);
   });
   window.addEventListener?.("pageshow", () => {
     pageHidden = false;
     resume();
   });
-  // Staying on the page after a navigation prompt has no dedicated event.
-  // Resume on renewed interaction, never on a timer during a slow reload.
+  // Input can still reach the outgoing page. Only a requested leave prompt
+  // can indicate a decision to stay. Check after all unload listeners ran.
+  function resumeAfterPrompt() {
+    if (pendingUnload?.defaultPrevented) resume();
+  }
   for (const type of ["pointerdown", "keydown", "wheel", "touchstart"])
-    window.addEventListener?.(type, resume, { capture: true, passive: true });
+    window.addEventListener?.(type, resumeAfterPrompt, { capture: true, passive: true });
   function pump() {
     while (!suspended && running < 3 && jobs.length) {
       const job = jobs.shift();

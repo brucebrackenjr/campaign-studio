@@ -892,11 +892,17 @@ async function prepareCurrentPlan(retry = false) {
     queueMicrotask(ensureProductionPlan);
   }
 }
+let statusRead = 0;
 async function poll(id = draft.campaign_id, runId = model?.run?.id) {
   if (!runId || !isCurrentRun(id, runId)) return;
+  // Stop can request a newer status for the same run while a read is pending.
+  // Only that newest poll owns the result and its next scheduled read.
+  const ticket = ++statusRead;
+  const current = () => ticket === statusRead && isCurrentRun(id, runId);
+  const schedule = () => setTimeout(() => current() && poll(id, runId), 700);
   try {
     const status = await api(`/api/campaigns/${id}/status`);
-    if (!isCurrentRun(id, runId) || status.run_id !== runId) return;
+    if (!current() || status.run_id !== runId) return;
     if (status.active) {
       // A status read that began before Stop was accepted can arrive after it.
       operation = operation?.run_id === runId && operation.stopping
@@ -905,16 +911,16 @@ async function poll(id = draft.campaign_id, runId = model?.run?.id) {
         model.campaign_metrics = status.campaign_metrics;
       if (page === "production") refreshProductionStatus();
       // Keep the scheduled poll attached to this run, even if a new plan opens.
-      setTimeout(() => poll(id, runId), 700);
+      schedule();
       return;
     }
     const observedModel = model, observedVersion = model.version;
     const result = await api(`/api/motif/campaigns/${id}`);
-    if (!isCurrentRun(id, runId) || result.run?.id !== runId) return;
+    if (!current() || result.run?.id !== runId) return;
     if (model !== observedModel || model.version !== observedVersion) {
       // A save finished while the read was in flight. Read current facts again
       // instead of replacing its newer preview with this older response.
-      setTimeout(() => poll(id, runId), 700);
+      schedule();
       return;
     }
     // Publish terminal status together with its saved result. The prior active
@@ -954,12 +960,12 @@ async function poll(id = draft.campaign_id, runId = model?.run?.id) {
     }
     if (operation.notice) showNewProductionFailure();
   } catch (error) {
-    if (isCurrentRun(id, runId)) {
+    if (current()) {
       toast(error.message);
       // Keep the existing read-only polling cadence after a failed result read.
       // No plan or production request is repeated, and each failure is visible.
       if (operation?.run_id === runId && operation.active)
-        setTimeout(() => poll(id, runId), 700);
+        schedule();
     }
   }
 }

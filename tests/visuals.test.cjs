@@ -228,7 +228,10 @@ test("a reload pauses queued thumbnails and a restored page can resume them", as
 test("no timer resumes a slow unload, but staying and interacting resumes the queue", async () => {
   const { visuals, context, requests } = cache();
   context.setTimeout = () => assert.fail("a timeout cannot tell if navigation was cancelled");
-  context.window.beforeunload();
+  const event = { defaultPrevented: false };
+  context.window.beforeunload(event);
+  // A later listener detects dirty edits and requests a leave prompt.
+  event.defaultPrevented = true;
   const queued = visuals.load(visual());
   assert.equal(requests.length, 0);
   context.window.keydown();
@@ -241,4 +244,16 @@ test("no timer resumes a slow unload, but staying and interacting resumes the qu
   context.window.pageshow();
   await other.ready;
   assert.equal(requests.length, 2);
+});
+
+test("input on the outgoing page cannot restart reads during a slow reload", async () => {
+  const { visuals, context, requests } = cache();
+  context.window.beforeunload({ defaultPrevented: false });
+  const queued = visuals.load(visual());
+  for (const type of ["wheel", "pointerdown", "keydown", "touchstart"])
+    context.window[type]();
+  assert.equal(requests.length, 0);
+  context.window.pageshow();
+  await queued.ready;
+  assert.equal(requests.length, 1);
 });
