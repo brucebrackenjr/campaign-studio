@@ -41,10 +41,14 @@ function rememberBriefField(id, value) {
   const fields = projectBuffers.form_drafts.fields ||= {};
   const key = `brief/${tab}/${lang}`;
   (fields[key] ||= {})[id] = value;
-  // An explicit edit resolves same-language duplicates only. The other
-  // language's saved unfinished form remains owned by that form.
+  syncBriefField(id, value);
+}
+function syncBriefField(id, value) {
+  const fields = projectBuffers.form_drafts.fields || {};
+  // A campaign has one name. Preserve unrelated drafts in other languages.
   for (const [name, values] of Object.entries(fields))
-    if (name.startsWith("brief/") && name.endsWith(`/${lang}`) && id in values) values[id] = value;
+    if (name.startsWith("brief/") && (id === "campaign-name" || name.endsWith(`/${lang}`)) &&
+        id in values) values[id] = value;
 }
 function explicitBriefColors(value) {
   const uses = [];

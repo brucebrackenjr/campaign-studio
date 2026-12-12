@@ -56,6 +56,12 @@ function captureProductInputs() {
     const photoSource = { ...copy(modalProduct.source) };
     delete photoSource.description;
     delete photoSource.imagery_absent;
+    // Capture the supplied source before replacing it with generation intent.
+    // A later autosave of the concept must not overwrite this reference.
+    if (role === "concept" && existing.source.path) {
+      projectBuffers.form_drafts.product_images ||= {};
+      projectBuffers.form_drafts.product_images[existing.id] = copy(existing.source);
+    }
     existing.source = role === "concept"
       ? { role, imagery_absent: true, description: modalProduct.description, provenance }
       : { ...photoSource, role, provenance };

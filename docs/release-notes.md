@@ -2,10 +2,13 @@
 
 - Refresh Studio to return to the same gallery page, filters, and comparison. All Products and All Images share previews across all three formats. Visible previews load in reading order.
 - Selection labels move clear of adjacent text and logos when space allows. Editing handles remain available even when a label cannot fit.
-- **Reset text layout** updates the font and color controls immediately. When the default headline or call to action would cover the logo, both move to the other left corner if they fit there. Clicking or dragging a headline next to the call to action selects the correct line even in a small Story preview.
-- Campaign names show a 25-character limit as you type past it. Reloading during a rename can recover the proposed name in the same tab. You still decide whether to save it.
+- **Reset text layout** updates the font and color controls immediately. When the text would cover the logo, Motif tries the other left corner. It can also place the text just below the logo for better contrast without changing your brand color.
+- In a small Story preview, you can grab either line next to a resize handle without resizing the other line. The handles sit farther from the lettering.
+- Campaign names show a 25-character limit as you type past it. Reloading during a rename can recover the proposed name in the same tab. Closing keeps the proposal, canceling discards it, and confirming updates the name in the Brief too.
 - Newly attached product photos show their original filenames in the editor. Production shows the new photo as soon as you replace it, even when preparing a generation plan for another product.
+- You can restore a previous photo after switching to generation, reviewing an estimate, and reloading. If you leave Production while an estimate is loading, Motif finishes the check and continues to your destination.
 - When generation fails just as you press Stop, the recovery dialog explains the outcome once.
+- If a ZIP transfer is interrupted, Handoff explains how to try the download again.
 
 # Motif v0.4.1 – Reliable saves, previews, and downloads
 

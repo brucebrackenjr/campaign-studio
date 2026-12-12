@@ -5,9 +5,12 @@ import io
 import time
 from uuid import uuid4
 
-from campaign_studio.brief import Framing, Provenance
+from PIL import Image, ImageColor
+
+from campaign_studio.brief import Framing, Provenance, TextPlacement
 from campaign_studio.imaging import (
     composition_base,
+    crop_box,
     load_image,
     logo_placement,
     save_srgb,
@@ -32,8 +35,8 @@ class ScenePreview(SceneEdit):
     reset_text_layout: bool = False
 
 
-def _reset_layout(output, logo_bounds, blocks):
-    """Keep the chosen anchor unless only the opposite anchor clears the logo."""
+def _reset_layout(output, logo_bounds, blocks, background=None, color=None):
+    """Keep a clear anchor. Try the space under the logo on a low-contrast photo."""
     left, top, right, bottom = logo_bounds
 
     def overlaps(layout):
@@ -42,15 +45,55 @@ def _reset_layout(output, logo_bounds, blocks):
             for x1, y1, x2, y2 in (block["bounds"] for block in layout)
         )
 
+    framing = output.framing
     if overlaps(blocks):
-        other = "bottom" if output.framing.copy_placement == "top" else "top"
-        framing = output.framing.model_copy(update={"copy_placement": other})
-        alternate = text_blocks(output.text, output.ratio, framing, validate=False)
-        if not overlaps(alternate) and all(
-            0 <= b["bounds"][1] <= b["bounds"][3] <= output.height for b in alternate
+        other = "bottom" if framing.copy_placement == "top" else "top"
+        alternate = framing.model_copy(update={"copy_placement": other})
+        layout = text_blocks(output.text, output.ratio, alternate, validate=False)
+        if overlaps(layout) or not all(
+            0 <= b["bounds"][1] <= b["bounds"][3] <= output.height for b in layout
         ):
-            return framing, alternate
-    return output.framing, blocks
+            return framing, blocks
+        framing, blocks = alternate, layout
+
+    if background is None or framing.copy_placement != "bottom" or not blocks:
+        return framing, blocks
+    # Score just the two regions on a small, already cropped grayscale preview.
+    # Compare the weakest line using its lower fifth of tonal differences.
+    ink = ImageColor.getcolor(color, "L")
+
+    def separation(layout):
+        scores = []
+        for block in layout:
+            x, y, r, b = block["bounds"]
+            if not (0 <= x < r <= output.width and 0 <= y < b <= output.height):
+                return 0
+            sx, sy = background.width / output.width, background.height / output.height
+            with background.resize((32, 8), box=(x * sx, y * sy, r * sx, b * sy)) as region:
+                values = sorted(abs(pixel - ink) for pixel in region.tobytes())
+                scores.append(values[len(values) // 5])
+        return min(scores)
+
+    # Preserve an already readable default and avoid changing the brand color.
+    current = separation(blocks)
+    if current >= 64:
+        return framing, blocks
+    gap = round(min(output.width, output.height) * 0.05)
+    offset = bottom + gap - blocks[0]["bounds"][1]
+    if offset >= 0 or blocks[-1]["bounds"][3] + offset > output.height - gap:
+        return framing, blocks
+    placements = {}
+    for block in blocks:
+        position = dict(block["placement"])
+        position["top"] += offset / output.height
+        if not 0 <= position["top"] <= 1:
+            return framing, blocks
+        placements[block["id"]] = TextPlacement(**position)
+    below = framing.model_copy(update={"text_placements": placements})
+    shifted = text_blocks(output.text, output.ratio, below, validate=False)
+    if not overlaps(shifted) and separation(shifted) >= max(80, current + 32):
+        return below, shifted
+    return framing, blocks
 
 
 def render_scene(previews, workspace, campaign_id, edit):
@@ -97,7 +140,7 @@ def render_scene(previews, workspace, campaign_id, edit):
             return prefix + "-" + name
 
         source = None
-        logo = cutout = None
+        logo = cutout = background = None
         try:
             source_url = (
                 f"/api/campaigns/{campaign_id}/composition/{edit.revision_id}/sources/{product.id}"
@@ -109,6 +152,8 @@ def render_scene(previews, workspace, campaign_id, edit):
                 cutout = load(plan.assets[f"products/{product.id}"])
                 with composition_base(source, output.ratio, cutout, output.framing) as base:
                     source_url = encode("base", base)
+                    if edit.reset_text_layout:
+                        background = base.convert("L")
                 from campaign_studio.planning import canonical_hash
 
                 source_key = canonical_hash(
@@ -148,7 +193,16 @@ def render_scene(previews, workspace, campaign_id, edit):
             framing = output.framing
             layout = text_blocks(output.text, output.ratio, framing, validate=False)
             if edit.reset_text_layout and logo_data and not framing.text_placements:
-                framing, layout = _reset_layout(output, logo_data["bounds"], layout)
+                if background is None:
+                    source = load(asset)
+                    crop = crop_box(source.size, output.ratio, framing)
+                    with source.resize(
+                        (output.width // 8, output.height // 8), Image.Resampling.BOX, box=crop
+                    ) as small:
+                        background = small.convert("L")
+                framing, layout = _reset_layout(
+                    output, logo_data["bounds"], layout, background, plan.brief.brand.text_color
+                )
                 if framing != output.framing:
                     for key in ("render_outputs", "recheck_outputs"):
                         if output.id not in impact[key]:
@@ -193,6 +247,8 @@ def render_scene(previews, workspace, campaign_id, edit):
                 "impact": impact,
             }
         finally:
+            if background:
+                background.close()
             if source:
                 source.close()
             if logo:

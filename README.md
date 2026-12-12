@@ -239,7 +239,7 @@ Editing a headline or call to action in **Copy & Rules** updates that field for 
 
 If that change would replace custom wording, Motif asks first. **Cancel change** restores the previous Campaign field and keeps the individual wording. Confirming the replacement updates every product in the language. When there is no custom wording to replace, the field saves automatically.
 
-Campaign names can contain up to 25 characters. If you reload during a rename, check the proposed name when you return. Choose **Rename campaign** to apply it or **Cancel edits** to discard the proposal.
+Campaign names can contain up to 25 characters. If you reload during a rename, check the proposed name when you return. Closing the dialog or pressing Escape keeps the proposal for later. Choose **Rename campaign** to update the name throughout the campaign, including the Brief, or **Cancel edits** to discard it.
 
 Campaign and Studio use the same current saved instructions. Campaign form fields autosave after a short typing pause, including unfinished values. Routine saves are silent. A save failure or conflicting browser tab remains visible with a recovery action. Saving does not make an AI request or create finished PNGs.
 
@@ -247,7 +247,7 @@ Changing Brand's default text color updates text that inherits that color. A col
 
 ### 2. Production – inspect and confirm the work
 
-Add or edit up to five products from Campaign’s Products subtab or Production. Both open the same product editor. Choose an existing image or describe the missing source you want generated. Adding or removing a product is a deliberate action; edits to existing product fields use autosave. Saving a generation description does not send it to the provider.
+Add or edit up to five products from Campaign’s Products subtab or Production. Both open the same product editor. Choose an existing image or describe the missing source you want generated. Adding or removing a product is a deliberate action; edits to existing product fields use autosave. Saving a generation description does not send it to the provider. If you switch a photo to **Generate new image**, you can still choose **Use this image** to restore the previous photo after reviewing the estimate or reloading.
 
 Production identifies which sources can be reused and which require an AI request. Review the request count, prompt, data-transfer details, and estimate before confirming generation. Production saves the resulting source photographs so they can serve multiple formats and markets. It does not create the finished branded PNGs.
 
@@ -274,7 +274,7 @@ You can also select directly on the image. Click a logo, headline, or call to ac
 | Logo | Attach a logo directly in Studio, then move and proportionally resize it while the photograph and wording remain visible. Attachment and replacement change the campaign’s logo artwork; placement changes affect the selected output. |
 | Text | Select **Headline** or **Call to action** to edit its wording, font, palette color, position, and size together. Typing changes the selected product's wording across its three formats in the selected language. Click **Apply to all products** to use that wording for every product in the language and update the matching Campaign → Copy & Rules field. Font, color, position, and size remain specific to the selected product, language, and format. Choose Noto Sans Regular or Barlow Condensed Semibold; drag the text to move it, and pull a corner or use the keyboard to resize it. |
 
-**Reset text layout** restores both text blocks to Noto Sans and the campaign text color for this image. It leaves the wording, crop, and logo unchanged. If the default text would overlap the logo, Motif uses the other left corner when it fits. You can still move the layers wherever you want.
+**Reset text layout** restores both text blocks to Noto Sans and the campaign text color for this image. It leaves the wording, crop, and logo unchanged. If the default text would overlap the logo, Motif tries the other left corner. If the text is hard to read there, Motif can place it just below the logo for better contrast. You can still move the layers wherever you want.
 
 **Apply to all products** is a single action, not a setting that stays on. After clicking it, later typing in Studio again changes only the selected product. Applying a headline does not change the call to action, and applying a call to action does not change the headline. Other languages and individual layout choices remain unchanged.
 

@@ -677,10 +677,15 @@ function rememberPendingRename() {
     sessionStorage.removeItem(renameRecoveryKey);
     const field = modal === "rename" && $("#rename-name");
     const workspace = $('meta[name="campaign-workspace"]')?.content;
-    if (!field || !workspace || !projectQueue?.isDirty() || window.MotifSave?.refreshing() ||
+    if (!draft || !workspace || !projectQueue?.isDirty() || window.MotifSave?.refreshing() ||
         projectQueue.getSaveState().phase === "conflict") return;
+    // A closed proposal stays closed. An explicit discard must supersede the
+    // last saved proposal even if the user reloads before autosave fires.
+    const pending = projectBuffers.form_drafts.fields?.rename?.["rename-name"];
+    if (!field && pending === undefined && !projectQueue.authored()?.form_drafts?.fields?.rename) return;
     sessionStorage.setItem(renameRecoveryKey, JSON.stringify({
-      workspace, campaign: draft.campaign_id, page, version: projectQueue.version(), name: field.value,
+      workspace, campaign: draft.campaign_id, page, version: projectQueue.version(),
+      open: !!field, name: field ? field.value : pending ?? null,
     }));
   } catch { /* Private storage may be unavailable. The unload warning still applies. */ }
 }
@@ -693,8 +698,21 @@ function restorePendingRename() {
   if (!saved || performance.getEntriesByType("navigation")[0]?.type !== "reload" ||
       !draft || saved.workspace !== $('meta[name="campaign-workspace"]')?.content ||
       saved.campaign !== draft.campaign_id || saved.page !== page ||
-      saved.version !== projectQueue?.version() || typeof saved.name !== "string" ||
-      (modal && modal !== "rename")) return;
+      saved.version !== projectQueue?.version() || (modal && modal !== "rename")) return;
+  if (saved.open === false) {
+    if (saved.name !== null && typeof saved.name !== "string") return;
+    if (modal === "rename") closeModal({ retain: false });
+    const forms = projectBuffers.form_drafts;
+    if (saved.name === null) {
+      if (forms.fields) delete forms.fields.rename;
+    } else {
+      forms.fields ||= {};
+      forms.fields.rename = { "rename-name": saved.name };
+    }
+    projectQueue.retainContext();
+    return;
+  }
+  if (typeof saved.name !== "string") return;
   if (!modal) openModal("rename");
   const field = $("#rename-name");
   if (!field || field.value === saved.name) return;

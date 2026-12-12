@@ -669,3 +669,29 @@ test("style picked during Reset uses the new layout, even after a preview failur
   acknowledge(2, "v2"); await save;
   assert.equal(scene.queue.dirty(), false);
 });
+
+test("Story resize targets yield to adjacent ink outside the painted square", t => {
+  const {scene} = harness(t);
+  scene.size = { w: 1080, h: 1920 };
+  scene.ready = true;
+  scene.textBounds = id => id === "cta" ? [65,1525,359,1563] : [65,1454,590,1514];
+  scene.output = {getBoundingClientRect: () => ({left:0,top:0,width:270,height:480}),setPointerCapture(){}};
+  scene.selection = {focus(){}};
+  scene.setMode = () => {};
+  scene.readGesture = id => ({id});
+  for (const [selected,other,corner] of [["cta","message","ne"],["message","cta","sw"]]) {
+    scene.selected = selected;
+    const bounds = scene.textBounds(selected), frame = scene.selectionFrame(selected);
+    assert.ok(frame.left + 6 <= bounds[0] / 4);
+    assert.ok(frame.left + frame.width - 6 >= bounds[2] / 4);
+    const y = scene.textBounds(other)[1] / 4 + 5;
+    for (const offset of [10,0]) {
+      const handle = {dataset:{mfCorner:corner},focus(){},
+        closest: s => s === "[data-mf-corner]" ? handle : null,
+        getBoundingClientRect: () => ({left:50-13,top:y-offset-13,width:26,height:26})};
+      scene.pointerDown({button:0,target:handle,clientX:50,clientY:y,preventDefault(){},stopPropagation(){}});
+      assert.equal(scene.gesture.id, offset ? other : selected);
+      assert.equal(!!scene.gesture.corner, !offset);
+    }
+  }
+});

@@ -47,3 +47,27 @@ test("a matching pending rename reopens once and never replays across versions",
  run('rememberPendingRename();version="newer";modal="";restorePendingRename()');
  assert.equal(scope.modal,"");assert.equal(cache.size,0);
 });
+
+test("immediate reload respects both closing and discarding a recovered rename", () => {
+ const names = new Map();
+ const scope = vm.createContext({
+   sessionStorage:{setItem:(k,v)=>names.set(k,v),getItem:k=>names.get(k)??null,removeItem:k=>names.delete(k)},
+   performance:{getEntriesByType:()=>[{type:"reload"}]}, window:{},modal:"",page:"campaign",
+   draft:{campaign_id:"a",name:"Original"}, $:()=>({content:"workspace"}),
+   closeModal(){scope.modal=""}, version:"v1"
+ });
+ const run=code=>vm.runInContext(code,scope);
+ run(fs.readFileSync("src/campaign_studio/static/motif/project.js","utf8"));
+ run('projectQueue={isDirty:()=>true,version:()=>version,getSaveState:()=>({}),retainContext(){},authored:()=>({form_drafts:{fields:{rename:{"rename-name":"Proposal"}}}})};projectChanged=()=>{}');
+ for(const cancel of [false,true]){
+   run('projectBuffers.form_drafts.fields={rename:{"rename-name":"Proposal"}};modal="rename"');
+   if(cancel)run('clearProjectTarget()');
+   run('modal="";rememberPendingRename();projectBuffers.form_drafts.fields={};');
+   if(cancel)run('modal="rename";projectBuffers.form_drafts.fields.rename={"rename-name":"Proposal"}');
+   run("restorePendingRename()");
+   assert.equal(scope.modal,"");
+   assert.equal(run("projectBuffers.form_drafts.fields.rename?.['rename-name']"),cancel?undefined:"Proposal");
+   assert.equal(scope.draft.name,"Original");
+   assert.equal(names.size,0);
+ }
+});

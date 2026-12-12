@@ -1224,3 +1224,17 @@ test('long-idle copy proposal receives a new blur review without interrupting an
  h.run('scheduleCampaignCopyBlur(briefHost,blurEvent)');
  assert.equal(h.run('campaignCopyTimer'),timer,'render teardown does not reschedule');
 });
+
+test('a confirmed name replaces only campaign names across language buffers', () => {
+  const h = harness();
+  h.run(`projectBuffers.form_drafts.fields={
+    'brief/campaign/en':{'campaign-name':'Old',audience:'Readers'},
+    'brief/copy/es':{'campaign-name':'Antiguo','copy-cta':'Ver'},
+    rename:{'rename-name':'Proposal'}
+  }; draft.name='New'; syncBriefField('campaign-name',draft.name);`);
+  assert.equal(h.run("currentBriefValue().name"),"New");
+  assert.equal(h.run("lang='es'; currentBriefValue().name"),"New");
+  assert.equal(h.run("briefForm('copy')['copy-cta']"),"Ver");
+  assert.equal(h.run("briefForm('campaign','en').audience"),"Readers");
+  assert.equal(h.run("projectBuffers.form_drafts.fields.rename['rename-name']"),"Proposal");
+});

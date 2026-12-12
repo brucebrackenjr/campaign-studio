@@ -361,6 +361,7 @@ class StudioScene {
       this.rasterDirty = false;
       if (this.state.pendingTextReset) {
         this.state.framing.copy_placement = result.framing.copy_placement;
+        this.state.framing.text_placements = copy(result.framing.text_placements || {});
         delete this.state.pendingTextReset;
         this.queue.schedule();
       }
@@ -702,10 +703,8 @@ class StudioScene {
       (value, index) => value * scale + (index % 2 ? y : x),
     );
   }
-  hit(point) {
-    // Short text has a larger grab area. Check the two actual text rectangles
-    // first so that padding alone cannot steal the neighboring line's drag.
-    const text = MotifSceneGeometry.hitTest(
+  textHit(point) {
+    return MotifSceneGeometry.hitTest(
       point,
       {
         message: { bounds: this.textBounds("message") },
@@ -713,6 +712,9 @@ class StudioScene {
       },
       null,
     );
+  }
+  hit(point) {
+    const text = this.textHit(point);
     if (text !== "framing") return text;
     const rect = this.output.getBoundingClientRect();
     const bounds = (id) => {
@@ -742,12 +744,15 @@ class StudioScene {
     if (!bounds) return null;
     const rect = this.output.getBoundingClientRect();
     const sx = rect.width / this.size.w, sy = rect.height / this.size.h;
+    // Keep the painted corner clear of the selected glyphs, even when the
+    // frame shifts toward its text to make room for a neighboring line.
+    const inset = id === "logo" ? 0 : 8;
     const frame = MotifManipulation.selectionFrame(
       {
-        left: bounds[0] * sx,
-        top: bounds[1] * sy,
-        width: (bounds[2] - bounds[0]) * sx,
-        height: (bounds[3] - bounds[1]) * sy,
+        left: bounds[0] * sx - inset,
+        top: bounds[1] * sy - inset,
+        width: (bounds[2] - bounds[0]) * sx + 2 * inset,
+        height: (bounds[3] - bounds[1]) * sy + 2 * inset,
       },
       rect,
     );
@@ -756,16 +761,16 @@ class StudioScene {
     if (!other) return frame;
     // Shift only the spare vertical padding. Keep 26px corner targets clear
     // of the neighboring line where possible, without moving artwork.
-    const radius = 13, inset = 1;
+    const radius = 13;
     if (
       other[2] * sx < frame.left - radius ||
       other[0] * sx > frame.left + frame.width + radius
     ) return frame;
     if (other[3] <= bounds[1]) {
-      const limit = Math.min(bounds[1] * sy - inset, rect.height - frame.height);
+      const limit = Math.min(bounds[1] * sy - 2, rect.height - frame.height);
       frame.top = Math.max(frame.top, Math.min(other[3] * sy + radius, limit));
     } else if (other[1] >= bounds[3]) {
-      const limit = Math.max(bounds[3] * sy + inset - frame.height, 0);
+      const limit = Math.max(bounds[3] * sy + 2 - frame.height, 0);
       frame.top = Math.min(frame.top, Math.max(other[1] * sy - radius - frame.height, limit));
     }
     return frame;
@@ -847,15 +852,25 @@ class StudioScene {
       this.uploading
     )
       return;
-    const point = this.point(event),
-      corner = event.target.closest("[data-mf-corner]")?.dataset.mfCorner;
-    const id = this.marking
-      ? "area"
-      : corner
-        ? this.owner.mode === "logo"
-          ? "logo"
-          : this.selected
-        : this.hit(point);
+    const point = this.point(event);
+    const handle = event.target.closest("[data-mf-corner]");
+    let corner = handle?.dataset.mfCorner;
+    const active = this.owner.mode === "logo" ? "logo" : this.selected;
+    let id = this.marking ? "area" : corner ? active : this.hit(point);
+    if (corner && !this.marking) {
+      // The handle has a 10px square inside a 26px target. Its transparent
+      // padding must not resize this layer when the user grabs another line.
+      const r = handle.getBoundingClientRect();
+      const onSquare = Math.abs(event.clientX - r.left - r.width / 2) <= 5 &&
+        Math.abs(event.clientY - r.top - r.height / 2) <= 5;
+      if (!onSquare) {
+        const text = this.textHit(point);
+        if (text !== "framing" && text !== active) {
+          id = text;
+          corner = null;
+        }
+      }
+    }
     if (id !== "area")
       this.setMode(
         id === "logo" ? "logo" : id === "framing" ? "framing" : "text",

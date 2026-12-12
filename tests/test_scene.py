@@ -271,3 +271,32 @@ def test_reset_uses_cta_bounds_and_keeps_anchor_when_neither_corner_clears():
     assert shifted[0]["bounds"][1] > cta[3]
     assert _reset_layout(output, [0, 0, 1080, 1080], layout) == (output.framing, layout)
     assert _reset_layout(output, [0, 0, 1, 1], layout) == (output.framing, layout)
+
+
+def test_reset_moves_low_contrast_copy_below_logo_only_if_the_whole_block_fits():
+    from types import SimpleNamespace
+
+    from campaign_studio.brief import Copy, Framing
+    from campaign_studio.imaging import text_blocks
+    from campaign_studio.scene import _reset_layout
+
+    output = SimpleNamespace(
+        text=Copy(message="Winter", cta="Explore"),
+        ratio="1:1",
+        width=1080,
+        height=1080,
+        framing=Framing(),
+    )
+    blocks = text_blocks(output.text, output.ratio, output.framing)
+    logo = [65, 32, 378, 241]
+    with Image.new("L", (1080, 1080), 32) as photo:
+        photo.paste(235, (0, 240, 1080, 520))
+        frame, moved = _reset_layout(output, logo, blocks, photo, "#202020")
+        assert 241 < moved[0]["bounds"][1] < moved[1]["bounds"][3] < 520
+        assert frame.text_placements.keys() == {"message", "cta"}
+        replay = text_blocks(output.text, output.ratio, frame)
+        assert [b["bounds"] for b in replay] == [b["bounds"] for b in moved]
+        assert not _reset_layout(output, logo, blocks, photo, "#FFFFFF")[0].text_placements
+        assert not _reset_layout(output, [65, 32, 378, 1024], blocks, photo, "#202020")[
+            0
+        ].text_placements

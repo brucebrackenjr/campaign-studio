@@ -146,7 +146,12 @@ async function exportFailure(error, target, snapshot, kind, allowPartial, operat
   if (operationId) {
     try { progress = await api(`${target}/progress/${operationId}`); } catch {}
   }
-  exportRecovery = { target, snapshot, kind, allowPartial, operationId, outputIds, capturedIds, progress, code: error.code, message: error.message };
+  const interrupted = kind === "zip" && !error.status && !error.code &&
+    (error.name === "TypeError" || error.name === "NetworkError");
+  const message = interrupted
+    ? "The ZIP download was interrupted. Check that Motif is running, then retry the download."
+    : error.message;
+  exportRecovery = { target, snapshot, kind, allowPartial, operationId, outputIds, capturedIds, progress, code: error.code, message };
   openModal("export-failure");
 }
 function exportRequiresRefresh(recovery) {

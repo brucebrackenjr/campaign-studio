@@ -372,6 +372,14 @@ async function navigate(target) {
   if (studioWorkspace && !await leaveStudioWorkspace()) return;
   if (target !== "campaign" && typeof guardBrandNavigation === "function" &&
       guardBrandNavigation({ kind: "page", target })) return;
+  if (draft && page === "production") {
+    const estimate = currentPreparation();
+    if (estimate?.status === "pending" && estimate.finished) {
+      const owner = draft, dialog = modal;
+      await estimate.finished;
+      if (draft !== owner || page !== "production" || modal !== dialog) return;
+    }
+  }
   if (draft && !await flushCurrentWork()) {
     if (getSaveState()?.problem?.phase !== "conflict")
       toast("Your changes are still here. Finish saving or try again before leaving this page.");
@@ -574,8 +582,8 @@ function productDraft(productId = null) {
 }
 function retainedProductPhoto(productId) {
   const source = projectBuffers.form_drafts.product_images?.[productId];
-  if (source) return { source: copy(source), url: source.path?.includes("/Assets/Products/")
-    ? assetURL(source.path) : model.product_images?.[productId]?.url || null };
+  if (source?.path) return { source: copy(source), url: source.path.includes("/Assets/Products/")
+    ? assetURL(source.path) : `/campaigns/${draft.campaign_id}/sources/${productId}/1x1?retained=true` };
   return model.product_images?.[productId] || null;
 }
 function openProductRemoval(productId = null) {
@@ -845,7 +853,9 @@ async function prepareCurrentPlan(retry = false) {
   if (!retry && currentPreparation()?.status === "error") return;
   const owner = draft, campaign = owner.campaign_id;
   const basis = JSON.stringify(currentBriefValue());
-  const preparation = productionPreparation = { campaign, basis, status: "pending", error: null };
+  let finish;
+  const finished = new Promise(resolve => { finish = resolve; });
+  const preparation = productionPreparation = { campaign, basis, status: "pending", error: null, finished };
   blockedProposal = null;
   const owns = () => draft === owner && page === "production" && JSON.stringify(currentBriefValue()) === basis;
   refreshProductionStatus();
@@ -905,6 +915,7 @@ async function prepareCurrentPlan(retry = false) {
       blockedProposal = error.proposal;
   } finally {
     if (held) projectQueue.release(held);
+    finish();
     if (productionPreparation === preparation && preparation.status === "pending") productionPreparation = null;
     if (draft?.campaign_id === campaign && page === "production") refreshProductionStatus();
     queueMicrotask(ensureProductionPlan);
@@ -1303,6 +1314,7 @@ async function dispatchAction(data) {
         break;
       case "saveName":
         draft.name = $("#rename-name").value;
+        syncBriefField("campaign-name", draft.name);
         clearProjectTarget("rename");
         closeModal({ retain: false });
         markDirty();

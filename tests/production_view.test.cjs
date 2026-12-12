@@ -499,3 +499,16 @@ test("photo labels prefer the exact name and hide legacy upload and frozen token
   assert.equal(h.run('productPhotoName("a".repeat(32)+".jpg")'), "Product photo");
   assert.equal(h.run('model.photo_names={ref:"Original-abcdef123456.png"};productPhotoName("ref")'), "Original-abcdef123456.png");
 });
+
+test("switching an existing product to generation retains the current photo only once", () => {
+  const h = harness();
+  h.run(`modal="product"; modalProduct=productDetails(draft.products[0]);
+    const projectBuffers={form_drafts:{}};
+    document.querySelector = s => ({value:s === "#product-description" ? "Sky" : "A"});
+    const original = copy(draft.products[0].source);
+    openModal=()=>{}; projectChanged=()=>{}; setProductMode(true); captureProductInputs();`);
+  assert.equal(h.run("draft.products[0].source.role"), "concept");
+  assert.equal(h.run("draft.products[0].source.path"), undefined);
+  assert.equal(h.run("projectBuffers.form_drafts.product_images?.a?.path"), h.run("original.path"));
+  assert.equal(h.run("projectBuffers.form_drafts.product_images.a.role"), "finished_scene");
+});

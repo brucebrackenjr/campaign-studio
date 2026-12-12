@@ -26,9 +26,11 @@ JavaScript tests use Node’s built-in runner without npm dependencies. Provider
 
 - In Autumn, reload All Images on page two. Check the filters and both Compare choices, then open the editor, refresh, and return. Check browser Back after visiting Production.
 - In Winter, select the call to action on the square sleigh blanket. Check the neighboring headline and the resize handles. Compare downloaded pixels with the prior build.
-- In Winter’s square sleigh blanket and Autumn’s lantern Story, choose **Reset text layout**. Both text blocks should clear the logo and use Noto Sans and the campaign color. In Story, click and drag the center of each line and verify that only that line moves. Switch formats, reopen, and check the saved layout and downloaded PNG. Check that manual overlap is still possible.
-- Try a 26-character campaign name, then shorten it to 25. Reload while renaming and verify that cancel keeps the previous name.
+- In Winter’s square sleigh blanket and Autumn’s lantern Story, choose **Reset text layout**. Both text blocks should clear the logo and use Noto Sans and the campaign color. Check the Winter lettering against the sky below the logo. In Story, select one line and drag the other near each resize handle. Check both directions and languages. Only the line you grab should move. Drag the visible squares to resize. Switch formats, reopen, and check the saved layout and downloaded PNG. Check that manual overlap is still possible.
+- Try a 26-character campaign name, then shorten it to 25. Reload while renaming, after closing, and after canceling. Only cancel should discard the proposal. Confirm a rename and check the Brief in both languages.
 - Attach a photo, reopen its product, and check the original filename. Repeat with a new product and a workspace from the previous release. Replace the photo with a visibly different image and prepare a plan while another image is missing. Verify the Production card before refreshing, then check the photo and filename again after reloading.
+- Switch a supplied photo to generation, prepare an estimate, reload, and restore the previous photo. Try both an uploaded photo and a bundled example. During a delayed estimate, click Handoff once and verify it opens without a save warning.
+- Interrupt a ZIP transfer, read the recovery message, retry, and inspect the download.
 - Use a simulated provider failure with a delayed status read. Confirm that a late Stop shows one recovery dialog and makes no additional generation request.
 - On the five-product gallery, check that 20 visible image placements share 15 previews. Switch to All Images and verify reuse of matching layouts. Record cold and repeat visits separately.
 

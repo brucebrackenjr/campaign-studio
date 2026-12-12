@@ -163,3 +163,20 @@ test('uncertain-plan reconciliation refuses a competing authored version or acce
     assert.equal(applied,0);assert.equal(h.context.draft.products[0].source.path,'old.png');assert.equal(h.run('currentPreparation().status'),'error');
   }
 });
+
+test('navigation waits for the active estimate and checks saves after release',async()=>{
+  const h=harness();
+  const actions=readFileSync('src/campaign_studio/static/motif/actions.js','utf8');
+  h.run(actions.slice(actions.indexOf('async function navigate('),actions.indexOf('const originalModalView')));
+  const events=[];
+  Object.assign(h.context,{studioWorkspace:null,closeModal(){},render(){},updateURL(){},scrollTo(){},
+    flushCurrentWork:async()=>{events.push('flush');return true},toast(){events.push('warning')}});
+  const pending=h.run('prepareCurrentPlan()');
+  h.saves.shift().resolve();await flush();
+  const nav=h.run('navigate("handoff")');await flush();
+  assert.deepEqual(events,[]);
+  h.calls[0].resolve({version:'v2',plan:{digest:'current'},unplanned_draft:false,project:{authored:{brief:structuredClone(h.context.draft)}}});
+  await pending;await nav;
+  assert.deepEqual(events,['flush']);
+  assert.equal(h.context.page,'handoff');
+});

@@ -1315,3 +1315,20 @@ test("a selected export receipt uses its captured count and singular grammar", (
   h.context.model.manifest.metrics={completed_images:30};
   assert.match(h.run('exportReceiptSummary()'),/^1 selected image,/);
 });
+
+test("an interrupted ZIP transfer explains how to retry without hiding server errors", async () => {
+  const h = harness();
+  h.context.btn = text => text;
+  h.context.notice = text => text;
+  h.context.dialog = (...parts) => parts.join(" ");
+  for (const message of ["Failed to fetch", "Load failed", "NetworkError when attempting to fetch resource."]) {
+    h.context.interrupted = new TypeError(message);
+    await h.run('exportFailure(interrupted,deliveryPath(),deliveryVersion(),"zip",false)');
+    const html = h.run("exportFailureModal()");
+    assert.match(html,/ZIP download was interrupted/);
+    assert.match(html,/Retry ZIP download/);
+    assert.ok(!html.includes(message));
+  }
+  await h.run('exportFailure(new Error("Select fewer images."),deliveryPath(),deliveryVersion(),"zip",false)');
+  assert.match(h.run("exportFailureModal()"), /Select fewer images/);
+});
