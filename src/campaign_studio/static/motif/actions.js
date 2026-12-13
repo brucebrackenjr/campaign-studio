@@ -847,6 +847,8 @@ async function upload(file, owner = draft, target = modalProduct) {
     } else {
       if (result.display_name) (model.photo_names ??= {})[result.reference] = result.display_name;
       target.source.path = result.reference;
+      // The previous file's synthetic flag belongs to that file alone.
+      if (target.source.provenance) target.source.provenance.synthetic = false;
       target.image = result.url;
     }
     target.error = "";

@@ -251,7 +251,7 @@ Changing Brand's default text color updates text that inherits that color. A col
 
 ### 2. Production – inspect and confirm the work
 
-Add or edit up to five products from Campaign’s Products subtab or Production. Both open the same product editor. Choose an existing image or describe the missing source you want generated. Adding or removing a product is a deliberate action; edits to existing product fields use autosave. Saving a generation description does not send it to the provider. If you switch a photo to **Generate new image**, you can still choose **Use this image** to restore the previous photo after reviewing the estimate or reloading.
+Add or edit up to five products from Campaign’s Products subtab or Production. Both open the same product editor. Choose an existing image or describe the missing source you want generated. Adding or removing a product is a deliberate action; edits to existing product fields use autosave. A brief can supply a short product description and longer image instructions. Opening the editor preserves both. Editing the shared description field updates both. Saving a generation description does not send it to the provider. If you switch a photo to **Generate new image**, you can still choose **Use this image** to restore the previous photo after reviewing the estimate or reloading.
 
 Production identifies which sources can be reused and which require an AI request. Review the request count, prompt, data-transfer details, and estimate before confirming generation. Production saves the resulting source photographs so they can serve multiple formats and markets. It does not create the finished branded PNGs.
 

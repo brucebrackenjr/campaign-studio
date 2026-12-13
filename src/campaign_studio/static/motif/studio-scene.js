@@ -371,6 +371,7 @@ class StudioScene {
         if (scene.readController) scene.supersedePreview();
         else if (scene.previewAfterRecovery || scene.previewError?.name === "TypeError" ||
                  ["workspace_changed", "session"].includes(scene.previewError?.code)) {
+          scene.showPreviewProgress();
           scene.schedulePreview();
         }
         scene.previewAfterRecovery = false;
@@ -406,6 +407,10 @@ class StudioScene {
     this.queued = true;
     this.readController.abort();
   }
+  showPreviewProgress() {
+    const progress = this.owner.root.querySelector?.("[data-preview-wait]");
+    if (progress && !progress.textContent) progress.textContent = "Updating preview…";
+  }
   recoverSupersededPreview() {
     if (!this.rejectedPreviewVersion || this.rejectedPreviewVersion ===
         (model.composition_version || model.version)) return;
@@ -414,8 +419,7 @@ class StudioScene {
       // The confirmed save ends the warning. Use the same progress element
       // as a slow preview, even before its delay has elapsed.
       this.status("");
-      const progress = this.owner.root.querySelector("[data-preview-wait]");
-      if (progress) progress.textContent = "Updating preview…";
+      this.showPreviewProgress();
     }
     this.schedulePreview();
   }
@@ -475,8 +479,7 @@ class StudioScene {
     }
     const progress = this.owner.root.querySelector?.("[data-preview-wait]");
     const wait = !retry && progress && setTimeout(() => {
-      if (this.current() && !this.queue?.state().error && !progress.textContent)
-        progress.textContent = "Updating preview…";
+      if (this.current() && !this.queue?.state().error) this.showPreviewProgress();
     }, 650);
     this.retryIfBusy = false;
     const sequence = this.sequence;

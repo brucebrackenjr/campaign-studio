@@ -1236,12 +1236,15 @@ test("a superseded preview lets the interrupted save reconnect before it reads a
       assert.deepEqual(requests[2].request,requests[1].request);
       acknowledge(2, "v2");
       await tick();
+      assert.equal(progress.textContent, "Updating preview…", "no gap after the save receipt");
       const latest = timers.get(scene.previewTimer)();
       assert.equal(requests[3].request.revision_id, "v2");
       requests[3].resolve({source:{},text_blocks:{},findings:[]});
       await latest;
+      assert.equal(progress.textContent, "");
       assert.equal(scene.queue.dirty(),false);
     } else {
+      assert.equal(progress.textContent, "");
       assert.equal(requests.length,2);
       assert.equal(scene.queue.dirty(),true);
     }

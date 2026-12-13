@@ -282,9 +282,11 @@ def test_socket_wait_uses_overall_deadline_and_never_retries(tmp_path, monkeypat
     import campaign_studio.planning as planning
 
     original = planning.request_for
-    deadline = 0.08 if behavior == "deadline" else 0.8
+    # Give the SDK and loopback socket time to start on a busy test machine.
+    # The deadline case holds its reply until the client closes the connection.
+    deadline = 1.5
     if behavior == "connection_failure":
-        # Windows can report a refused localhost connection after 0.8 seconds.
+        # Windows can be slow to report a refused localhost connection.
         # Let the transport's 10-second connect limit win in this classification case.
         deadline = 15
     monkeypatch.setattr(
@@ -310,6 +312,9 @@ def test_socket_wait_uses_overall_deadline_and_never_retries(tmp_path, monkeypat
                 )
                 calls.append(json.loads(await reader.readexactly(length)))
                 if behavior == "disconnect":
+                    return
+                if behavior == "deadline":
+                    await asyncio.wait_for(reader.read(), timeout=10)
                     return
                 payload = json.dumps(body).encode()
                 response_headers = (

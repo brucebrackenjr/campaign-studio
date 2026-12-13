@@ -20,7 +20,7 @@ function productPhotoView(product) {
   return {
     ...product,
     mode: concept ? "concept" : "photo",
-    description: concept ? product.source.description || product.description : product.description,
+    description: concept ? product.source.description ?? product.description : product.description,
     image: concept ? null : product.localImage || (current ? product.image || retained?.url : null),
     filename: product.localFile?.name || productPhotoName(current?.path),
     previousImage: retained?.url || null,
@@ -41,18 +41,42 @@ function productEditorView() {
   }).replace('class="pr-button pr-close"', 'class="pr-button pr-close close"');
 }
 
+// A browser normalizes line breaks before showing a field. Keep the
+// original values so undoing an edit also restores the imported text.
+const initialProductFields = new WeakMap();
+function initialProductValue(input, initial) {
+  if (!initialProductFields.has(input)) initialProductFields.set(input, initial);
+  return initialProductFields.get(input);
+}
+
 function captureProductInputs() {
   if (modal !== "product" || !modalProduct || !$("#product-name")) return;
-  for (const field of ["name", "description", "origin", "rights"])
-    modalProduct[field] = $(`#product-${field}`).value;
+  for (const field of ["name", "origin", "rights"]) {
+    const input = $(`#product-${field}`);
+    const initial = initialProductValue(input, modalProduct[field]);
+    modalProduct[field] = input.value === input.defaultValue ? initial : input.value;
+  }
+  // A concept's image direction and its card description can differ.
+  // Only an edit to their shared control should write to both fields.
+  const description = $("#product-description");
+  const initial = initialProductValue(description, {
+    card: modalProduct.description,
+    direction: modalProduct.source.description,
+  });
+  const unchanged = description.value === description.defaultValue;
+  modalProduct.description = unchanged ? initial.card : description.value;
   if (modalProduct.source.role === "concept")
-    modalProduct.source.description = modalProduct.description;
+    modalProduct.source.description = unchanged ? initial.direction : description.value;
   const existing = draft.products.find(product => product.id === modalProduct.id);
   if (existing) {
     existing.name = modalProduct.name;
     existing.description = modalProduct.description;
     const role = { reuse: "finished_scene", prepared: "prepared_product", concept: "concept" }[modalProduct.treatment];
-    const provenance = { label: modalProduct.origin || "Not provided", rights: modalProduct.rights || "Not provided", synthetic: false };
+    const provenance = {
+      label: modalProduct.origin || "Not provided",
+      rights: modalProduct.rights || "Not provided",
+      synthetic: modalProduct.source.provenance?.synthetic ?? false,
+    };
     const photoSource = { ...copy(modalProduct.source) };
     delete photoSource.description;
     delete photoSource.imagery_absent;
@@ -63,7 +87,7 @@ function captureProductInputs() {
       projectBuffers.form_drafts.product_images[existing.id] = copy(existing.source);
     }
     existing.source = role === "concept"
-      ? { role, imagery_absent: true, description: modalProduct.description, provenance }
+      ? { role, imagery_absent: true, description: modalProduct.source.description ?? modalProduct.description, provenance }
       : { ...photoSource, role, provenance };
   }
 }

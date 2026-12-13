@@ -394,6 +394,39 @@ test('normal incomplete Studio has missing-image actions without a partial-recov
   assert.match(html,/Add image/);assert.doesNotMatch(html,/partial saved|Review recovery|Recover locally/);
 });
 
+test("opening a concept keeps its imported card description, direction, and source credit until edited", () => {
+  const h = harness();
+  h.run(`modal = "product";
+    const product = draft.products[2];
+    product.description = "Brass strap";
+    product.source.imagery_absent = true;
+    product.source.provenance = {label:"Studio", rights:"Permitted", synthetic:true};
+    modalProduct = productDetails(product);
+    const controls = {};
+    for (const key of ["name", "description", "origin", "rights"]) {
+      const value = key === "description" ? product.source.description : modalProduct[key];
+      controls["#product-" + key] = {value, defaultValue: value};
+    }
+    document.querySelector = selector => controls[selector];
+    const original = copy(product);
+    captureProductInputs();
+    captureProductInputs();`);
+  assert.deepEqual(h.plain("product"), h.plain("original"));
+  h.run('controls["#product-origin"].value = "New credit"; captureProductInputs()');
+  assert.equal(h.run("product.source.provenance.label"), "New credit");
+  assert.equal(h.run("product.source.provenance.synthetic"), true);
+  assert.equal(h.run("product.description"), "Brass strap");
+  assert.equal(h.run("product.source.description"), "New idea");
+  h.run('controls["#product-description"].value = ""; captureProductInputs()');
+  assert.equal(h.run("product.source.description"), "");
+  h.run('controls["#product-description"].value = "On snow"; captureProductInputs(); captureProductInputs()');
+  assert.equal(h.run("product.description"), "On snow");
+  assert.equal(h.run("product.source.description"), "On snow");
+  h.run('controls["#product-description"].value = "New idea"; captureProductInputs()');
+  assert.equal(h.run("product.description"), "Brass strap");
+  assert.equal(h.run("product.source.description"), "New idea");
+});
+
 test('switching an existing concept to a photo removes concept-only source fields', () => {
   const h=harness();
   h.run(`modal='product';modalProduct={id:'c',name:'Photo',description:'Description',origin:'Producer',rights:'Owned',
