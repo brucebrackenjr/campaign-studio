@@ -593,6 +593,21 @@ test("switching image sources returns focus to the newly selected mode", async (
   assert.deepEqual(h.plain("focused"),["photo","concept","restored"]);
 });
 
+test("a new Production card restores only the focused action on the same product", () => {
+  const h = harness();
+  h.run(`
+    let returned = [];
+    document.querySelectorAll = () => [["edit", "a"], ["source", "b"], ["edit", "b"], ["key"]]
+      .map(([prAction, prId]) => ({dataset: {prAction, prId}, focus(options) {
+        returned.push([prAction, prId, options.preventScroll]);
+      }}));
+  `);
+  const focus = h.run("focusProductionButton");
+  for (const [prAction, prId] of [["edit", "b"], ["edit", "gone"], ["key"]])
+    focus({dataset: {prAction, prId}, isConnected: false});
+  assert.equal(h.run("JSON.stringify(returned)"), JSON.stringify([["edit", "b", true], ["key", null, true]]));
+});
+
 test("Production gives a pointer-opened dialog its exact return button before opening", async () => {
   const h = harness();
   h.run(`

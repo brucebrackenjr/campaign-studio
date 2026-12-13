@@ -1151,6 +1151,35 @@ test("the autosave timer leaves a failed Reset for an explicit retry", async t =
   await assert.rejects(explicit, /Retry the preview/);
 });
 
+test("a preview queued behind a save respects reload and rechecks the restored editor", async t => {
+  for (const replaced of [false, true]) {
+    const {scene, requests, timers, acknowledge, globals} = harness(t);
+    scene.resource = globals.decodedImage = async () => ({});
+    scene.state.values.message = "Saved before reload";
+    const saving = scene.queue.flush();
+    await tick();
+    scene.schedulePreview();
+    const preview = timers.get(scene.previewTimer)();
+    let resume;
+    globals.MotifVisuals = {leaving: true, pendingResume: new Promise(resolve => { resume = resolve; })};
+    acknowledge(0, "v2");
+    await saving;
+    await tick();
+    assert.equal(requests.length, 1);
+    if (replaced) scene.schedulePreview();
+    globals.MotifVisuals = {leaving: false, pendingResume: null};
+    resume();
+    await tick();
+    assert.equal(requests.length, replaced ? 1 : 2);
+    if (!replaced) {
+      assert.ok(requests[1].path.endsWith("/scene/preview"));
+      assert.equal(requests[1].request.revision_id, "v2");
+      requests[1].resolve({source:{},text_blocks:{},findings:[]});
+    }
+    await preview;
+  }
+});
+
 test("a debounced preview waits for both consecutive saves to return the current marker", async t => {
   const {scene, requests, timers, acknowledge, globals} = harness(t);
   scene.resource = globals.decodedImage = async () => ({});

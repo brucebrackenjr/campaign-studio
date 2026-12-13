@@ -603,6 +603,14 @@ class StudioScene {
       // A save already on the wire may have advanced the stored version.
       // Only this debounced read waits. A new edit still owns its own timer.
       while (this.current() && timer === this.previewTimer) {
+        // A save can finish just as reload starts. WebKit rejects new reads
+        // from the old page. Recheck the target if Back restores this page.
+        const resume = typeof MotifVisuals !== "undefined" && MotifVisuals.leaving &&
+          MotifVisuals.pendingResume;
+        if (resume) {
+          await resume;
+          continue;
+        }
         const error = this.queue?.state().error;
         if (error?.status === 409) return;
         // A lost reply may hide a committed save. Let the receipt check

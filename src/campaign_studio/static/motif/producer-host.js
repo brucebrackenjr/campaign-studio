@@ -161,6 +161,15 @@ function productCardContent(card) {
   return clone.outerHTML;
 }
 
+function focusProductionButton(button) {
+  if (!button) return;
+  const target = button.isConnected === false
+    ? $$("button[data-pr-action]").find(el =>
+        el.dataset.prAction === button.dataset.prAction && el.dataset.prId === button.dataset.prId)
+    : button;
+  target?.focus?.({ preventScroll: true });
+}
+
 function refreshProductionStatus() {
   if (page !== "production" || studioWorkspace || !$(".pr-workspace")) return;
   viewModel();
@@ -168,6 +177,9 @@ function refreshProductionStatus() {
   template.innerHTML = production();
   const panel = $(".pr-action-panel"), next = $(".pr-action-panel", template.content);
   if (!panel || !next) return;
+  // A new photo can replace its entire card after Done has returned focus.
+  // Track the current control so a later estimate never pulls focus back from another card.
+  const active = document.activeElement?.closest?.(".pr-product-card button[data-pr-action], .pr-key-access button[data-pr-action]");
   const focused = panel.contains(document.activeElement) ? document.activeElement : null;
   const focus = focused?.matches("button[data-action],button[data-pr-action]") ? { ...focused.dataset } : null;
   panel.replaceWith(next);
@@ -195,6 +207,7 @@ function refreshProductionStatus() {
     else studio.removeAttribute("aria-describedby");
   }
   restoreEstimateWait();
+  if (active && !active.isConnected) focusProductionButton(active);
   if (focused) {
     if (focus) delete focus.estimateWait;
     const target = focus && $$("button", next).find(button => Object.entries(focus).every(([key, value]) => button.dataset[key] === value));
@@ -262,11 +275,7 @@ async function producerAction(button) {
   if (page === "production" && !modal && [
     "edit", "add", "choose", "choose-concept", "source", "regenerate", "settings", "key", "update-key",
   ].includes(action)) {
-    const trigger = button.isConnected === false
-      ? $$("button[data-pr-action]").find(el =>
-          el.dataset.prAction === action && el.dataset.prId === button.dataset.prId)
-      : button;
-    trigger?.focus?.({ preventScroll: true });
+    focusProductionButton(button);
   }
   if (modal === "product" && ["dismiss", "cancel", "save"].includes(action) && draft.products.some(product => product.id === modalProduct.id)) {
     captureProductInputs(); projectChanged();
