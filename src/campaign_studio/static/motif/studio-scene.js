@@ -400,8 +400,20 @@ class StudioScene {
       return;
     }
     this.pending = true;
+    // A retry keeps its button mounted and focused. Hold the previous
+    // message height so a shorter progress label does not move the button.
+    const foot = this.owner.root.querySelector?.('[data-ws-slot="commit"]');
+    const retry = foot?.querySelector('[data-scene-action="retry"]');
+    const message = retry && foot.querySelector('[data-ws-slot="status"]');
+    const previous = message?.textContent, retrying = "Retrying preview…";
+    if (retry) {
+      retry.setAttribute("aria-busy", "true");
+      retry.setAttribute("aria-disabled", "true");
+      message.style.minHeight = message.getBoundingClientRect().height + "px";
+      message.textContent = retrying;
+    }
     const progress = this.owner.root.querySelector?.("[data-preview-wait]");
-    const wait = progress && setTimeout(() => {
+    const wait = !retry && progress && setTimeout(() => {
       if (this.current() && !this.queue?.state().error)
         progress.textContent = "Updating preview…";
     }, 650);
@@ -486,6 +498,12 @@ class StudioScene {
     } finally {
       this.readController = null;
       clearTimeout(wait);
+      if (retry) {
+        retry.removeAttribute("aria-busy");
+        retry.removeAttribute("aria-disabled");
+        message.style.minHeight = "";
+        if (message.textContent === retrying) message.textContent = previous;
+      }
       this.pending = false;
       if (this.current() && (this.queued || sequence !== this.sequence)) {
         this.queued = false;
@@ -1373,7 +1391,7 @@ class StudioScene {
         }
         break;
       case "retry":
-        this.refresh();
+        if (!this.pending) this.refresh();
         break;
       case "upload":
         if (this.owner.mode !== "logo") this.setMode("logo");

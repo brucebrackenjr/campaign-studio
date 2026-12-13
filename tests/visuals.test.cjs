@@ -375,3 +375,27 @@ test("queued gallery images lose priority when Production replaces the gallery",
   await assert.rejects(queued.ready, /superseded/);
   assert.deepEqual(requests, []);
 });
+
+test("a failed preview updates a mounted live region once and a new view clears it", async () => {
+  const { visuals, context } = cache();
+  let text = "", changes = 0;
+  const advice = {
+    get textContent() { return text; },
+    set textContent(v) { text = v; changes++; },
+  };
+  const images = [1,2].map(n=>({isConnected:true,dataset:{visualUrl:"/failure.png?"+n}}));
+  const root = {querySelector(selector) {
+    if (selector === ".pr-preview-advice") return advice;
+    return images.find(i=>i.title);
+  }};
+  context.$$ = () => images;
+  context.page = "editor";
+  visuals.mount(root);
+  assert.equal(text,"");
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(changes,1);
+  assert.match(text,/Reopen this view/);
+  images.length = 0;
+  visuals.mount(root);
+  assert.equal(text,"");
+});

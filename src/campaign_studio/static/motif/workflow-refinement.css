@@ -36,6 +36,7 @@
 
 .mf-producer-shell #project-save-recovery:empty{display:none}
 
+.hlb .bf-tab-row .wf-sequence-actions{max-width:none}
 .hlb .bf-tab-row .wf-sequence-actions .bf-button{font-size:12px;font-weight:400;min-height:36px;padding:6px 10px;background:transparent;border-color:transparent}
 
 /* Campaign entry routes and per-image Handoff selection. */
@@ -105,6 +106,26 @@ button[data-estimate-wait]::before {
 .pr-mini-formats span:has(> img[data-visual-url]:not([src])[title])::after {
   content:"No preview"; font-size:11px; line-height:1.25;
 }
+/* Keep the product board and Production actions usable on narrow screens. */
+@media (max-width:1050px) {
+  .mf-producer-shell main .pr-page-head:has(+ .pr-workspace, + .pr-empty) {
+    flex-direction:column; align-items:flex-start; gap:14px;
+  }
+  .pr-page-head .pr-head-actions { max-width:100% }
+  .pr-page-head .wf-sequence-actions { max-width:100%; flex-wrap:wrap }
+  .pr-product-board h2 { overflow-wrap:anywhere }
+}
+@media (max-width:800px) {
+  .pr-workspace { grid-template-columns:minmax(0,1fr) }
+  .wf-production-sidebar .wf-product-management, .pr-workspace .pr-inline-error,
+  .pr-empty .pr-format-set, .wf-output-coverage .wf-formats { flex-wrap:wrap }
+  .pr-workspace .pr-action-panel { overflow-wrap:anywhere }
+  .pr-workspace .pr-inline-estimate > strong { flex:none; white-space:nowrap }
+}
+@media (max-width:520px) {
+  .pr-product-board .pr-products { grid-template-columns:minmax(0,1fr) }
+  .pr-product-board .pr-product-info h2 { min-height:0 }
+}
 @media (max-width:900px) {
   .mf-producer-shell main .wf-stage-header:has(+ .pr-studio-toolbar) {
     flex-direction:column; align-items:flex-start; gap:14px;
@@ -127,11 +148,8 @@ button[data-estimate-wait]::before {
 }
 
 /* Keep the recovery advice readable without hover or a label on each tile. */
-.pr-preview-advice { display:none }
-main:has(img[data-visual-url]:not([src])[title]) .pr-page-head .pr-stage-detail { display:none }
-main:has(img[data-visual-url]:not([src])[title]) .pr-page-head .pr-preview-advice {
-  display:inline; font-weight:650; color:#79400e;
-}
+.pr-stage-detail:has(+ .pr-preview-advice:not(:empty)) { display:none }
+.pr-page-head .pr-preview-advice { font-weight:650; color:#79400e }
 
 @media (max-width:800px) {
   .mf-producer-shell .hlb .bf-tab-row { flex-wrap:wrap; gap:6px }
@@ -140,11 +158,10 @@ main:has(img[data-visual-url]:not([src])[title]) .pr-page-head .pr-preview-advic
   }
   .bf-tab-row .wf-sequence-actions { width:100%; gap:4px; flex-wrap:wrap }
   .bf-tab-row .wf-sequence-actions .wf-previous { margin-right:auto }
-  .bf-tab-row .wf-sequence-actions button { padding-inline:3px }
+  .hlb .bf-tab-row .wf-sequence-actions .bf-button { padding-inline:3px }
 }
 @media (max-width:430px) {
   .mf-producer-shell .hlb .bf-tab-row .bf-tabs { gap:0 8px }
   .bf-tab-row .bf-tabs button { font-size:12px }
-  .bf-tab-row .wf-sequence-actions button { font-size:12px }
   .bf-palette { grid-template-columns:repeat(2,minmax(0,1fr)) }
 }

@@ -201,6 +201,17 @@ const MotifVisuals = (() => {
     return `<img data-visual-url="${esc(url)}" alt="${esc(alt)}">`;
   }
   function mount(root = document) {
+    // The live region is present before any image fails. Update it once per
+    // outage, including when only the Production cards have been replaced.
+    const scope = root.closest?.("main") || root;
+    const advice = scope.querySelector?.(".pr-preview-advice");
+    function syncAdvice() {
+      if (!advice) return;
+      const message = scope.querySelector("img[data-visual-url]:not([src])[title]")
+        ? "Some previews couldn’t load. Reopen this view to retry." : "";
+      if (advice.textContent !== message) advice.textContent = message;
+    }
+    if (advice?.textContent) syncAdvice();
     for (const placeholder of $$("img[data-visual-url]", root)) {
       if (
         placeholder.dataset.visualMounted &&
@@ -233,6 +244,7 @@ const MotifVisuals = (() => {
           }
         }
         placeholder.replaceWith(node);
+        if (advice?.textContent && placeholder.title) syncAdvice();
         prune();
       };
       const release = () => {
@@ -246,9 +258,11 @@ const MotifVisuals = (() => {
         entry.ready
           .then(install)
           .catch(() => {
-            if (placeholder.isConnected && (!productionPhoto.test(url) || key(url) === entry.id))
-              placeholder.title =
-                "Preview unavailable. Reopen this view to retry.";
+            if (placeholder.isConnected && placeholder.dataset.visualUrl === url &&
+                (!productionPhoto.test(url) || key(url) === entry.id)) {
+              placeholder.title = "Preview unavailable. Reopen this view to retry.";
+              if (!advice?.textContent) syncAdvice();
+            }
           })
           .finally(release);
     }

@@ -743,6 +743,12 @@ async function briefAction(context, action) {
   }
   markDirty(); refreshBriefFlow(context);
   if (verb === "add-color") $(`#bf-palette-${draft.brand.palette.length - 1}`)?.focus();
+  if (verb === "make-default") {
+    // The button becomes a label. Keep Tab next to the selected color,
+    // even if a duplicate earlier in the palette was removed.
+    const index = draft.brand.palette.indexOf(draft.brand.text_color);
+    $(`#bf-current-default-${index}`)?.focus({ preventScroll: true });
+  }
 }
 function saveBriefLogo(context) {
   markDirty();

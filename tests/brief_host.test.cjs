@@ -1320,3 +1320,16 @@ test('a genuine conflicting save never asks the user to retry the same stale pre
   assert.equal(h.pending.length,1);
   assert.equal(h.run('model.version'),'v1');
 });
+
+test('Make default keeps keyboard navigation at the chosen palette color after deduplication', async () => {
+  const h = harness(), focused = [];
+  h.c.$ = selector => ({focus(){focused.push(selector);}});
+  h.run("draft.brand.palette.push('#ffffff','#123ABC')");
+  await h.run("briefAction(briefHost,'make-default:2')");
+  assert.equal(h.run('draft.brand.text_color'), '#123ABC');
+  assert.deepEqual(h.plain('draft.brand.palette'), ['#FFFFFF','#123ABC']);
+  assert.deepEqual(focused, ['#bf-current-default-1']);
+  const html=h.run('MotifBriefFlow.renderBrief(briefHost.vm)');
+  assert.match(html, /id="bf-current-default-1" tabindex="-1"/);
+  assert.doesNotMatch(html, /data-bf-action="make-default:1"/);
+});

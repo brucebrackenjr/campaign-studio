@@ -1029,3 +1029,34 @@ test("a refused Reset and a dropped connection each keep their own recovery advi
     assert.equal(requests.length,2);
   }
 });
+
+test("Retry preview shows progress without losing the focused button or starting a second request", async t => {
+  const {scene, requests, globals} = harness(t);
+  const flags = new Map();
+  const retry = {
+    dataset: {sceneAction:"retry"},
+    setAttribute:(key,value)=>flags.set(key,value),
+    removeAttribute:key=>flags.delete(key),
+  };
+  const text = {textContent:"Previous failure",style:{},getBoundingClientRect:()=>({height:38})};
+  const foot = {querySelector:selector=>selector.includes("status") ? text : retry};
+  globals.document = {activeElement:retry};
+  globals.$ = () => foot;
+  scene.owner.root.querySelector = selector => selector.includes("commit") ? foot : null;
+  delete scene.status;
+  const click = () => scene.click({
+    target:{closest:selector=>selector==="[data-scene-action]" ? retry : null},
+    preventDefault(){},stopPropagation(){},
+  });
+  const first = click();
+  assert.equal(flags.get("aria-busy"),"true");
+  assert.equal(flags.get("aria-disabled"),"true");
+  assert.match(text.textContent,/Retrying preview/);
+  const second = click();
+  assert.equal(requests.length,1);
+  requests[0].reject(new TypeError("Offline"));
+  await Promise.all([first,second,scene.previewWork]);
+  assert.match(text.textContent,/Motif is running/);
+  assert.equal(flags.size,0);
+  assert.equal(globals.document.activeElement,retry);
+});
