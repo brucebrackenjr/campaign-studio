@@ -462,10 +462,14 @@ test("a warm gallery checks only the saved marker and ignores checks for an old 
   });
   context.model.version = "v1";
   visuals.mount(root);
+  visuals.mount(root);
+  await Promise.resolve();
+  assert.equal(reads.length, 1);
   assert.equal(reads[0].url, "/api/motif/campaigns/campaign/preview-version");
   assert.equal(reads[0].cache, "no-store");
   context.model.version = "v2";
   visuals.mount(root);
+  await Promise.resolve();
   reads[0].finish("v3");
   reads[1].finish("v2");
   await new Promise(resolve => setImmediate(resolve));
@@ -476,11 +480,13 @@ test("a warm gallery checks only the saved marker and ignores checks for an old 
   assert.match(advice.textContent, /Reload the page/);
   advice.textContent = "";
   visuals.mount(root);
+  await Promise.resolve();
   assert.equal(reads.length, 3);
   assert.equal(advice.textContent, live.textContent);
   assert.match(advice.textContent, /Reload the page/);
   context.C.id = "other";
   visuals.mount(root);
+  await Promise.resolve();
   reads[3].finish("v2");
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(live.textContent, "");
@@ -504,4 +510,40 @@ test("a known gallery conflict stops queued and repeated stale requests until th
   await assert.rejects(visuals.load(visual("v2"), true).ready);
   assert.equal(sent.length,4);
   assert.ok(sent.at(-1).includes("/composition/v2/"));
+});
+
+test("incoming preview reads wait for a retained document to resume", async () => {
+  const { visuals, context } = cache();
+  assert.equal(visuals.pendingResume, null);
+  context.window.beforeunload({ defaultPrevented: true });
+  const pause = visuals.pendingResume;
+  assert.ok(pause);
+  context.window.pagehide();
+  assert.equal(visuals.pendingResume, pause);
+  context.window.click({ type: "click", isTrusted: true, target: { closest: () => true } });
+  assert.equal(visuals.pendingResume, pause);
+  context.window.pageshow({ persisted: true });
+  await pause;
+  assert.equal(visuals.pendingResume, null);
+});
+
+test("a missing marker leaves cached tiles unverified until the next check", async () => {
+  const { visuals, context } = cache();
+  const advice = {}, live = {};
+  const root = { querySelector: s => s === ".pr-preview-advice" ? advice : null };
+  Object.assign(context, {
+    page: "review", reviewTab: "all", document: { getElementById: () => live }, $$: () => [],
+    studioWorkspace: null, MARKET: { en: "en-US" }, lang: "en",
+    fetch: async () => ({ ok: false, status: 503 }),
+  });
+  context.model.version = "v1";
+  visuals.mount(root);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(advice.textContent, /couldn’t check for changes/);
+  assert.equal(live.textContent, advice.textContent);
+  context.fetch = async () => ({ ok: true, json: async () => ({ version: "v1" }) });
+  context.window.online();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(advice.textContent, "");
+  assert.equal(live.textContent, "");
 });

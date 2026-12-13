@@ -456,6 +456,10 @@
     }
     return {
       render,
+      showPaletteHint(next) {
+        const hint = root.querySelector('.bf-palette + [role="status"]');
+        if (hint) hint.outerHTML = paletteHint(next);
+      },
       preview: previewRequest,
       destroy() {
         dead = true;

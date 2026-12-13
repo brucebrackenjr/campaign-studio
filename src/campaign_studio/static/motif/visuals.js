@@ -10,6 +10,7 @@ const MotifVisuals = (() => {
     warmTimer = null,
     advicePage = null;
   let staleSnapshot = null, updateAdvice = null, checkGallery = null;
+  let uncheckedSnapshot = null, markerCheck = null;
   class StalePreview extends Error {}
   function snapshot() {
     const version = model?.composition_version || model?.version;
@@ -25,19 +26,33 @@ const MotifVisuals = (() => {
   // saved marker in the background, never replacing this tab's work.
   async function checkVersion(identity, campaign, version) {
     if (suspended || !identity || identity !== snapshot() || identity === staleSnapshot) return;
+    // Repainting the same view can mount its gallery more than once.
+    // A later visit or focus event still needs a fresh check.
+    if (markerCheck?.identity === identity) {
+      markerCheck.again = true;
+      return;
+    }
+    const check = markerCheck = { identity, again: false };
+    let saved;
     try {
       const response = await fetch(
         `/api/motif/campaigns/${encodeURIComponent(campaign)}/preview-version`,
         { cache: "no-store" },
       );
-      if (!response.ok) return;
-      const saved = await response.json();
-      if (saved.version && saved.version !== version) markStale(identity);
+      if (response.ok) saved = (await response.json()).version;
     } catch {
       // An unavailable server is not evidence of a different revision.
     }
+    if (check !== markerCheck) return;
+    markerCheck = null;
+    if (identity !== snapshot() || staleSnapshot === identity) return;
+    if (saved && saved !== version) return markStale(identity);
+    uncheckedSnapshot = saved ? null : identity;
+    updateAdvice?.();
+    if (check.again) checkGallery?.();
   }
   window.addEventListener?.("focus", () => checkGallery?.());
+  window.addEventListener?.("online", () => checkGallery?.());
   const staleHint = "This campaign changed. Reload the page to see the latest previews.";
   const limit = 48 * 1024 * 1024;
   function fontKey(product, market, ratio, wording) {
@@ -110,19 +125,25 @@ const MotifVisuals = (() => {
   }
   // A reload cancels in-flight reads. Don't start the rest of the gallery
   // queue from their completion handlers while WebKit tears the page down.
-  let suspended = false, pageHidden = false, pendingUnload = null;
+  let suspended = null, resumeReads, pageHidden = false, pendingUnload = null;
+  function suspend() {
+    suspended ??= new Promise(resolve => { resumeReads = resolve; });
+  }
   function resume() {
     if (!suspended || pageHidden) return;
-    suspended = false;
+    suspended = null;
+    resumeReads();
+    resumeReads = null;
     pendingUnload = null;
     pump();
   }
   window.addEventListener?.("beforeunload", (event) => {
-    suspended = true;
+    suspend();
     pendingUnload = event;
   });
   window.addEventListener?.("pagehide", () => {
-    suspended = pageHidden = true;
+    suspend();
+    pageHidden = true;
     pendingUnload = null;
     clearTimeout(warmTimer);
   });
@@ -255,6 +276,7 @@ const MotifVisuals = (() => {
     advicePage = view;
     const identity = snapshot();
     if (identity !== staleSnapshot) staleSnapshot = null;
+    if (identity !== uncheckedSnapshot) uncheckedSnapshot = null;
     const gallery = advice && page === "review" && reviewTab !== "product";
     function syncAdvice() {
       if (!advice || updateAdvice !== syncAdvice) return;
@@ -262,7 +284,9 @@ const MotifVisuals = (() => {
       const stale = identity && staleSnapshot === identity && identity === snapshot();
       const message = stale ? staleHint :
         scope.querySelector(missing + "[title]")
-          ? "Some previews couldn’t load. Reopen this view to retry." : "";
+          ? "Some previews couldn’t load. Reopen this view to retry."
+          : gallery && identity && identity === uncheckedSnapshot
+            ? "Motif couldn’t check for changes. Reopen this view to check again." : "";
       if (advice.textContent !== message) advice.textContent = message;
       if (live && live.textContent !== message &&
           (message || !scope.querySelector("img[data-visual-url]:not([src])")))
@@ -273,9 +297,11 @@ const MotifVisuals = (() => {
     if (gallery && identity) {
       const campaign = C.id, version = model.composition_version || model.version;
       checkGallery = () => checkVersion(identity, campaign, version);
-      checkGallery();
+      const mounted = checkGallery;
+      // Combine synchronous renders without holding up image decoding.
+      Promise.resolve().then(() => { if (mounted === checkGallery) mounted(); });
     }
-    if (staleSnapshot || advice?.textContent || live?.textContent) syncAdvice();
+    if (staleSnapshot || uncheckedSnapshot || advice?.textContent || live?.textContent) syncAdvice();
     for (const placeholder of $$("img[data-visual-url]", root)) {
       if (
         placeholder.dataset.visualMounted &&
@@ -356,6 +382,6 @@ const MotifVisuals = (() => {
       }, 400);
     }
   }
-  return { image, mount, key, load, fontKey };
+  return { image, mount, key, load, fontKey, get pendingResume() { return suspended; } };
 })();
 window.MotifVisuals = MotifVisuals;

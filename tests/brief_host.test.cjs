@@ -22,7 +22,7 @@ function harness() {
       brand:{name:'Brand',text_color:'#FFFFFF',palette:['#FFFFFF'],logo_path:'Campaigns/Test-12345678/Assets/Products/logo.png',logo_provenance:{}},copy_provenance:{label:'Source',rights:'Rights'},
       markets:{'en-US':{copy:{message:'English',cta:null}},'es-MX':{copy:{message:'Español',cta:null}}},
       products:[{id:'a',name:'Alpha',description:'A',source:{role:'concept'},framing:{},copy_overrides:{}}]},
-    assetURL:ref=>ref ? '/asset':null,markDirty(){},toast(){},$:()=>({focus(){},content:'csrf'}),
+    assetURL:ref=>ref ? '/asset':null,markDirty(){},toast(){},$:()=>({focus(){},scrollIntoView(){},content:'csrf'}),
     api:(url,body,options)=>new Promise((resolve,reject)=>{
       pending.push({url,body,options,resolve,reject});
       requests.emit('submitted');
@@ -36,7 +36,7 @@ function harness() {
   run(readFileSync('src/campaign_studio/static/motif/brief-flow.js','utf8'));
   run(readFileSync('src/campaign_studio/static/motif/brief-host.js','utf8'));
   run(`briefFacts.campaign='292e9e84-eb00-5fdb-87e8-423f5e51fac4';briefFacts.logos.set(draft.brand.logo_path,{width:200,height:80,type:'PNG'});
-    briefHost={owner:'292e9e84-eb00-5fdb-87e8-423f5e51fac4',productId:'a',ratio:'1:1',generation:0,upload:0,dead:false,view:{render(){},preview(request){return requestBriefPreview(briefHost,request)}}};
+    briefHost={owner:'292e9e84-eb00-5fdb-87e8-423f5e51fac4',productId:'a',ratio:'1:1',generation:0,upload:0,dead:false,view:{render(){},showPaletteHint(){},preview(request){return requestBriefPreview(briefHost,request)}}};
     refreshBriefFlow();`);
   return {c,run,pending,timers,waitForRequests,publishSaveState(state){saveState=state;for(const listener of saveListeners)listener(state);},plain:code=>JSON.parse(run('JSON.stringify('+code+')'))};
 }
@@ -1339,12 +1339,92 @@ test('blocked default removal stays in the palette hint and does not submit an e
   const h=harness();
   let writes=0;
   h.c.markDirty=()=>{ writes++; };
+  const revealed=[];
+  h.c.$=selector=>({
+    focus(options) { revealed.push([selector,options.preventScroll]); },
+    scrollIntoView(options) { revealed.push([selector,options.block,options.behavior]); }
+  });
   h.run("draft.brand.palette.push('#123456');refreshBriefFlow()");
   await h.run("briefAction(briefHost,'remove-color:0')");
+  assert.deepEqual(revealed,[
+    ['#brief-root [data-bf-action="remove-color:0"]',true],
+    ['#brief-root .bf-palette + [role="status"]','nearest','instant']
+  ]);
   assert.equal(writes,0);
   assert.deepEqual(h.plain("draft.brand.palette"),['#FFFFFF','#123456']);
   assert.match(h.run("MotifBriefFlow.renderBrief(briefHost.vm)"),/bf-palette-warning[^>]*>Choose a different default/);
   await h.run("briefAction(briefHost,'make-default:1')");
   assert.equal(h.run("briefHost.vm.paletteMessage"),"");
   assert.equal(writes,1);
+});
+
+test('a debounced Campaign preview uses the acknowledged save and skips superseded edits',async()=>{
+  const h=harness();previewView(h);
+  h.publishSaveState({phase:'saving'});
+  h.run("changeBriefField(briefHost,'brandName','First')");
+  const early=h.timers.get(h.run('briefHost.timer'))();
+  h.run("changeBriefField(briefHost,'brandName','Latest')");
+  const latest=h.timers.get(h.run('briefHost.timer'))();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(h.pending.length,0);
+  h.run("model.version='v2'");
+  h.publishSaveState({phase:'dirty'});
+  await Promise.all([early,latest]);
+  await h.waitForRequests(1);
+  assert.equal(h.pending[0].body.version,'v2');
+  assert.equal(h.pending[0].body.brief.brand.name,'Latest');
+  await respondPreview(h,h.pending[0]);await h.run('briefHost.flight');
+  assert.equal(h.pending.length,1);
+});
+
+test('a pending Campaign preview cannot issue reads during page teardown',async()=>{
+  const h=harness();previewView(h);
+  let release,paused;
+  const resumed=new Promise(resolve=>{ release=resolve; });
+  const observed=new Promise(resolve=>{ paused=resolve; });
+  h.c.MotifVisuals={get pendingResume(){paused();return resumed;}};
+  h.run('flushBriefPreview(briefHost)');
+  await observed;
+  assert.equal(h.pending.length,0);
+  h.run("model.version='v2';MotifVisuals={}");
+  release();
+  await h.waitForRequests(1);
+  assert.equal(h.pending[0].body.version,'v2');
+  await respondPreview(h,h.pending[0]);await h.run('briefHost.flight');
+  assert.equal(h.pending.length,1);
+  assert.equal(h.run('briefHost.vm.preview.phase'),'ready');
+});
+
+test('a restored raw color and a directly typed default offer their respective actions', async () => {
+  const h = harness();
+  h.run("projectBuffers.form_drafts.fields={'brief/brand/en':{'text-color':'#61177c'}};refreshBriefFlow()");
+  const render = () => h.run('MotifBriefFlow.renderBrief(briefViewModel(briefHost))');
+  assert.equal(h.run('draft.brand.text_color'), '#FFFFFF');
+  assert.match(render(), /Add and use as default/);
+  await h.run("briefAction(briefHost,'add-default')");
+  assert.equal(h.run('draft.brand.text_color'), '#61177C');
+  assert.ok(h.plain("draft.brand.palette").includes("#61177C"));
+  h.run("changeBriefField(briefHost,'defaultColor','223344')");
+  assert.match(render(), /Add to palette/);
+  assert.doesNotMatch(render(), /Add and use as default/);
+});
+
+test('blocked removal explains itself while a Campaign preview is still loading', async () => {
+  const h = harness();
+  h.run("draft.brand.palette.push('#123456')");
+  const view = previewView(h);
+  const hint = {};
+  const query = h.c.root.querySelector;
+  h.c.root.querySelector = selector => selector === '.bf-palette + [role="status"]' ? hint : query(selector);
+  h.run('flushBriefPreview(briefHost)');
+  await h.waitForRequests(1);
+  const prior = view.renders();
+  await h.run("briefAction(briefHost,'remove-color:0')");
+  assert.match(hint.outerHTML, /Choose a different default/);
+  assert.equal(view.renders(), prior);
+  await respondPreview(h, h.pending[0]);
+  await h.run('briefHost.flight');
+  assert.equal(h.pending.length, 1);
+  assert.equal(h.run('briefHost.vm.preview.phase'), 'ready');
+  assert.match(h.run('briefHost.vm.paletteMessage'), /Choose a different default/);
 });

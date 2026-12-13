@@ -98,6 +98,11 @@ img[data-visual-url]:not([src]) { opacity:0 }
   font:600 12px/1.2 Noto,Arial,sans-serif; color:#526049; overflow-wrap:anywhere;
 }
 
+/* The old version cannot supply a missing tile. A new view alone will not help. */
+:where(div, span, button):has(> img[data-visual-url]:not([src])[data-preview-stale])::after {
+  content:"Reload page";
+}
+
 /* Show which action will run when the pending Production estimate finishes.
    Keep the label, button width, and keyboard focus in place. */
 button[data-estimate-wait] { position:relative; cursor:progress }

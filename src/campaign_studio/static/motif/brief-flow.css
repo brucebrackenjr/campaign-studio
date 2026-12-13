@@ -580,11 +580,20 @@
   font-size: 12px;
   font-weight: 650;
 }
+.bf-palette + [role="status"] {
+  scroll-margin-block-end: 8px;
+}
 .bf-palette-hint {
   font-size: 10px;
   color: var(--bf-muted);
   line-height: 1.5;
   margin: 9px 0 0;
+}
+@media (max-width: 480px) {
+  .bf-palette-hint {
+    /* Reserve the same two lines for color guidance and removal feedback. */
+    min-height: 2lh;
+  }
 }
 .bf-palette-hint.bf-palette-warning {
   color: #863923;

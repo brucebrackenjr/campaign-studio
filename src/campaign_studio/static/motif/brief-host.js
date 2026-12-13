@@ -166,6 +166,7 @@ function destroyBriefFlow() {
   clearTimeout(briefHost.timer);
   briefHost.saveView?.destroy();
   briefHost.root?.removeEventListener("focusout", briefHost.copyBlur);
+  briefHost.root?.removeEventListener("focusin", briefHost.paletteFocus);
   briefHost.view.destroy();
   briefHost = null;
 }
@@ -178,6 +179,12 @@ function mountBriefFlow() {
   context.root = $("#brief-root");
   context.copyBlur = event => scheduleCampaignCopyBlur(context, event);
   context.root.addEventListener("focusout", context.copyBlur);
+  context.paletteFocus = event => {
+    if (context.rendering || !context.paletteMessage ||
+        event.target.closest('.bf-palette, .bf-palette-head, .bf-palette + [role="status"]')) return;
+    clearPaletteNotice(context);
+  };
+  context.root.addEventListener("focusin", context.paletteFocus);
   context.view = MotifBriefFlow.mount(context.root, {
     onField: (key, value, meta) => changeBriefField(context, key, value, meta),
     onAction: action => briefAction(context, action).catch(error => toast(error.message)),
@@ -227,12 +234,9 @@ function refreshBriefFlow(context = briefHost, { factsOnly = false } = {}) {
       context.metadataChanged = true;
       return;
     }
-    if (!context.flight) {
-      context.vm = next;
-      renderBriefModel(context);
-      return;
-    }
-    next.preview = briefViewModel(context).preview;
+    context.vm = next;
+    renderBriefModel(context);
+    return;
   }
   context.previewSignature = signature;
   context.generation++;
@@ -241,7 +245,13 @@ function refreshBriefFlow(context = briefHost, { factsOnly = false } = {}) {
   renderBriefModel(context);
   if (!briefPreviewPaused() && ["brand", "copy"].includes(tab) && (context.vm.preview.phase === "pending" ||
       (tab === "brand" && currentBriefValue().brand.logo_path && !context.vm.logo)))
-    context.timer = setTimeout(() => flushBriefPreview(context), 120);
+    context.timer = setTimeout(async () => {
+      // A save already in flight can retire the version we would read.
+      // Don't wait for the typing delay or start a save just for a preview.
+      const generation = context.generation;
+      if (getSaveState()?.phase === "saving") await waitForBriefSaveReceipt(context);
+      if (generation === context.generation) flushBriefPreview(context);
+    }, 120);
 }
 async function refreshBriefSources(version, savedBrief) {
   const owner = model, authored = draft;
@@ -373,6 +383,13 @@ async function requestBriefPreview(context, request) {
   for (;;) {
     body = { ...request.body, version: model.version };
     expected = await briefRequestDigest(body);
+    // A digest or a delayed save can finish during navigation. WebKit rejects
+    // new fetches from the departing page, even when the error is caught.
+    const resume = window.MotifVisuals?.pendingResume;
+    if (resume) {
+      await resume;
+      if (current() && body.version !== model.version) continue;
+    }
     if (!current()) throw Error("Superseded preview");
     try {
       result = await api(`/api/motif/campaigns/${encodeURIComponent(context.owner)}/brief-preview`, body);
@@ -662,6 +679,17 @@ function setBriefPalette(values) {
   draft.brand.palette = values;
   rememberBriefField("brand-palette", values.join(","));
 }
+function clearPaletteNotice(context) {
+  if (!context.paletteMessage) return;
+  context.paletteMessage = "";
+  context.paletteTarget = null;
+  showPaletteNotice(context);
+}
+function showPaletteNotice(context) {
+  const { paletteMessage, paletteAction } = briefViewModel(context);
+  Object.assign(context.vm, { paletteMessage, paletteAction });
+  context.view.showPaletteHint(context.vm);
+}
 async function briefAction(context, action) {
   if (!ownsBrief(context)) return;
   if (typeof brandUpdating !== "undefined" && brandUpdating) return;
@@ -680,6 +708,7 @@ async function briefAction(context, action) {
   }
   if (verb === "tab") {
     if (arg !== "brand" && typeof guardBrandNavigation === "function" && guardBrandNavigation({ kind: "tab", target: arg })) return;
+    clearPaletteNotice(context);
     tab = arg; refreshBriefFlow(context); return;
   }
   if (verb === "language") { lang = arg === "es-MX" ? "es" : "en"; refreshBriefFlow(context); return; }
@@ -725,10 +754,13 @@ async function briefAction(context, action) {
     else if (color === vm.color) context.paletteMessage = "Choose a different default before removing this color.";
     else if (use) { context.paletteMessage = `${briefTargetLabel(use)} uses ${color}. Change that block in Studio before removing its color.`; context.paletteTarget = use; }
     if (context.paletteMessage) {
-      // A rejected removal is guidance only. Keep the palette and save
-      // queue intact, and leave the user at the affected color.
-      refreshBriefFlow(context);
+      // A preview may still be decoding. Update only the explanation
+      // so the user gets a response without replacing that preview.
+      showPaletteNotice(context);
       $(`#brief-root [data-bf-action="remove-color:${index}"]`)?.focus({ preventScroll: true });
+      // The focused control can be visible at the bottom edge while the
+      // reason for keeping the color is still below the fold.
+      $('#brief-root .bf-palette + [role="status"]')?.scrollIntoView({ block: "nearest", behavior: "instant" });
       return;
     }
     setBriefPalette(vm.palette.filter((_entry, i) => i !== index));
