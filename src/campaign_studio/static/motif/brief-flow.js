@@ -304,6 +304,10 @@
           selectFile();
           return;
         }
+        // WebKit leaves focus on the page for pointer clicks. Give the
+        // dialog a return target just as keyboard activation does.
+        if (/^(?:add-product$|edit-product:|source:)/.test(el.dataset.bfAction))
+          el.focus({ preventScroll: true });
         onAction?.(el.dataset.bfAction);
       },
       opts,

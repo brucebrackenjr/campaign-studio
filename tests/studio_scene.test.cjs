@@ -1269,7 +1269,7 @@ test("a stale Studio preview offers Refresh instead of repeatedly reading the re
 });
 
 test("an unresolved receipt owns the recovery message and retries before new layout work", async (t) => {
-  const { scene, requests, messages, acknowledge, phases } = harness(t);
+  const { scene, requests, messages, acknowledge, phases, timers } = harness(t);
   scene.state.values.message = "First edit";
   const lost = scene.queue.flush(); await tick();
   requests[0].reject(Object.assign(new Error("Unavailable"), {status: 503}));
@@ -1287,9 +1287,24 @@ test("an unresolved receipt owns the recovery message and retries before new lay
   assert.deepEqual(requests[2].request, requests[0].request);
   assert.match(requests[2].path, /scene\/save$/);
   delete scene.state.pendingTextReset;
-  scene.owner.root.querySelector = key => key === ".ws-control-footer.is-stale" ? {} : null;
+  const announcements = [];
+  const progress = {
+    get textContent() { return announcements.at(-1) || ""; },
+    set textContent(value) { announcements.push(value); },
+  };
+  scene.owner.root.querySelector = key => key === ".ws-control-footer.is-stale" ? {}
+    : key === "[data-preview-wait]" ? progress : null;
   acknowledge(2, "v2"); await retry;
-  assert.equal(messages.at(-1).message, "Updating preview…");
+  assert.equal(messages.at(-1).message, "");
+  assert.equal(progress.textContent, "Updating preview…");
+  const refresh = [...timers.values()][0](); await tick();
+  [...timers.values()].at(-1)();
+  assert.equal(messages.at(-1).message, "");
+  assert.deepEqual(announcements, ["Updating preview…"]);
+  scene.resource = async () => ({});
+  requests[3].resolve({source:{},logo:null,text_blocks:{},findings:[]});
+  await refresh;
+  assert.equal(progress.textContent, "");
   assert.equal(scene.queue.state().pending, false);
   assert.equal(scene.rejectedPreviewVersion, null);
 });

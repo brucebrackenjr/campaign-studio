@@ -410,8 +410,13 @@ class StudioScene {
     if (!this.rejectedPreviewVersion || this.rejectedPreviewVersion ===
         (model.composition_version || model.version)) return;
     this.rejectedPreviewVersion = null;
-    if (this.owner.root.querySelector?.(".ws-control-footer.is-stale"))
-      this.status("Updating preview…");
+    if (this.owner.root.querySelector?.(".ws-control-footer.is-stale")) {
+      // The confirmed save ends the warning. Use the same progress element
+      // as a slow preview, even before its delay has elapsed.
+      this.status("");
+      const progress = this.owner.root.querySelector("[data-preview-wait]");
+      if (progress) progress.textContent = "Updating preview…";
+    }
     this.schedulePreview();
   }
   acceptsProduction(result) {
@@ -470,7 +475,7 @@ class StudioScene {
     }
     const progress = this.owner.root.querySelector?.("[data-preview-wait]");
     const wait = !retry && progress && setTimeout(() => {
-      if (this.current() && !this.queue?.state().error)
+      if (this.current() && !this.queue?.state().error && !progress.textContent)
         progress.textContent = "Updating preview…";
     }, 650);
     this.retryIfBusy = false;

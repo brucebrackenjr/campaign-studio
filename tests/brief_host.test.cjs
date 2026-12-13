@@ -587,6 +587,22 @@ test('used-color remedy opens the captured text target without changing raw work
   assert.deepEqual(h.plain('({draft, buffers:projectBuffers})'),before);
 });
 
+test('Campaign product dialogs capture the exact return button even when a click leaves focus on the page', () => {
+  const h = harness(), events = {}, order = [];
+  h.c.AbortController = AbortController;
+  h.c.root = { addEventListener(name, handler) { events[name] = handler; } };
+  h.c.onAction = action => order.push(action);
+  h.run('MotifBriefFlow.mount(root,{onAction})');
+  for (const action of ['edit-product:two', 'source:two', 'add-product', 'make-default:1']) {
+    const button = {
+      dataset: {bfAction: action},
+      focus(options) { assert.equal(options.preventScroll, true); order.push('focus'); },
+    };
+    events.click({target: {closest: () => button}, preventDefault() {}, stopPropagation() {}});
+  }
+  assert.deepEqual(order, ['focus', 'edit-product:two', 'focus', 'source:two', 'focus', 'add-product', 'make-default:1']);
+});
+
 test('color blur preserves an explicit action until click, while ordinary blur still commits', async () => {
   const h = harness(), events = {}, commits = [];
   h.c.AbortController = AbortController;
