@@ -1,5 +1,5 @@
 /* Uses accepted Motif fonts and colors. Tools LEFT; canvas CENTER; controls RIGHT. */
-.ws-workspace{height:calc(100dvh - 64px);min-height:600px;padding:18px 32px 24px;display:grid;grid-template-rows:68px minmax(0,1fr);gap:14px;color:#283129;font:14px/1.5 Noto,Arial,sans-serif;box-sizing:border-box}
+.ws-workspace{height:calc(100dvh - 64px);min-height:600px;padding:18px 32px 24px;display:grid;grid-template-rows:minmax(68px,auto) minmax(0,1fr);gap:14px;color:#283129;font:14px/1.5 Noto,Arial,sans-serif;box-sizing:border-box}
 .ws-workspace *{box-sizing:border-box}
 .ws-workspace h1,.ws-workspace h2,.ws-workspace p{margin:0}
 .ws-workspace button,.ws-workspace input,.ws-workspace textarea,.ws-workspace select{font:inherit;color:inherit;border-radius:4px}
@@ -62,7 +62,7 @@
 .ws-range input:disabled{accent-color:#aaa;opacity:.45}
 .ws-safety{display:flex;align-items:center;gap:9px;background:#edf1e5;border:1px solid #c6d0b9;padding:9px 10px;min-height:38px;font-size:12px;margin:12px 0}
 .ws-safety input{accent-color:#d83f2b;width:16px;height:16px}
-@media(max-height:820px){.ws-workspace{padding-top:12px;padding-bottom:16px;grid-template-rows:62px minmax(0,1fr);gap:12px}.ws-controls-heading{padding:10px 14px 8px}.ws-control-body{padding:10px 14px}.ws-field{margin-bottom:9px}.ws-control-rule{margin:14px 0}.ws-field textarea{min-height:62px}.ws-controls-heading h2{font-size:27px}.ws-control-footer{padding:10px 12px}.ws-center{grid-template-rows:minmax(0,1fr) 72px;gap:10px}.ws-thumb{width:48px;height:48px}}
+@media(max-height:820px){.ws-workspace{padding-top:12px;padding-bottom:16px;grid-template-rows:minmax(62px,auto) minmax(0,1fr);gap:12px}.ws-controls-heading{padding:10px 14px 8px}.ws-control-body{padding:10px 14px}.ws-field{margin-bottom:9px}.ws-control-rule{margin:14px 0}.ws-field textarea{min-height:62px}.ws-controls-heading h2{font-size:27px}.ws-control-footer{padding:10px 12px}.ws-center{grid-template-rows:minmax(0,1fr) 72px;gap:10px}.ws-thumb{width:48px;height:48px}}
 @media(max-width:1380px){.ws-layout{grid-template-columns:146px minmax(0,1fr) 280px;gap:16px}.ws-tools button{padding:12px 8px}.ws-formats button{min-width:130px;padding:7px 10px}.ws-formats button[aria-pressed=true]{padding:6px 9px}}
 @media(max-width:1100px){
   .ws-workspace{padding-inline:16px}
@@ -80,8 +80,8 @@
   .ws-heading h1{font-size:29px}
   .ws-tools button{padding-inline:5px;gap:6px}
   .ws-formats{gap:6px}
-  .ws-formats button{gap:4px;padding:5px 4px}
-  .ws-formats button[aria-pressed=true]{padding:4px 3px}
+  .ws-formats button{gap:9px;padding:5px 6px}
+  .ws-formats button[aria-pressed=true]{padding:4px 5px}
   .ws-thumb{width:32px;height:32px}
 }
 @media(max-width:900px),(max-height:700px){.ws-tools small{display:none}}

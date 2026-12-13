@@ -35,7 +35,7 @@ function shell(content, showCampaign = !!draft) {
           )
           .join("")}</nav>`
       : ""
-  }<main id="main" class="${["production", "review"].includes(page) ? "pr-surface" : ""}" tabindex="-1"><div id="project-save-recovery"></div>${content}</main>
+  }<main id="main" class="${["production", "review"].includes(page) ? "pr-surface" : ""}" tabindex="-1">${focused ? "" : '<div id="campaign-open-notice" role="status" aria-atomic="true"></div>'}<div id="project-save-recovery"></div>${content}</main>
 ${
   focused
     ? ""

@@ -97,7 +97,7 @@ async function browserNavigation(event) {
         retainHandoffView();
       }
     }
-  } catch (error) { toast(error.message); }
+  } catch (error) { toast(error.message, error.campaignOpen); }
   finally { navigationBusy = false; }
 }
 window.addEventListener("popstate", browserNavigation);

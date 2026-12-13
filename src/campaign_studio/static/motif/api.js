@@ -382,8 +382,10 @@ async function openCampaign(id, target = null, gallery = null, handoff = null, a
     model?.value?.campaign_id !== previous?.value?.campaign_id ||
     (previous?.value?.campaign_id === id && model !== previous);
   const notice = editor?.root?.querySelector(".ws-notice");
-  if (notice?.classList.contains("is-opening")) clearToast();
-  const destination = notice && saved.find(item => item.id === id)?.name;
+  // Remove the previous failure on retry, even when a fast open never
+  // reaches the delayed progress message.
+  clearToast();
+  const destination = saved.find(item => item.id === id)?.name;
   const message = destination ? `Opening ${destination}…` : "Opening campaign…";
   const delay = notice && setTimeout(() => {
     if (superseded()) return;
@@ -400,6 +402,7 @@ async function openCampaign(id, target = null, gallery = null, handoff = null, a
       await refreshCatalog();
       if (page === "library") render();
     }
+    error.campaignOpen = true;
     if (destination) error.message = `Couldn’t open ${destination}. ${error.message}`;
     throw error;
   } finally {

@@ -175,11 +175,17 @@ function chooseEditorFormat({ product, format, replacement = false, canApply, is
   });
 }
 let toastTimer;
-function toast(message) {
+function toast(message, campaignOpen = false) {
   clearToast();
   const inline = studioWorkspace?.root?.querySelector(".ws-notice");
+  const opening = campaignOpen && $("#campaign-open-notice");
   if (inline) inline.textContent = message;
-  else {
+  else if (opening) {
+    opening.textContent = message;
+    const bounds = opening.getBoundingClientRect();
+    if (bounds.top < 0 || bounds.bottom > window.innerHeight)
+      opening.scrollIntoView({ block: "nearest" });
+  } else {
     $("#toast").textContent = message;
     $("#toast").classList.add("show");
   }
@@ -215,6 +221,8 @@ function creationFeedback(message) {
 }
 function clearToast() {
   clearTimeout(toastTimer);
+  const opening = $("#campaign-open-notice");
+  if (opening) opening.textContent = "";
   const inline = studioWorkspace?.root?.querySelector(".ws-notice");
   if (inline) {
     inline.textContent = "";
@@ -1802,7 +1810,7 @@ async function dispatchAction(data) {
       }
       if (["create", "doImport"].includes(action) && ["new", "import"].includes(modal))
         creationFeedback(error.message);
-      else toast(error.message);
+      else toast(error.message, error.campaignOpen);
     }
   } finally {
     for (const button of waiting) button.disabled = false;

@@ -1,6 +1,6 @@
 # Motif v0.4.2 – Studio and campaign refinements
 
-- Studio fits all three format buttons in shorter windows, including 980 × 690. If a campaign takes a moment to open, Studio shows its name. A failed switch leaves the current canvas usable and keeps the error clear of the format buttons.
+- Studio fits all three format buttons in shorter windows, including 980 × 690. If a campaign takes a moment to open, Studio shows its name. A failed switch leaves the current canvas usable and keeps the error clear of the format buttons. Retrying clears the error immediately. Switching formats keeps Headline or Call to action selected.
 - If Production updates an estimate while you reopen a campaign, Motif checks the campaign and its status again. If a direct link still fails, focus moves to **Reload**. You can also open the Workbench.
 - Opening a product and closing it without edits preserves its description and separate image instructions in Campaign and Production. Editing the credit keeps both intact.
 - When you open the product editor with the mouse and switch to the keyboard, you can see which button has focus. Switching image sources keeps focus on the selected option. When you close the editor, focus returns to the product button you used to open it and stays there if a replacement photo loads.

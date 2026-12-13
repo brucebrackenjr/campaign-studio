@@ -48,7 +48,6 @@ function harness() {
             this.removed = true;
           },
           add() {},
-          contains() { return false; },
         },
         textContent: "",
         childNodes: [],
@@ -812,6 +811,24 @@ test("Studio messages leave the format controls clear and expire with the normal
   assert.equal(global.textContent, "");
 });
 
+test("campaign failures name the requested project outside Studio and clear as soon as retry starts", async () => {
+  const h = harness(), error = h.get("#campaign-open-notice");
+  error.getBoundingClientRect = () => ({top: 120, bottom: 160});
+  const id = "62220994-1d32-5713-80d2-ac0b6ff0baf3";
+  h.run(`saved=[{id:'${id}',name:"Winter"}]; toast=realToast`);
+  const open = () => h.run(`openCampaign('${id}', 'production')`);
+  const first = open();
+  h.pending.shift().reject(new Error("Try again."));
+  await first.catch(e => h.context.realToast(e.message, e.campaignOpen));
+  assert.equal(error.textContent, "Couldn’t open Winter. Try again.");
+  assert.equal(h.get("#toast").textContent, "");
+  const retry = open();
+  assert.equal(error.textContent, "");
+  h.pending.shift().resolve(campaign(null, id));
+  await retry;
+  assert.equal(error.textContent, "");
+});
+
 test("a failed campaign switch keeps the current Studio tool until a clean handoff", async () => {
   const other = "62220994-1d32-5713-80d2-ac0b6ff0baf3";
   for (const outcome of ["failed", "blocked", "success", "replaced"]) {
@@ -826,6 +843,7 @@ test("a failed campaign switch keeps the current Studio tool until a clean hando
       h.context.studioWorkspace = null;
       return true;
     };
+    h.get(".ws-notice").textContent = "Last attempt failed";
     const opening = h.run(`openCampaign('${other}', 'production')`);
     assert.equal(closed, 0);
     assert.equal(attempts, 0);

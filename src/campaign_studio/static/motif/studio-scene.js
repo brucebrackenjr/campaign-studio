@@ -9,7 +9,7 @@ class StudioScene {
     this.events = new AbortController();
     this.layers = null;
     this.blocks = {};
-    this.selected = "message";
+    this.selected = owner.textBlock || "message";
     this.ready = false;
     this.closed = false;
     this.previewTimer = null;
@@ -699,7 +699,8 @@ class StudioScene {
     if (leaveMarking) this.marking = false;
     this.owner.mode = mode;
     modal = mode === "framing" ? "frame" : mode;
-    if (block) this.selected = block;
+    // The product visit outlives each individual format's scene.
+    if (block) this.owner.textBlock = this.selected = block;
     for (const button of $$("[data-ws-mode]", this.owner.root))
       button.setAttribute(
         "aria-pressed",
