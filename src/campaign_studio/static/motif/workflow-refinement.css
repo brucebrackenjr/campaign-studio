@@ -65,6 +65,17 @@
 /* A decoded thumbnail can replace its placeholder during a click.
    Keep the pointer on the stable control throughout the press. */
 button img[data-visual-url] { pointer-events:none }
+/* Keep the image's accessible name, hit area, and layout during loading.
+   A failed request gets a visible label instead of the broken-image icon. */
+img[data-visual-url]:not([src]) { opacity:0 }
+:where(div, span, button):has(> img[data-visual-url]:not([src])[title]) {
+  position:relative;
+}
+:where(div, span, button):has(> img[data-visual-url]:not([src])[title])::after {
+  content:"Preview unavailable"; position:absolute; inset:0; padding:3px;
+  display:grid; place-items:center; text-align:center; pointer-events:none;
+  font:600 12px/1.2 Noto,Arial,sans-serif; color:#526049; overflow-wrap:anywhere;
+}
 
 /* Show which action will run when the pending Production estimate finishes.
    Keep the label, button width, and keyboard focus in place. */

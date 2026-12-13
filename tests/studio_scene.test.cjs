@@ -989,3 +989,24 @@ test("a successful save repairs a disconnected preview and clears its stale noti
   assert.equal(scene.previewError,null);
   assert.equal(messages.at(-1).message,"");
 });
+
+test("an expanded retry footer keeps a previously visible Reset in view", t => {
+  const {scene, globals} = harness(t);
+  const footer = { hidden:false };
+  const reset = {getBoundingClientRect: () => ({top:470,bottom:517})};
+  const panel = {
+    querySelector: () => reset, scrollHeight:480, scrollTop:190,
+    getBoundingClientRect: () => ({top:240,bottom:527}), contains: () => true,
+  };
+  globals.$ = () => footer;
+  globals.esc = String;
+  globals.document = {activeElement:reset};
+  scene.owner.root.querySelector = () => panel;
+  delete scene.status;
+  scene.status("Preview unavailable",true);
+  assert.equal(panel.scrollTop,480);
+  panel.scrollTop = 27;
+  globals.document.activeElement = {};
+  scene.status("Still unavailable",true);
+  assert.equal(panel.scrollTop,27);
+});

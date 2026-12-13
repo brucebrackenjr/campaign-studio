@@ -700,17 +700,22 @@
   font-weight: 650;
   color: #43553d;
 }
-/* Hold the photo in place as the two-line contrast hint appears or clears. */
+/* Reserve exactly the height of the longest hint at this width and font size. */
 .bf-contrast-space {
-  min-height: 2.8em;
-  font-size: 13px;
-  margin-bottom: 8px;
-}
-.bf-contrast-hint:empty { display: none; }
-.bf-contrast-hint {
+  display: grid;
   font-weight: 650;
   font-size: 13px;
   line-height: 1.4;
+  margin-bottom: 8px;
+}
+.bf-contrast-space::before {
+  content: attr(data-measure);
+  grid-area: 1 / 1;
+  visibility: hidden;
+}
+.bf-contrast-hint:empty { display: none; }
+.bf-contrast-hint {
+  grid-area: 1 / 1;
   color: #79400e;
 }
 .bf-preview-busy {

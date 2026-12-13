@@ -71,7 +71,7 @@
   }
   function preview(v) {
     const p = v.products.find((p) => p.id === v.productId);
-    return `<aside class="bf-preview ${v.preview?.note ? "bf-preview-noted" : ""}" aria-label="Product Preview"><div class="bf-preview-label"><strong>Product Preview</strong>${v.tab === "brand" ? marketSelect(v) : `<span>${languages[v.language]}</span>`}</div><div class="bf-preview-target"><select data-bf-field="previewProduct" aria-label="Preview product">${v.products.map((p) => `<option value="${esc(p.id)}" ${p.id === v.productId ? "selected" : ""}>${esc(p.name)}</option>`).join("") || '<option value="">No product selected</option>'}</select><div class="bf-formats" role="group" aria-label="Preview format">${["1:1", "9:16", "16:9"].map((r) => `<button type="button" data-bf-action="format:${r}" aria-label="Preview ${r}" aria-pressed="${v.ratio === r}">${r}</button>`).join("")}</div></div><div class="bf-contrast-space"><div class="bf-contrast-hint" role="status" data-bf-contrast>${previewContrast(v.preview)}</div></div><div class="bf-preview-stage" data-bf-preview-stage>${previewStage(v.preview)}</div><div class="bf-preview-caption" data-bf-preview-caption>${previewCaption(v)}</div>${v.tab === "brand" && v.customPreviewColors ? `<p class="bf-hint">This image uses custom text colors. ${button("Use default for this image", "use-preview-default", "bf-small bf-quiet")}</p>` : ""}</aside>`;
+    return `<aside class="bf-preview ${v.preview?.note ? "bf-preview-noted" : ""}" aria-label="Product Preview"><div class="bf-preview-label"><strong>Product Preview</strong>${v.tab === "brand" ? marketSelect(v) : `<span>${languages[v.language]}</span>`}</div><div class="bf-preview-target"><select data-bf-field="previewProduct" aria-label="Preview product">${v.products.map((p) => `<option value="${esc(p.id)}" ${p.id === v.productId ? "selected" : ""}>${esc(p.name)}</option>`).join("") || '<option value="">No product selected</option>'}</select><div class="bf-formats" role="group" aria-label="Preview format">${["1:1", "9:16", "16:9"].map((r) => `<button type="button" data-bf-action="format:${r}" aria-label="Preview ${r}" aria-pressed="${v.ratio === r}">${r}</button>`).join("")}</div></div><div class="bf-contrast-space" data-measure="${esc(contrastAdvice(["message", "cta"]))}"><div class="bf-contrast-hint" role="status" data-bf-contrast>${previewContrast(v.preview)}</div></div><div class="bf-preview-stage" data-bf-preview-stage>${previewStage(v.preview)}</div><div class="bf-preview-caption" data-bf-preview-caption>${previewCaption(v)}</div>${v.tab === "brand" && v.customPreviewColors ? `<p class="bf-hint">This image uses custom text colors. ${button("Use default for this image", "use-preview-default", "bf-small bf-quiet")}</p>` : ""}</aside>`;
   }
   function previewStage(p) {
     if (["ready", "source"].includes(p?.phase) && p.url)
@@ -98,7 +98,9 @@
   }
   function previewContrast(pv) {
     const low = pv?.phase === "ready" && pv.kind === "composition" && pv.lowContrast;
-    if (!low?.length) return "";
+    return low?.length ? contrastAdvice(low) : "";
+  }
+  function contrastAdvice(low) {
     const subject = low.length > 1 ? "The headline and call to action blend"
       : low[0] === "cta" ? "The call to action blends" : "The headline blends";
     return subject + " into the photo. Try another text color or move the text in Studio.";
@@ -397,7 +399,7 @@
       const hint = root.querySelector("[data-bf-contrast]");
       try {
         let result = await onPreview(request), im, layers;
-        for (let attempt = 0; ; attempt++) {
+        for (;;) {
           if (dead || mine !== sequence) return;
           if (result.identity !== identity) throw Error("Preview identity mismatch");
           try {
@@ -414,10 +416,9 @@
             break;
           } catch (error) {
             if (dead || mine !== sequence) return;
-            if (attempt || result.version === undefined) throw error;
-            // Keep the current visual mounted. The host permits this single
-            // retry only if our own save expired the first image's URL.
-            result = await onPreview({ ...request, expiredVersion: result.version });
+            if (result.version === undefined) throw error;
+            // The host checks the save receipt and remaining reads.
+            result = await onPreview({ ...request, expiredVersion: result.version, refreshes: result.refreshes });
           }
         }
         if (dead || mine !== sequence) return;

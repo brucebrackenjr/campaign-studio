@@ -337,7 +337,7 @@ async function waitForBriefSaveReceipt(context) {
   await new Promise(resolve => {
     let unsubscribe, settled = false;
     unsubscribe = subscribeSaveState(state => {
-      if (state.phase === "saving") return;
+      if (state?.phase === "saving") return;
       settled = true;
       unsubscribe?.();
       resolve();
@@ -348,26 +348,30 @@ async function waitForBriefSaveReceipt(context) {
 async function requestBriefPreview(context, request) {
   const current = () => ownsBrief(context) && request.identity.generation === context.generation;
   if (!current()) throw Error("Superseded preview");
-  // A decoded-image failure may be an expired URL after our own autosave.
-  // Only a newer token already acknowledged by this tab permits another read.
-  if (request.expiredVersion !== undefined && request.expiredVersion === model.version) {
-    await waitForBriefSaveReceipt(context);
-    if (!current()) throw Error("Superseded preview");
-    if (request.expiredVersion === model.version) throw Error("Preview image could not be loaded");
+  // The previous edit and the current edit can both save while the same
+  // preview is loading. Share a limit across the render and its image URLs.
+  // Only a save acknowledged in this tab permits a fresh read.
+  let refreshes = request.refreshes ?? 0;
+  async function advance(version, error) {
+    if (refreshes >= 2 || !current()) throw error;
+    if (version === model.version) await waitForBriefSaveReceipt(context);
+    if (!current() || version === model.version) throw error;
+    refreshes++;
   }
-  let body = { ...request.body, version: model.version };
-  let expected = await briefRequestDigest(body), result;
-  try {
-    result = await api(`/api/motif/campaigns/${encodeURIComponent(context.owner)}/brief-preview`, body);
-  } catch (error) {
-    // Only this tab's acknowledged save can advance the token. An external
-    // stale save remains an error; a read never adopts another tab's document.
-    if (!current() || error.status !== 409) throw error;
-    if (body.version === model.version) await waitForBriefSaveReceipt(context);
-    if (!current() || body.version === model.version) throw error;
-    body = { ...body, version: model.version };
+  if (request.expiredVersion !== undefined)
+    await advance(request.expiredVersion, Error("Preview image could not be loaded"));
+  let body, expected, result;
+  for (;;) {
+    body = { ...request.body, version: model.version };
     expected = await briefRequestDigest(body);
-    result = await api(`/api/motif/campaigns/${encodeURIComponent(context.owner)}/brief-preview`, body);
+    if (!current()) throw Error("Superseded preview");
+    try {
+      result = await api(`/api/motif/campaigns/${encodeURIComponent(context.owner)}/brief-preview`, body);
+      break;
+    } catch (error) {
+      if (error.status !== 409 || error.code !== "stale_brief") throw error;
+      await advance(body.version, error);
+    }
   }
   if (!current()) throw Error("Superseded preview");
   if (result.request_digest !== expected || result.target.campaign_id !== context.owner ||
@@ -391,7 +395,7 @@ async function requestBriefPreview(context, request) {
   }
   context.fitted = result.fitted_outputs.length ? `Resized to fit · ${result.fitted_outputs.length} ${result.fitted_outputs.length === 1 ? "image" : "images"}` : "";
   return { identity: request.identity, url: result.image.url, kind: result.kind, layers: result.layers,
-    layerKey: briefPreviewLayerKey(context), version: body.version,
+    layerKey: briefPreviewLayerKey(context), version: body.version, refreshes,
     lowContrast: result.low_contrast,
     alt: `Current Brief · ${briefTargetLabel({ name: request.body.brief.products.find(p => p.id === request.body.product_id)?.name, market: request.body.market, ratio: request.body.ratio })}`,
     note: context.fitted || undefined };

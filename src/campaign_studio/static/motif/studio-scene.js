@@ -257,7 +257,7 @@ class StudioScene {
       const original = $('meta[name="campaign-workspace-name"]')?.content;
       throw Object.assign(new Error(
         "The workspace changed. Keep this tab open. Restart Motif with the original data folder, then try again." +
-        (original ? ` Original folder: ${original}` : ""),
+        (original ? `\nOriginal folder: ${original}` : ""),
       ), { code: "workspace_changed" });
     }
     $('meta[name="campaign-token"]').content = session.token;
@@ -519,12 +519,12 @@ class StudioScene {
   status(message, retry = false) {
     if (!this.current()) return;
     const foot = $('[data-ws-slot="commit"]', this.owner.root);
-    // A failure takes space from the scrollable tool panel. Keep a previously
-    // visible Reset button reachable when the recovery action appears.
+    // The footer can grow again when a second preview attempt fails.
+    // Keep a visible Reset in view without scrolling away from a field.
     const controls = this.owner.root.querySelector?.(".ws-control-body");
     const reset = controls?.querySelector('[data-scene-action="reset-text"]');
-    const keepReset = message && foot.hidden && reset &&
-      reset.getBoundingClientRect().bottom <= controls.getBoundingClientRect().bottom;
+    const keepReset = message && reset &&
+      reset.getBoundingClientRect().bottom <= controls.getBoundingClientRect().bottom + 1;
     foot.hidden = !message;
     foot.innerHTML = `<p role="status" data-ws-slot="status">${esc(message)}</p>${retry ? '<button type="button" class="btn small" data-scene-action="retry">Retry preview</button>' : ""}`;
     if (keepReset && (reset === document.activeElement || !controls.contains(document.activeElement)))

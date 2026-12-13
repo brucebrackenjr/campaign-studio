@@ -197,11 +197,13 @@ for (const [view, url] of [
   root.current = new Node();
   root.current.isConnected = true;
   root.current.setAttribute("data-visual-url", url);
+  root.current.setAttribute("title", "Preview unavailable. Reopen this view to retry.");
   visuals.mount(root);
   await visuals.load(url).ready;
   await new Promise((resolve) => setImmediate(resolve));
   const first = root.current;
   assert.equal(first.dataset.visualMounted, "true");
+  assert.equal(first.attrs.has("title"),false,"a loaded photo must not inherit an earlier failure");
   assert.equal(requests.length, 1);
   context.model.version = "unrelated-save";
   visuals.mount(root);

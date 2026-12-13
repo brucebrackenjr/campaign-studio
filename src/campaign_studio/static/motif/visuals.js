@@ -221,7 +221,7 @@ const MotifVisuals = (() => {
         for (const attribute of [...node.attributes])
           if (attribute.name !== "src") node.removeAttribute(attribute.name);
         for (const attribute of [...placeholder.attributes])
-          if (attribute.name !== "src")
+          if (attribute.name !== "src" && attribute.name !== "title")
             node.setAttribute(attribute.name, attribute.value);
         node.dataset.visualMounted = "true";
         nodeKeys.set(node, entry.id);

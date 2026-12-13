@@ -155,11 +155,11 @@ test('preview never retries a failed autosave and an abandoned response is ignor
 test('an own save racing a read permits one new-version preview, never adopts an external version',async()=>{
   const h=harness();previewView(h);h.run('flushBriefPreview(briefHost)');await h.waitForRequests(1);
   h.run("model.version='v2';refreshBriefFlow()");
-  h.pending[0].reject(Object.assign(Error('stale'),{status:409}));await h.waitForRequests(2);
+  h.pending[0].reject(Object.assign(Error('stale'),{status:409,code:'stale_brief'}));await h.waitForRequests(2);
   assert.equal(h.pending[1].body.version,'v2');await respondPreview(h,h.pending[1]);await h.run('briefHost.flight');
   assert.equal(h.run('briefHost.vm.preview.phase'),'ready');
   h.run("changeBriefField(briefHost,'message','Changed');flushBriefPreview(briefHost)");await h.waitForRequests(3);
-  h.pending[2].reject(Object.assign(Error('stale elsewhere'),{status:409}));await h.run('briefHost.flight');
+  h.pending[2].reject(Object.assign(Error('stale elsewhere'),{status:409,code:'stale_brief'}));await h.run('briefHost.flight');
   assert.equal(h.pending.length,3);assert.equal(h.run('briefHost.vm.preview.phase'),'failed');
 });
 
@@ -1237,4 +1237,48 @@ test('a confirmed name replaces only campaign names across language buffers', ()
   assert.equal(h.run("briefForm('copy')['copy-cta']"),"Ver");
   assert.equal(h.run("briefForm('campaign','en').audience"),"Readers");
   assert.equal(h.run("projectBuffers.form_drafts.fields.rename['rename-name']"),"Proposal");
+});
+
+test('two consecutive local saves can each expire a preview read or its image', async () => {
+  for (const outcomes of [['read','read'], ['image','read'], ['read','image'], ['image','image']]) {
+    const h = harness();
+    previewView(h, url => url.startsWith('/expired') ? Promise.reject(Error('Expired')) : Promise.resolve());
+    h.run('flushBriefPreview(briefHost)');
+    const flight = h.run('briefHost.flight');
+    for (const [i, outcome] of outcomes.entries()) {
+      await h.waitForRequests(i + 1);
+      const req = h.pending[i];
+      assert.equal(req.body.version, 'v' + (i + 1));
+      h.publishSaveState({phase:'saving'});
+      if (outcome === 'read') req.reject(Object.assign(Error('Changed'), {status:409, code:'stale_brief'}));
+      else await respondPreview(h, req, {image:{url:'/expired-' + i}});
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(h.pending.length, i + 1);
+      assert.equal(h.run('briefHost.vm.preview.phase'), 'pending');
+      h.c.model.version = 'v' + (i + 2);
+      h.publishSaveState({phase:i ? 'saved' : 'dirty'});
+    }
+    await h.waitForRequests(3);
+    assert.equal(h.pending[2].body.version, 'v3');
+    await respondPreview(h, h.pending[2]);
+    await flight;
+    assert.equal(h.run('briefHost.vm.preview.phase'), 'ready');
+    assert.equal(h.pending.length, 3);
+  }
+});
+
+test('preview refreshes stop after two local advances and never retry unrelated refusals', async () => {
+  for (const [code, limit] of [['busy',1], [undefined,1], ['stale_brief',3]]) {
+    const h = harness(), view = previewView(h);
+    h.run('flushBriefPreview(briefHost)');
+    const flight = h.run('briefHost.flight');
+    for (let i = 0; i < limit; i++) {
+      await h.waitForRequests(i + 1);
+      h.c.model.version = 'v' + (i + 2);
+      h.pending[i].reject(Object.assign(Error('Refused'), {status:409,code}));
+    }
+    await flight;
+    assert.equal(h.pending.length, limit);
+    assert.match(view.stage(), /Retry preview/);
+  }
 });
