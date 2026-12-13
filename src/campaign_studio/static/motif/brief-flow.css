@@ -184,6 +184,27 @@
   padding: 10px 12px;
   min-height: 42px;
 }
+/* Keep the count beside the label so the brand name gets the full input. */
+.bf-field:has(#bf-brandName[data-length-invalid]) {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.bf-field .mf-limited-input:has(> #bf-brandName[data-length-invalid]) {
+  display: contents;
+}
+.bf-field #bf-brandName[data-length-invalid] {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  padding-right: 12px;
+}
+.bf-field #bf-brandName-length {
+  position: static;
+  grid-column: 2;
+  grid-row: 1;
+  align-self: center;
+}
+.bf-field #bf-brandName-length-hint {
+  grid-column: 1 / -1;
+}
 .bf-field textarea {
   min-height: 105px;
   resize: vertical;
@@ -698,6 +719,7 @@
 }
 .hlb .bf-formats button[aria-pressed="true"] {
   background: white;
+  filter: none;
   box-shadow: 0 1px 2px #20301e1c;
 }
 .bf-preview-label .pr-select-label,

@@ -240,8 +240,22 @@ def create_app(
 
     def resource_request(request: Request) -> bool:
         # Image requests also pass through campaign validation before their handler.
-        route = request.scope.get("route")
-        return request.url.path.startswith("/api/") or getattr(route, "name", None) == "logo_image"
+        if request.url.path.startswith("/api/"):
+            return True
+        if getattr(request.scope.get("route"), "name", None) not in {
+            "logo_image",
+            "source_preview",
+        }:
+            return False
+        # Keep the recovery page when someone opens the URL directly.
+        if destination := request.headers.get("sec-fetch-dest"):
+            return destination == "image"
+        # Older browsers can advertise image support during document navigation.
+        media = {
+            item.split(";", 1)[0].strip()
+            for item in request.headers.get("accept", "").lower().split(",")
+        }
+        return "text/html" not in media and any(item.startswith("image/") for item in media)
 
     @app.exception_handler(ActionError)
     async def action_error(request, error):

@@ -1192,3 +1192,51 @@ test("a slow superseded scene read is canceled before a write and replaced with 
   assert.equal(scene.previewError,null);
   assert.equal(scene.queue.dirty(),false);
 });
+
+test("a superseded preview lets the interrupted save reconnect before it reads again", async t => {
+  for (const outcome of ["recovered", "replaced", "conflict"]) {
+    const {scene, requests, timers, globals, acknowledge} = harness(t);
+    const progress = {textContent: ""};
+    scene.owner.root.querySelector = s => s === "[data-preview-wait]" ? progress : null;
+    scene.resource = async () => ({});
+    let checks = 0;
+    globals.readLocalSession = async () => {
+      checks++;
+      return {sameWorkspace: outcome !== "replaced", token:"renewed"};
+    };
+    scene.state.values.message = "Keep this draft";
+    const first = scene.refresh();
+    [...timers.values()][0]();
+    assert.equal(progress.textContent, "Updating preview…");
+    const saving = scene.queue.flush();
+    await tick();
+    requests[0].reject(new Error("Canceled"));
+    await first;
+    const replacement = timers.get(scene.previewTimer)();
+    requests[1].reject(outcome === "conflict"
+      ? Object.assign(new Error("Newer tab"), {status:409})
+      : new TypeError("Disconnected"));
+    await assert.rejects(saving);
+    await tick();
+    assert.equal(progress.textContent, "");
+    assert.equal(requests.length, 2);
+    await replacement;
+    scene.resumeLocalSave();
+    await tick();
+    assert.equal(checks, outcome === "conflict" ? 0 : 1);
+    if (outcome === "recovered") {
+      assert.deepEqual(requests[2].request,requests[1].request);
+      acknowledge(2, "v2");
+      await tick();
+      const latest = timers.get(scene.previewTimer)();
+      assert.equal(requests[3].request.revision_id, "v2");
+      requests[3].resolve({source:{},text_blocks:{},findings:[]});
+      await latest;
+      assert.equal(scene.queue.dirty(),false);
+    } else {
+      assert.equal(requests.length,2);
+      assert.equal(scene.queue.dirty(),true);
+    }
+    assert.equal(scene.state.values.message,"Keep this draft");
+  }
+});

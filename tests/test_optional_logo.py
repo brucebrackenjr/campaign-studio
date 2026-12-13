@@ -244,13 +244,28 @@ def test_unfinished_palette_keeps_logo_and_supplied_photo_available(unbranded, m
     cid = brief.campaign_id
     logo = f"/campaigns/{cid}/logo"
     photo = f"/campaigns/{cid}/sources/product-1/1x1"
-    missing = client.get(logo)
+    missing = client.get(logo, headers={"Sec-Fetch-Dest": "image"})
     assert missing.status_code == 404
     assert missing.headers["cache-control"] == "no-store"
     assert missing.json() == {"code": "logo", "message": "No logo is selected yet."}
-    unknown = client.get("/campaigns/missing-campaign/logo")
-    assert unknown.status_code == 404
-    assert unknown.json()["code"] == "not_found"
+    for headers in [
+        {"Sec-Fetch-Dest": "document", "Accept": "text/html,image/webp"},
+        {"Accept": "text/html, image/webp, */*"},
+    ]:
+        document = client.get(logo, headers=headers)
+        assert document.status_code == 404 and "Open workbench" in document.text
+    for suffix in ("logo", "sources/product-1/1x1"):
+        unknown = client.get(
+            f"/campaigns/missing-campaign/{suffix}", headers={"Accept": "image/png"}
+        )
+        assert unknown.status_code == 404
+        assert unknown.json()["code"] == "not_found"
+    unknown_photo = client.get(
+        f"/campaigns/{cid}/sources/unknown/1x1", headers={"Sec-Fetch-Dest": "image"}
+    )
+    assert unknown_photo.status_code == 404
+    assert unknown_photo.headers["cache-control"] == "no-store"
+    assert unknown_photo.json()["code"] == "missing_source"
     original = ws.storage.path(brief.brand.logo_path).read_bytes()
     value = brief.model_dump(mode="json")
     value["brand"]["palette"].append("")

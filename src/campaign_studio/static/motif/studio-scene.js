@@ -14,6 +14,7 @@ class StudioScene {
     this.closed = false;
     this.previewTimer = null;
     this.previewError = null;
+    this.previewAfterRecovery = false;
     this.rejectedPreviewVersion = null;
     this.gesture = null;
     this.scopeSequence = 0;
@@ -309,6 +310,10 @@ class StudioScene {
         // Limit the fallback to one timer for the exact outstanding edit.
         clearTimeout(scene.resumeTimer);
         if (!scene.current()) return;
+        if (state.error) {
+          const progress = scene.owner.root.querySelector?.("[data-preview-wait]");
+          if (progress) progress.textContent = "";
+        }
         if (state.error?.scheduleSceneRetry)
           scene.resumeTimer = setTimeout(() => scene.resumeLocalSave(), 3000);
         if (["session", "workspace_changed"].includes(state.error?.code) &&
@@ -356,10 +361,11 @@ class StudioScene {
         // A lost save response can leave a newer preview reading the old version.
         // Retry just that read once this scene's own write is acknowledged.
         if (scene.readController) scene.supersedePreview();
-        else if (scene.previewError?.name === "TypeError" ||
+        else if (scene.previewAfterRecovery || scene.previewError?.name === "TypeError" ||
                  ["workspace_changed", "session"].includes(scene.previewError?.code)) {
           scene.schedulePreview();
         }
+        scene.previewAfterRecovery = false;
         scene.recoverSupersededPreview();
         // The saved version changes, but the same local scene and any newer input remain.
         scene.publishThumbnail();
@@ -540,8 +546,15 @@ class StudioScene {
     const timer = this.previewTimer = setTimeout(async () => {
       // A save already on the wire may have advanced the stored version.
       // Only this debounced read waits. A new edit still owns its own timer.
-      while (this.current() && timer === this.previewTimer &&
-             this.queue?.state().error?.status !== 409) {
+      while (this.current() && timer === this.previewTimer) {
+        const error = this.queue?.state().error;
+        if (error?.status === 409) return;
+        // A lost reply may hide a committed save. Let the receipt check
+        // reconnect once and supply the correct version before reading.
+        if (error?.sceneDisconnected || ["workspace_changed", "session"].includes(error?.code)) {
+          this.previewAfterRecovery = true;
+          return;
+        }
         const saving = this.queue?.currentSave?.();
         if (!saving) return this.refresh();
         try { await saving; } catch { /* The save queue owns the error. */ }
