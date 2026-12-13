@@ -194,9 +194,234 @@
 .ws-workspace .ws-reset-control { margin-top: auto; padding-top: 8px; }
 .ws-workspace .ws-reset-control .btn { min-height: 40px; padding: 8px 16px; font-size: 14px; }
 .ws-workspace .ws-save-recovery { color: #a72e20; font-size: 13px; line-height: 1.5; }
-.ws-workspace .ws-save-recovery p { margin: 6px 0; }
-.ws-workspace .ws-save-recovery button { margin-top: 8px; }
+.ws-workspace .ws-save-recovery p { margin: 3px 0; white-space: pre-line; overflow-wrap: anywhere; }
+.ws-workspace .ws-save-recovery button { display: block; margin-top: 4px; }
+/* A save alert and preview status can appear together. Reclaim spare
+   spacing in Text before the panel needs to scroll, keeping all tools usable. */
+.ws-workspace .ws-control-body:has(.ws-save-recovery):has([data-scene-action="reset-text"]) { gap: 8px; padding: 8px 10px; scroll-padding-block: 7px; }
+.ws-workspace.mf-editor.is-direct .ws-save-recovery ~ .mf-editor-tools:has([data-scene-action="reset-text"]) { gap: 6px; }
+.ws-workspace .ws-save-recovery ~ .mf-editor-tools :is(.ws-blocks, .mf-word-field, .mf-text-style) { margin-bottom: 0; }
+.ws-workspace .ws-save-recovery ~ .mf-editor-tools .mf-text-style { gap: 5px; }
+/* Reserve two lines while the error is visible. Manual resizing still wins. */
+.ws-workspace .ws-save-recovery ~ .mf-editor-tools .mf-word-field textarea { height: calc(3em + 14px); min-height: calc(3em + 14px); padding-block: 6px; }
+.ws-workspace .ws-save-recovery ~ .mf-editor-tools [data-scene-action="reset-text"] { min-height: 40px; padding: 8px 16px; font-size: 14px; }
+.ws-workspace .ws-controls:has(.ws-save-recovery):has([data-scene-action="reset-text"]) .ws-controls-heading { padding-block: 6px; }
+.ws-workspace .ws-save-recovery:has(~ .mf-editor-tools [data-scene-action="reset-text"]) { font-size: 12px; line-height: 1.35; }
+.ws-workspace.mf-editor.is-direct .ws-save-recovery ~ .mf-editor-tools .mf-instructions p { line-height: 1.3; margin-top: 0; }
+.ws-workspace.mf-editor.is-direct .ws-save-recovery ~ .mf-editor-tools .mf-instructions strong { font-size: 12px; margin-bottom: 2px; }
+.ws-workspace .ws-control-footer.is-stale {
+  color: #a72e20; background: #fff3ee; border-top-color: #d99c8e; font-weight: 650; padding-block: 6px;
+}
+.ws-workspace .ws-control-footer.is-stale p { font-size: 13px; }
+.ws-workspace .ws-formats button[aria-description] .ws-thumb { position: relative; }
+.ws-workspace .ws-formats button[aria-description] .ws-thumb::after {
+  content: "!"; position: absolute; top: 2px; right: 2px;
+  display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%;
+  color: white; background: #a72e20; box-shadow: 0 0 0 1px white; font: 700 14px/1 Arial, sans-serif;
+}
+/* Keep the slow-operation status beside the tool name. A delayed read or
+   a drag against the edge must not move the control under the pointer. */
+.ws-workspace .ws-controls-heading {
+  display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center;
+}
+.ws-workspace .ws-controls-heading .ws-eyebrow { grid-column: 1 / -1; }
+.ws-workspace .ws-progress {
+  color: #49603c; font-size: 12px; font-weight: 600; line-height: 1.35;
+  text-align: right; padding-top: 5px;
+}
+.ws-workspace .ws-progress > span:has(~ span:not(:empty)),
+.ws-workspace .ws-progress:has([data-resume-preview]:not([hidden])) > span,
+.ws-workspace .ws-paused:has([data-resume-preview][hidden]) { display: none; }
+/* Keep Studio notices in the header, clear of every editable layer and format. */
+#campaign-open-notice:empty, .ws-workspace .ws-notice:empty { display: none; }
+main > #campaign-open-notice:not(:empty) { display: block; margin-bottom: 14px; padding: 12px 16px; }
+:is(.page-head,.pr-page-head,.bf-head) p:has(#campaign-open-notice:not(:empty)) > :is(span:first-child, .pr-preview-advice) { display: none; }
+p > #campaign-open-notice { padding-inline: 8px; line-height: inherit; font-size: inherit; box-decoration-break: clone; }
+.ws-workspace .ws-notice { flex: 0 1 auto; min-width: 0; max-width: 40%; padding: 6px 10px; text-wrap: balance; }
+#campaign-open-notice, .ws-workspace .ws-notice {
+  color: #832d1a; background: #fff1eb; border-left: 3px solid #b33921;
+  font-size: 13px; line-height: 1.35; font-weight: 600; overflow-wrap: anywhere;
+}
+.ws-workspace .ws-notice.is-opening { color: #30482a; background: #edf1e4; border-color: #56734e; }
+/* Keep the product count together, even beside a multi-line notice. */
+.ws-heading > div:first-child { min-width: min-content; overflow-wrap: anywhere; }
+.ws-heading .ws-eyebrow { white-space: nowrap; }
+@media(max-width:1100px) {
+  .ws-heading { gap: 10px; }
+  .ws-heading:has(.ws-notice:not(:empty)) > div:first-child { flex: 1 0 240px; }
+}
+@media(max-width:900px) {
+  .ws-heading:has(.ws-notice:not(:empty)) > div:first-child { flex-basis: 194px; }
+}
+@media(max-height:840px), (max-width:900px) {
+  .ws-workspace .ws-controls:has([data-action="recoverText"]:not([hidden])) .mf-instructions { display: none; }
+}
+/* Keep keyboard focus visible even when Reset ends at the panel edge. */
+.ws-workspace [data-scene-action="reset-text"]:focus-visible { outline-offset: -4px; }
+/* Fit the attached logo and its reset action in the fallback controls. */
+@media (max-height: 840px), (max-width: 900px) {
+  .ws-workspace.mf-logo-modal .ws-controls-heading { padding-block: 6px; }
+  .ws-workspace.mf-logo-modal .ws-control-body { padding: 7px 10px; gap: 6px; }
+  .ws-workspace.mf-logo-modal .ws-reset-control { padding-top: 0; }
+  .ws-workspace.mf-logo-modal .mf-logo-tools { gap: 6px; }
+  .ws-workspace .mf-logo-tools .mf-logo-asset { padding: 7px; gap: 4px; }
+  .ws-workspace .mf-logo-tools .mf-logo-asset-art { height: 40px; padding: 6px; }
+  .ws-workspace .mf-logo-tools .mf-logo-instructions h3 { margin: 0; font-size: 12px; }
+  .ws-workspace .mf-logo-tools .mf-logo-key-row { margin-top: 4px; line-height: 1.25; }
+  .ws-workspace .mf-logo-tools .mf-logo-instructions > .small { margin-top: 4px; }
+}
+/* Compact the Text controls before allowing the panel to scroll.
+   Keep two lines for copy, full-size swatches, and a visible Reset. */
+@media(max-height:750px), (max-width:900px) {
+  .ws-workspace .ws-controls:has([data-action="resetText"]) .ws-controls-heading { padding-block: 6px; }
+  .ws-workspace .ws-control-body:has([data-action="resetText"]) { padding: 7px 10px; gap: 6px; }
+  .ws-workspace .ws-control-body:has([data-action="resetText"]) .ws-reset-control { padding-top: 0; }
+  .ws-workspace.mf-editor.is-direct .ws-control-body:has([data-action="resetText"]) .mf-editor-tools { gap: 6px; }
+  .ws-workspace .ws-controls:has([data-scene-action="reset-text"]) .ws-controls-heading { padding-block: 6px; }
+  .ws-workspace .ws-control-body:has([data-scene-action="reset-text"]) { padding: 7px 10px; }
+  .ws-workspace.mf-editor.is-direct .mf-editor-tools:has([data-scene-action="reset-text"]) { gap: 6px; }
+  .ws-workspace .mf-editor-tools :is(.ws-blocks, .mf-word-field, .mf-text-style) { margin-bottom: 0; }
+  .ws-workspace .mf-editor-tools .mf-text-style { gap: 4px; }
+  .ws-workspace .mf-editor-tools .mf-word-field textarea { min-height: calc(3em + 14px); height: calc(3em + 14px); padding-block: 6px; }
+  .ws-workspace.mf-editor.is-direct .mf-instructions p { line-height: 1.35; margin-top: 1px; }
+  .ws-workspace.mf-editor.is-direct .mf-instructions strong { font-size: 12px; margin-bottom: 2px; }
+  .ws-workspace [data-scene-action="reset-text"] { min-height: 40px; padding: 8px 16px; }
+}
+@media(max-height:670px), (max-width:800px) {
+  body.ws-active .ws-workspace {
+    padding-block: 7px 10px; gap: 8px; grid-template-rows: minmax(56px,auto) minmax(0,1fr);
+  }
+  .ws-workspace .ws-heading h1 { font-size: 29px; margin-top: 2px; }
+  .ws-workspace .ws-notice { padding: 5px 8px; line-height: 1.3; }
+}
+@media(max-height:670px), (max-width:900px) and (max-height:710px) {
+  .ws-workspace .mf-editor-tools .mf-text-style { grid-template-columns: auto minmax(0,1fr); align-items: center; }
+  .ws-workspace .mf-text-style select { min-width: 0; }
+  .ws-workspace .mf-text-style :is(.mf-color-label, .mf-swatches) { grid-column: 1 / -1; }
+}
+@media(max-width:800px) and (max-height:720px) {
+  /* The campaign identity occupies its own row at this width. */
+  body:has(.ws-workspace) .topbar:has(.campaign-heading) { padding-block: 4px; row-gap: 2px; }
+  .ws-workspace .ws-heading:has(.ws-notice:not(:empty)) > div:first-child { flex-basis: 165px; }
+  .ws-workspace .ws-heading h1 { font-size: 25px; }
+  .ws-workspace .ws-notice { font-size: 12px; line-height: 1.25; }
+}
+/* Keep the campaign beside the wordmark in short desktop editors.
+   Leave the extra row available on narrower screens. */
+@media (min-width: 780px) and (max-width: 800px) and (max-height: 670px) {
+  body:has(.ws-workspace) .topbar:has(.campaign-heading) {
+    grid-template-columns: minmax(max-content, 1fr) minmax(0, 2fr) minmax(max-content, 1fr);
+  }
+  body:has(.ws-workspace) .topbar:has(.campaign-heading) .top-context { grid-area: 1 / 2; }
+  body:has(.ws-workspace) .topbar:has(.campaign-heading) .mf-workspace-actions { grid-column: 3; }
+}
+@media (min-width: 780px) and (max-height: 640px) {
+  body:has(.ws-workspace) .topbar:has(.campaign-heading) { padding-block: 4px; }
+  body:has(.ws-workspace) .top-context > .campaign-heading { --identity-brand-size: 22px; --identity-name-size: 16px; }
+}
+.ws-heading:has(.ws-notice:not(:empty)) .ws-heading-actions { flex: none; }
+.opening-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+.ws-workspace .ws-progress:has([data-resume-preview]:not([hidden])) { padding-top: 0; }
+.ws-workspace .ws-paused { color: #814415; line-height: 1.25; }
+.ws-workspace .ws-paused span { display: block; margin-block: 3px; }
+.ws-workspace [data-resume-preview] {
+  color: #1c6256; background: transparent; border: 0; padding: 4px 6px; margin-right: -6px;
+  line-height: 1.2; text-decoration: underline;
+}
+.ws-workspace [data-resume-preview]:focus-visible { outline-offset: -2px; }
+/* A paused image still has value. Keep it visible until the next preview. */
+.ws-workspace:has([data-resume-preview]:not([hidden])) .ws-canvas {
+  border-color: #99521c; box-shadow: inset 0 0 0 1px #99521c;
+}
+/* Repeat the advisory color beside the selected tool without moving it. */
+.ws-workspace:has(.ws-contrast:not([hidden])) .ws-controls-heading {
+  box-shadow: inset 3px 0 #99521c; background: #fff7e8;
+}
+.ws-workspace:has(.ws-contrast:not([hidden])) .ws-tools [data-ws-mode="text"][aria-pressed="true"] {
+  border-right-color: #99521c; background: #fff7e8;
+}
+/* Use the open space below the tools so advice never displaces Reset. */
+.ws-tool-rail { min-width: 0; min-height: 0; container-type: size; }
+.ws-workspace .ws-contrast { text-wrap: balance; margin-top: 12px; padding: 8px; border-left: 3px solid #99521c; color: #814415; background: #fff7e8; font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
+@container (height < 540px) {
+  .ws-tools small { display: none; }
+}
+@container (height < 400px) {
+  .ws-tools button { padding-block: 7px; }
+}
+@container (width < 145px) or (height < 540px) {
+  .ws-workspace .ws-contrast { font-size: 12px; }
+}
 .ws-workspace .ws-control-footer:not(:has([role="status"]:not(:empty), button:not([hidden]))) { display: none; }
 
 /* The dialog button layout must respect the description queue's hidden state. */
 .modal-foot [data-action="retryDescription"][hidden] { display: none; }
+
+.ws-workspace:has([data-ws-format="16:9"][aria-pressed="true"]):has([data-ws-mode="text"][aria-pressed="true"])
+  :is(.ws-scene-output, #text-output) .mf-direct-selection {
+  /* Tight Landscape text can have just 2px between the ink and
+     the frame. Keep both the outline and focus inside that space. */
+  outline-offset: -2px;
+  box-shadow: none;
+}
+.ws-workspace:has([data-ws-format="16:9"][aria-pressed="true"]):has([data-ws-mode="text"][aria-pressed="true"])
+  :is(.ws-scene-output, #text-output) .mf-direct-selection:focus-visible {
+  outline-color: #174d40;
+  box-shadow: none;
+}
+
+/* The CTA can have less than 2px of empty space above its first
+   painted row. Straddle the border without moving its corner grips. */
+.ws-workspace:has([data-ws-format="16:9"][aria-pressed="true"]):has([data-scene-block="cta"][aria-pressed="true"])
+  :is(.ws-scene-output, #text-output) .mf-direct-selection { outline-offset: -1px; }
+
+/* A logo can end less than 2px above the headline. Keep the outline
+   and the visible grips within its vertical span. Move the buttons with
+   their grips, leaving at least 27px between the two 26px targets. */
+.ws-workspace :is(.ws-scene-output[data-mode="logo"] .mf-direct-selection, .mf-logo-selection) {
+  outline-offset: -2px;
+  box-shadow: none;
+}
+.ws-workspace :is(.ws-scene-output[data-mode="logo"] .mf-direct-selection, .mf-logo-selection):focus-visible {
+  outline-color: #174d40;
+  box-shadow: none;
+}
+.ws-workspace :is(.ws-scene-output[data-mode="logo"] .mf-direct-handle, .mf-logo-handle):is(.nw,.ne) {
+  top: clamp(0px, 50% - 13.5px, 6px);
+}
+.ws-workspace :is(.ws-scene-output[data-mode="logo"] .mf-direct-handle, .mf-logo-handle):is(.sw,.se) {
+  top: calc(100% - clamp(0px, 50% - 13.5px, 6px));
+}
+.ws-workspace.mf-logo-modal .mf-logo-selection.is-top-edge .mf-logo-selection-label {
+  bottom: auto; top: 0; left: calc(100% + 7px);
+}
+.ws-workspace .mf-logo-selection.is-top-edge.is-right-edge .mf-logo-selection-label {
+  left: auto; right: calc(100% + 7px);
+}
+.ws-workspace .mf-logo-selection.is-top-edge.is-wide .mf-logo-selection-label { visibility: hidden; }
+
+/* Show keyboard focus on the visible grip, inside the padded hit target. */
+.ws-workspace :is(.ws-scene-output .mf-direct-handle, #text-output .mf-direct-handle, .mf-logo-handle):focus-visible {
+  outline: none;
+  background: transparent;
+}
+.ws-workspace :is(.ws-scene-output .mf-direct-handle, #text-output .mf-direct-handle, .mf-logo-handle):focus-visible::after {
+  background: #fff;
+  border-color: #fff;
+  outline: 2px solid #174d40;
+  outline-offset: -1px;
+  box-shadow: inset 0 0 0 4px #174d40;
+}
+
+/* Preserve two separate 26px targets on short text frames. */
+:is(.ws-scene-output, #text-output) .mf-direct-handle:is(.nw,.ne) { margin-top: calc(-1 * var(--handle-outset, 0px)); }
+:is(.ws-scene-output, #text-output) .mf-direct-handle:is(.sw,.se) { margin-top: var(--handle-outset, 0px); }
+:is(.ws-scene-output, #text-output) .mf-direct-handle:is(.nw,.ne)::after { transform: translateY(var(--handle-outset, 0px)); }
+:is(.ws-scene-output, #text-output) .mf-direct-handle:is(.sw,.se)::after { transform: translateY(calc(-1 * var(--handle-outset, 0px))); }
+
+/* Keep the campaign name, title, and recovery instructions in reading order. */
+.mf-error-page .page-head > div:first-child {
+  display: block;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

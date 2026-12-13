@@ -7,7 +7,7 @@
 .pr-surface button,.pr-surface select,.pr-surface input,.pr-surface textarea{font:inherit;border-radius:4px}
 .pr-surface button{cursor:pointer}
 .pr-surface button:disabled{opacity:.48;cursor:default}
-.pr-surface :focus-visible{outline:2px solid var(--pr-red);outline-offset:3px}
+.pr-surface :focus-visible{outline:2px solid #1c6256;outline-offset:3px}
 .pr-page-head{display:flex;align-items:center;justify-content:space-between;gap:24px;min-height:100px;margin-bottom:22px}
 .pr-eyebrow{font-size:10px;letter-spacing:.13em;font-weight:750}
 .pr-page-head h1{font-size:54px;line-height:1.05;margin:6px 0 9px}

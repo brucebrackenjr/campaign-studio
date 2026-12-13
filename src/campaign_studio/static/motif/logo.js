@@ -142,7 +142,7 @@ async function logoContext(data, target, signal) {
     ? {
         ...result.logo_asset,
         url: layer.logo_url,
-        filename: "Campaign logo",
+        filename: data.photo_names?.[data.output_brief.brand.logo_path] || "Campaign logo",
         provenance: copy(data.output_brief.brand.logo_provenance),
       }
     : null;
@@ -174,6 +174,7 @@ async function selectLogoFile(file, target) {
       "X-Campaign-Token": $('meta[name="campaign-token"]').content,
       "X-Campaign-ID": target.campaignId,
       "X-Image-Role": "logo",
+      "X-Original-Filename": encodeURIComponent(file.name),
       "X-Asset-Name": encodeURIComponent((draft.brand?.name || "Brand") + " logo"),
     },
     body: file,
@@ -514,6 +515,18 @@ async function applyLogo(body) {
   };
 }
 
+async function decodeLogoDisplay(image, url, current) {
+  try {
+    await image.decode();
+  } catch (error) {
+    // Firefox can reject a decode during a source change, even after the
+    // new image loads. Check the same verified local preview once more.
+    if (!current() || !image.complete || !image.naturalWidth ||
+        image.getAttribute("src") !== url || image.currentSrc !== image.src) throw error;
+    await image.decode();
+  }
+}
+
 async function openLogo(product, format, { isCurrent = () => true, signal } = {}) {
   if (!canEditLogo(product))
     throw new Error("Choose an available current image.");
@@ -584,6 +597,9 @@ async function openLogo(product, format, { isCurrent = () => true, signal } = {}
   logoSession.target = target;
   openingEditor.acceptContext?.({ ...context, target });
   const displayed = openingEditor.root?.querySelector(".mf-logo-composite");
-  if (displayed && !displayed.hidden) await displayed.decode();
+  if (displayed && !displayed.hidden) {
+    await decodeLogoDisplay(displayed, context.savedDisplay.compositeUrl,
+      () => isCurrent() && logoEditor === openingEditor);
+  }
   if (isCurrent() && logoEditor === openingEditor && typeof studioPreviewReady === "function") studioPreviewReady();
 }

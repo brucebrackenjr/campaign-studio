@@ -4,6 +4,7 @@ import asyncio
 import copy
 import hashlib
 import json
+import secrets
 import sqlite3
 from contextlib import suppress
 from functools import lru_cache
@@ -316,7 +317,7 @@ def campaign_data(workspace, campaign_id, *, verify_saved_files=True):
     from campaign_studio.validation import validation_issues
 
     document, run = document_for(workspace, campaign_id)
-    project = AuthoredProjects(workspace).read(campaign_id)
+    project = AuthoredProjects(workspace).from_document(campaign_id, document)
     value = copy.deepcopy(project["authored"]["brief"])
     version = document["version"]
     result = {
@@ -333,6 +334,11 @@ def campaign_data(workspace, campaign_id, *, verify_saved_files=True):
         "product_images": {},
         "source_sizes": {},
         "source_urls": {},
+        "source_thumbnail_urls": {},
+        "visual_sources": {},
+        "visual_products": {},
+        "visual_logo": None,
+        "visual_fonts": {},
         "campaign_metrics": workspace.state.campaign_metrics(campaign_id),
         "output_run_id": run["id"] if run else None,
         "output_brief": value,
@@ -353,15 +359,24 @@ def campaign_data(workspace, campaign_id, *, verify_saved_files=True):
         "local_recovery": {"output_ids": [], "saved_result": False},
         "file_integrity": {"damaged_outputs": [], "verified": True},
     }
+    photo_refs = set()
+    brand = value.get("brand")
+    if isinstance(brand, dict) and isinstance(brand.get("logo_path"), str) and brand["logo_path"]:
+        photo_refs.add(brand["logo_path"])
     for product in value.get("products", []) if isinstance(value.get("products"), list) else []:
         if not isinstance(product, dict) or not isinstance(product.get("id"), str):
             continue
+        source = product.get("source")
+        if isinstance(source, dict) and isinstance(source.get("path"), str):
+            photo_refs.add(source["path"])
         retained = workspace.retained_product_source(campaign_id, product["id"])
         if retained:
+            photo_refs.add(retained["path"])
             result["product_images"][product["id"]] = {
                 "source": retained,
                 "url": f"/campaigns/{campaign_id}/sources/{product['id']}/1x1?retained=true",
             }
+    result["photo_names"] = Intake(workspace.storage).photo_names(campaign_id, document, photo_refs)
     if run:
         result["run"] = {
             key: run[key] for key in ("id", "state", "allowance", "current_revision", "created_at")
@@ -633,12 +648,21 @@ def routes(templates, settings):
             context={
                 "csrf": request.app.state.csrf,
                 "workspace_id": request.app.state.workspace_id,
+                "workspace_name": workspace(request).storage.root.name,
                 "text_limits": browser_contract(),
                 "campaign_id": campaign_id,
                 "page": {"studio": "review"}.get(page, page) if campaign_id else "library",
                 "cap": settings.product_limit,
             },
         )
+
+    @router.head("/api/motif/session")
+    async def check_session(request: Request):
+        # A restart changes the token even when the workspace is unchanged.
+        # No job or campaign identifier is needed to check a running download.
+        token = request.headers.get("x-campaign-token", "")
+        current = token.isascii() and secrets.compare_digest(token, request.app.state.csrf)
+        return Response(status_code=204 if current else 403)
 
     @router.get("/api/motif/workspace")
     async def catalog(request: Request):
@@ -698,6 +722,14 @@ def routes(templates, settings):
         return await asyncio.to_thread(
             campaign_data, workspace(request), campaign_id, verify_saved_files=not after_edit
         )
+
+    @router.get("/api/motif/campaigns/{campaign_id}/preview-version")
+    async def preview_version(request: Request, campaign_id: CampaignID):
+        # A gallery of cached images needs no source verification or rendering.
+        document = await asyncio.to_thread(Intake(workspace(request).storage).read, campaign_id)
+        if document is None:
+            raise ActionError("campaign_data", "This campaign is unavailable.", 404)
+        return {"version": document["version"]}
 
     @router.get(
         "/campaigns/{campaign_id}/runs/{run_id}/revisions/{revision_id}/sources/{product_id}"
@@ -819,8 +851,22 @@ def routes(templates, settings):
     async def save_authored(request: Request, campaign_id: CampaignID, action: AuthoredSave):
         ws = workspace(request)
         acknowledgement = await asyncio.to_thread(AuthoredProjects(ws).save, campaign_id, action)
-        result = await asyncio.to_thread(campaign_data, ws, campaign_id, verify_saved_files=False)
-        return {**result, **acknowledgement, "campaign": result}
+        try:
+            result = await asyncio.to_thread(
+                campaign_data, ws, campaign_id, verify_saved_files=False
+            )
+        except ActionError as error:
+            if error.code != "composition_conflict":
+                raise
+        else:
+            if result["version"] == acknowledgement["version"]:
+                return {**result, **acknowledgement, "campaign": result}
+        # A second write landed before we could build the first reply. Do
+        # not combine the first receipt with a later writer's preview URLs.
+        raise ActionError(
+            "authored_conflict",
+            "This project changed in another tab. Your work is still here.",
+        )
 
     @router.post("/api/motif/campaigns/{campaign_id}/brand/apply")
     async def apply_brand(request: Request, campaign_id: CampaignID, action: BrandUpdate):

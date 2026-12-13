@@ -13,12 +13,12 @@ function compositionSaveQueue({ capture, send, accept, changed, prepare, delay =
     if (paused) return publish("conflict");
     error = null;
     publish("dirty");
-    timer = setTimeout(() => flush().catch(() => {}), wait);
+    timer = setTimeout(() => flush(true).catch(() => {}), wait);
   }
-  async function flush() {
+  async function flush(automatic = false) {
     clearTimeout(timer);
     if (stopped || paused) return false;
-    if (prepare && !await prepare()) return false;
+    if (prepare && !await prepare(automatic)) return false;
     if (stopped || paused) return false;
     if (flight) { await flight; return dirty() ? flush() : true; }
     if (!dirty()) return true;
@@ -53,8 +53,9 @@ function compositionSaveQueue({ capture, send, accept, changed, prepare, delay =
     return true;
   }
   return { schedule, flush, dirty, busy: () => !!flight,
+    currentSave: () => flight,
     stop() { stopped = true; clearTimeout(timer); },
-    state: () => ({ error, dirty: dirty(), busy: !!flight }),
+    state: () => ({ error, dirty: dirty(), busy: !!flight, pending: !!pending }),
     conflict(problem) { paused = true; error = problem; clearTimeout(timer); publish("conflict"); } };
 }
 
@@ -117,22 +118,62 @@ function paintStudioSave(state) {
   if (!owner) return;
   const controls = $('[data-ws-slot="controls"]', owner.root);
   const failed = ["error", "conflict"].includes(state.phase);
-  clearTimeout(owner.savedTimer);
-  // Ordinary Studio autosaves are silent; only a real failure needs attention.
+  const progress = $("[data-save-wait]", owner.root);
+  // Fast edits stay silent. A slow save must remain visible across tool switches.
+  if (progress && state.phase === "saving") {
+    clearTimeout(owner.savedTimer);
+    owner.savedTimer = setTimeout(() => {
+      if (studioWorkspace === owner) progress.textContent = "Saving changes…";
+    }, 650);
+  } else if (progress && (state.phase !== "dirty" || !studioSave?.busy())) {
+    clearTimeout(owner.savedTimer);
+    progress.textContent = "";
+  }
   let node = $('[data-studio-recovery]', owner.root);
+  const previous = node?.querySelector("button");
+  const focused = previous && previous === document.activeElement;
+  const previewRetryFocused = state.phase === "conflict" &&
+    document.activeElement?.dataset?.sceneAction === "retry" && owner.root.contains(document.activeElement);
   if (!failed) {
+    // Keep the keyboard target connected while waiting. A late reply must
+    // never reclaim focus from another field, tool, or dialog.
+    const waitingForNextSave = state.phase === "dirty" && previous?.getAttribute?.("aria-busy") === "true";
+    if (focused && (state.phase === "saving" || waitingForNextSave)) {
+      previous.setAttribute("aria-disabled", "true");
+      previous.setAttribute("aria-busy", "true");
+      previous.textContent = "Trying again…";
+      return;
+    }
     node?.remove();
+    if (focused && state.phase === "saved") {
+      const field = node.returnFocus;
+      const target = field && controls.contains(field) && !field.disabled ? field
+        : controls.querySelector('#mf-word-' + owner.scene?.selected + ', #scene-zoom, #image-description, [data-scene-action="upload"]')
+          || owner.root.querySelector('[data-ws-mode][aria-pressed="true"]');
+      target?.focus();
+    }
     return;
   }
   if (!node) {
     node = document.createElement("div");
     node.dataset.studioRecovery = "";
+    if (controls.contains?.(document.activeElement)) node.returnFocus = document.activeElement;
     node.className = "ws-save-recovery";
     node.setAttribute("role", "alert");
     controls.prepend(node);
+    controls.scrollTop = 0;
   }
   if (state.phase === "conflict") {
     owner.scene?.status("");
+    for (const target of owner.root.querySelectorAll?.("[data-ws-target]") || []) {
+      target.disabled = true;
+      // A failed thumbnail may predate the conflict. Its tooltip and
+      // accessible description must agree with the now disabled button.
+      if (target.dataset.wsTarget === "format" && target.title) {
+        target.title = "Preview unavailable.";
+        target.setAttribute("aria-description", target.title);
+      }
+    }
     for (const selector of ["#text-status", "#frame-status", "[data-lg-status]"]) {
       const previewStatus = owner.root.querySelector(selector);
       if (previewStatus) previewStatus.textContent = "";
@@ -156,7 +197,18 @@ function paintStudioSave(state) {
   }
   const retry = document.createElement("button"); retry.type = "button";
   retry.className = "btn small"; retry.textContent = state.phase === "conflict" ? "Refresh" : "Try again";
-  retry.addEventListener("click", () => state.phase === "conflict" ? MotifSave.refreshPage() : flushStudioSave()); node.append(retry);
+  // Bring the reason for retrying into view with the keyboard target.
+  // Keep a partially visible pointer target still until the click lands.
+  retry.addEventListener("focus", () => {
+    if (retry.matches(":focus-visible") && node.offsetHeight + 14 <= controls.clientHeight)
+      controls.scrollTop = 0;
+  });
+  retry.addEventListener("click", () => {
+    if (retry.getAttribute?.("aria-disabled") === "true") return;
+    return state.phase === "conflict" ? MotifSave.refreshPage() : flushStudioSave();
+  });
+  node.append(retry);
+  if (focused || previewRetryFocused) retry.focus();
 }
 
 function beginStudioSave() {
@@ -203,8 +255,13 @@ function beginStudioSave() {
         textEditor.initial = copy(submitted.values);
         for (const field of ["message", "cta"])
           if (submitted.all[field]) textEditor.all[field] = false;
-        textEditor.sequence++; textEditor.preview = null; textEditor.recovery = null;
-        if (!textEditor.input?.active()) { clearTimeout(textEditor.timer); textEditor.timer = setTimeout(previewText, 0); }
+        textEditor.sequence++; textEditor.preview = null;
+        // A save acknowledgment cannot repair a failed image. Leave Retry
+        // in place until the user requests it or makes another edit.
+        if (textEditor.recovery !== "retry") {
+          textEditor.recovery = null;
+          if (!textEditor.input?.active()) { clearTimeout(textEditor.timer); textEditor.timer = setTimeout(previewText, 0); }
+        }
       } else if (submitted.kind === "framing") {
         framingContext.run_id = data.output_run_id; framingContext.revision_id = data.composition_version || data.version;
         framingInitial = JSON.stringify(submitted.framing);

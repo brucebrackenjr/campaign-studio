@@ -68,42 +68,65 @@ let dirty = false,
   keyLoadedAt = null,
   busy = false;
 
-// Only a rejected creation may renew the tab's session. Never replay a paid
-// action, a save, or an ambiguous response. Reuse the exact submitted bytes.
-async function submitCreation(path, body, options) {
+// Renew once after an explicit session rejection, only for creation or a
+// user-requested ZIP. Never replay a save, paid action, or lost response.
+async function withSessionRenewal(submit, checking) {
   try {
-    return await api(path, body, options);
+    return await submit();
   } catch (error) {
     if (error.status !== 403 || error.code !== "session") throw error;
-    const response = await fetch("/", { mode: "same-origin", redirect: "error", cache: "no-store" });
-    if (!response.ok) throw error;
-    const shell = new DOMParser().parseFromString(await response.text(), "text/html");
-    const workspace = $('meta[name="campaign-workspace"]')?.content;
-    const token = $('meta[name="campaign-token"]', shell)?.content;
-    const currentWorkspace = $('meta[name="campaign-workspace"]', shell)?.content;
-    if (!workspace || !token || !currentWorkspace) throw error;
-    if (workspace !== currentWorkspace)
-      throw Object.assign(new Error("The workspace changed. Reopen the original workspace and check the Workbench before creating another campaign."), { code: "workspace_changed" });
-    $('meta[name="campaign-token"]').content = token;
-    return api(path, body, options);
+    // The rejected request never started a job. A failed shell read must
+    // retain that rejection so callers cannot poll or cancel an unknown job.
+    checking?.();
+    let session;
+    try { session = await readLocalSession(); } catch { throw error; }
+    if (session === null) throw error;
+    if (!session.sameWorkspace)
+      throw Object.assign(new Error("The workspace changed. Reopen the original workspace before trying again."), { code: "workspace_changed" });
+    $('meta[name="campaign-token"]').content = session.token;
+    return submit();
   }
+}
+
+async function readLocalSession() {
+  const response = await fetch("/", { mode: "same-origin", redirect: "error", cache: "no-store" });
+  if (!response.ok) return null;
+  const shell = new DOMParser().parseFromString(await response.text(), "text/html");
+  const workspace = $('meta[name="campaign-workspace"]')?.content;
+  const token = $('meta[name="campaign-token"]', shell)?.content;
+  const currentWorkspace = $('meta[name="campaign-workspace"]', shell)?.content;
+  if (!workspace || !token || !currentWorkspace) return null;
+  return { token, sameWorkspace: workspace === currentWorkspace };
+}
+
+async function submitCreation(path, body, options) {
+  return withSessionRenewal(() => api(path, body, options));
 }
 
 async function apiResponse(path, body, options = {}) {
   const { creationId, ...fetchOptions } = options;
-  const response = await fetch(path, {
-    method: body === undefined ? "GET" : "POST",
-    headers:
-      body === undefined
-        ? {}
-        : {
-            "Content-Type": "application/json",
-            ...(creationId ? { "X-Creation-Id": creationId } : {}),
-            "X-Campaign-Token": $('meta[name="campaign-token"]').content,
-          },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    ...fetchOptions,
-  });
+  let response;
+  try {
+    response = await fetch(path, {
+      method: body === undefined ? "GET" : "POST",
+      headers:
+        body === undefined
+          ? {}
+          : {
+              "Content-Type": "application/json",
+              ...(creationId ? { "X-Creation-Id": creationId } : {}),
+              "X-Campaign-Token": $('meta[name="campaign-token"]').content,
+            },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      ...fetchOptions,
+    });
+  } catch (error) {
+    // Keep network failures distinguishable from cancellation and HTTP errors.
+    // The caller decides whether the operation can safely be retried.
+    if (error.name === "TypeError" || error.name === "NetworkError")
+      throw new TypeError("Lost connection to Motif. Check that Motif is running.", { cause: error });
+    throw error;
+  }
   if (!response.ok) {
     const data = await response.json().catch(() => ({ message: "The server could not complete this request. Try again." }));
     const fields = [...new Set((data.field_errors || []).map(
@@ -296,8 +319,11 @@ function useData(data, projectOptions = {}) {
 function isCurrentRun(campaignId, runId) {
   return draft?.campaign_id === campaignId && model?.run?.id === runId;
 }
+let catalogRequest = 0;
 async function refreshCatalog() {
+  const request = ++catalogRequest;
   const result = await api("/api/motif/workspace");
+  if (request !== catalogRequest) return;
   saved = result.campaigns;
   setupNotice = result.setup_notice || null;
   pendingCleanup = result.pending_cleanup || [];
@@ -306,35 +332,94 @@ async function refreshCatalog() {
   keySavedAt = result.key_saved_at || null;
   keyLoadedAt = result.key_loaded_at || null;
 }
+function duplicateCampaignName(fieldId, value) {
+  const key = name => String(name || "").trim().normalize().toLowerCase();
+  const name = key(value);
+  const current = fieldId === "new-name" ? null : draft?.campaign_id;
+  return !!name && saved.some(item => item.id !== current && key(item.name) === name);
+}
 function campaignNeedsImage() {
   return (model?.value?.products || draft?.products || []).some(product => model?.editable_products
     ? !model.editable_products[product.id]
     : !model?.source_urls?.[product.id] && !model?.concept_previews?.[product.id] &&
       (product.source?.role === "concept" || !product.source?.path));
 }
-async function openCampaign(id, target = null) {
+function focusAttachmentAction(target) {
+  if (!target) return;
+  target.focus({ preventScroll: true });
+  // Leave room for the entire focus ring without scrolling a visible header away.
+  const box = target.getBoundingClientRect();
+  if (box.top < 8 || box.bottom > window.innerHeight - 8)
+    target.scrollIntoView({ block: "center" });
+}
+
+async function readCampaignForOpen(id) {
+  const key = encodeURIComponent(id);
+  // A pending estimate can replace its unused run between any two reads.
+  // Retry the read pair once. Never install half a pair or replay a write.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const data = await api(`/api/motif/campaigns/${key}`);
+      if (!data.run?.id) return { data, status: null };
+      const status = await api(`/api/campaigns/${key}/status`);
+      if (status.run_id === data.run.id) return { data, status };
+    } catch (error) {
+      if (error.status !== 409 || !["composition_conflict", "run_missing"].includes(error.code))
+        throw error;
+      if (attempt && error.code !== "run_missing") throw error;
+    }
+  }
+  throw new Error("Production changed while the campaign was opening. Try again.");
+}
+
+let campaignOpening = 0;
+async function openCampaign(id, target = null, gallery = null, handoff = null, attachment = "") {
   if (typeof retainNavigationView === "function") retainNavigationView();
-  closeModal();
+  const editor = studioWorkspace;
+  if (!editor) closeModal();
+  const opening = ++campaignOpening, previous = model;
+  const superseded = () => opening !== campaignOpening || studioWorkspace !== editor ||
+    model?.value?.campaign_id !== previous?.value?.campaign_id ||
+    (previous?.value?.campaign_id === id && model !== previous);
+  const notice = editor?.root?.querySelector(".ws-notice");
+  // Remove the previous failure on retry, even when a fast open never
+  // reaches the delayed progress message.
+  clearToast();
+  const destination = saved.find(item => item.id === id)?.name;
+  const message = destination ? `Opening ${destination}…` : "Opening campaign…";
+  const delay = notice && setTimeout(() => {
+    if (superseded()) return;
+    clearToast();
+    notice.classList.add("is-opening");
+    notice.textContent = message;
+  }, 300);
+  let result;
   try {
-    useData(
-      await api(
-        `/api/motif/campaigns/${encodeURIComponent(id)}`,
-      ),
-    );
+    result = await readCampaignForOpen(id);
   } catch (error) {
+    if (superseded()) return;
     if (error.code === "not_found") {
       await refreshCatalog();
       if (page === "library") render();
-      throw error;
     }
+    error.campaignOpen = true;
+    if (destination) error.message = `Couldn’t open ${destination}. ${error.message}`;
     throw error;
+  } finally {
+    clearTimeout(delay);
+    if (notice && opening === campaignOpening && notice.textContent === message) {
+      notice.classList.remove("is-opening");
+      notice.textContent = "";
+    }
   }
+  if (superseded()) return;
+  // A failed read must leave the original canvas mounted. Check again for
+  // edits made while the destination was loading before releasing the tool.
+  if (editor && !await leaveStudioWorkspace()) return;
+  if (opening !== campaignOpening) return;
+  useData(result.data);
   const runId = model.run?.id;
-  if (runId) {
-    const status = await api(`/api/campaigns/${encodeURIComponent(id)}/status`);
-    if (!isCurrentRun(id, runId)) return;
-    if (status.run_id === runId) operation = status;
-  }
+  if (result.status) operation = result.status;
   const savedPage = model.project?.authored.ui_context?.page;
   page = target || (campaignNeedsImage() ? "production" : ["campaign", "production", "review", "handoff"].includes(savedPage)
     ? savedPage : model.manifest ? "review" : "campaign");
@@ -342,12 +427,28 @@ async function openCampaign(id, target = null) {
   if (page === "review" && model.project?.authored.ui_context?.page !== "review") {
     reviewTab = "products";
   }
+  if (handoff && page === "handoff" && typeof restoreHandoffView === "function") restoreHandoffView(id, handoff);
+  const savedGallery = page === "review" && gallery ? validatedStudioGallery(gallery) : null;
+  if (savedGallery) restoreStudioGallery(savedGallery);
   if (!model.project?.authored.ui_context?.tab) tab = "campaign";
+  const brandLink = page === "campaign" && attachment === "#brand";
+  const photoLink = page === "production" && attachment.startsWith("#product-");
+  if (brandLink) tab = "brand";
   closeModal({ retain: false });
   clearToast();
   updateURL();
   render();
-  await reopenProjectEditor(model.project?.authored.ui_context);
+  const context = model.project?.authored.ui_context;
+  if (brandLink) {
+    const logo = $('#brief-root [data-bf-action="upload-logo"]') || $("#bf-tab-brand");
+    focusAttachmentAction(logo);
+  } else if (photoLink) {
+    const edit = Array.from(document.querySelectorAll('.pr-product-card [data-pr-action="edit"]'))
+      .find(el => "#product-" + encodeURIComponent(el.dataset.prId) === attachment);
+    focusAttachmentAction(edit);
+  } else {
+    await reopenProjectEditor(savedGallery && context ? { ...context, language: savedGallery.lang } : context);
+  }
   if (!operation?.active && operation?.notice_code === "storage_capacity")
     showNewProductionFailure();
   if (operation?.active) setTimeout(() => poll(id, runId), 700);

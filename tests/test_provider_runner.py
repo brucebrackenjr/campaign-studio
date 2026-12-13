@@ -3,6 +3,7 @@ import base64
 import json
 import re
 from pathlib import PurePosixPath
+from types import SimpleNamespace
 from uuid import uuid4
 
 import httpx
@@ -241,21 +242,52 @@ def test_failed_http_response_preserves_usage_without_treating_it_as_imagery(tmp
     assert len(calls) == 1
 
 
-def test_overall_deadline_waits_for_transport_cleanup_and_preserves_unknown(tmp_path, monkeypatch):
+@pytest.fixture
+def expire_provider_deadline(monkeypatch):
+    """Expire the real overall timeout only after the test observes dispatch."""
     import campaign_studio.planning as planning
+    import campaign_studio.provider as provider
 
     original = planning.request_for
     monkeypatch.setattr(
         planning,
         "request_for",
-        lambda *args: original(*args).model_copy(update={"deadline_seconds": 0.02}),
+        lambda *args: original(*args).model_copy(update={"deadline_seconds": 30.0}),
     )
+    deadlines = []
+
+    def record_timeout(seconds):
+        deadline = asyncio.timeout(seconds)
+        deadlines.append((seconds, deadline))
+        return deadline
+
+    # Patch only the provider's reference. Socket, SDK, and event-loop
+    # timeouts keep using the unmodified asyncio module.
+    monkeypatch.setattr(
+        provider,
+        "asyncio",
+        SimpleNamespace(timeout=record_timeout, CancelledError=asyncio.CancelledError),
+    )
+
+    def expire():
+        ((seconds, deadline),) = deadlines
+        assert seconds == 30.0
+        deadline.reschedule(asyncio.get_running_loop().time())
+
+    yield expire
+    assert len(deadlines) == 1 and deadlines[0][1].expired()
+
+
+def test_overall_deadline_waits_for_transport_cleanup_and_preserves_unknown(
+    tmp_path, expire_provider_deadline
+):
     state, runner, run_id, body = generated_case(tmp_path)
     calls, cleaned = [], []
 
     async def transport(request):
         calls.append(request.url.path)
         try:
+            expire_provider_deadline()
             await asyncio.sleep(1)
             return httpx.Response(200, json=body)
         finally:
@@ -277,21 +309,13 @@ def test_overall_deadline_waits_for_transport_cleanup_and_preserves_unknown(tmp_
 @pytest.mark.parametrize(
     "behavior", ["silent_headers", "silent_body", "deadline", "disconnect", "connection_failure"]
 )
-def test_socket_wait_uses_overall_deadline_and_never_retries(tmp_path, monkeypatch, behavior):
+def test_socket_wait_uses_overall_deadline_and_never_retries(tmp_path, request, behavior):
     """Real HTTP reads catch inactivity limits that MockTransport cannot exercise."""
-    import campaign_studio.planning as planning
-
-    original = planning.request_for
-    deadline = 0.08 if behavior == "deadline" else 0.8
-    if behavior == "connection_failure":
-        # Windows can report a refused localhost connection after 0.8 seconds.
-        # Let the transport's 10-second connect limit win in this classification case.
-        deadline = 15
-    monkeypatch.setattr(
-        planning,
-        "request_for",
-        lambda *args: original(*args).model_copy(update={"deadline_seconds": deadline}),
-    )
+    # A short timer can expire during a cold SDK import, before any request.
+    # Only the deadline case needs a controlled expiry. The others use the
+    # normal request budget, including slow connection refusal on Windows.
+    if behavior == "deadline":
+        expire_provider_deadline = request.getfixturevalue("expire_provider_deadline")
     state, runner, run_id, body = generated_case(tmp_path)
 
     async def scenario():
@@ -310,6 +334,10 @@ def test_socket_wait_uses_overall_deadline_and_never_retries(tmp_path, monkeypat
                 )
                 calls.append(json.loads(await reader.readexactly(length)))
                 if behavior == "disconnect":
+                    return
+                if behavior == "deadline":
+                    expire_provider_deadline()
+                    await asyncio.wait_for(reader.read(), timeout=10)
                     return
                 payload = json.dumps(body).encode()
                 response_headers = (
@@ -347,6 +375,7 @@ def test_socket_wait_uses_overall_deadline_and_never_retries(tmp_path, monkeypat
                 request.url = httpx.URL(f"http://127.0.0.1:{port}/v1/images/generations")
                 return await super().handle_async_request(request)
 
+        started = asyncio.get_running_loop().time()
         try:
             result = await runner.execute(
                 run_id, OpenAIImages("synthetic-test-credential", transport=LocalTransport())
@@ -358,7 +387,12 @@ def test_socket_wait_uses_overall_deadline_and_never_retries(tmp_path, monkeypat
             for task in pending:
                 task.cancel()
             await asyncio.gather(*pending, return_exceptions=True)
-        assert dispatches == ["/v1/images/generations"]
+        elapsed = asyncio.get_running_loop().time() - started
+        assert dispatches == ["/v1/images/generations"], (
+            behavior,
+            f"{elapsed:.3f}s",
+            [(row["state"], row["error_kind"]) for row in state.attempts(run_id)],
+        )
         assert len(calls) == (0 if behavior == "connection_failure" else 1)
         assert limits == [{"connect": 10, "read": None, "write": 30, "pool": 10}]
         return result

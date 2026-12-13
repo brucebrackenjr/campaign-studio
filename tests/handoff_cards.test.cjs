@@ -171,3 +171,16 @@ test('Handoff links to the changed photo only when it is selected', () => {
   context.model.metadata.creatives[id].reset_reason=null;
   assert.doesNotMatch(context.handoff(),/description needs review/);
 });
+test('Handoff points an unfinished palette directly to Brand', () => {
+  const saved = context.model;
+  try {
+    context.model = {manifest:null,composition_issues:[{path:['brand','palette',4]}]};
+    assert.match(context.handoff(), /unfinished palette color/);
+    context.model.composition_issues = [{path:['brand','text_color']}];
+    assert.match(context.handoff(), /default text color/);
+    assert.match(context.handoff(), /data-action="brandEdit"/);
+    assert.doesNotMatch(context.handoff(), /Create campaign images/);
+    context.model.composition_issues = [];
+    assert.match(context.handoff(), /Create campaign images/);
+  } finally { context.model = saved; }
+});

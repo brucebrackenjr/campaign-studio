@@ -212,18 +212,35 @@ test('navigation retries pending metadata through the same save queue',async()=>
 test('source-backed invalid layout keeps every repair tool and format reachable; missing source stays blocked', () => {
   const f=fixture();f.run('refreshStudioTargets=actualRefreshStudioTargets');
   const modes=['inspect','framing','logo','text'].map(wsMode=>({dataset:{wsMode}}));
-  const square={dataset:{wsFormat:'1:1'},setAttribute(key,value){this[key]=value}},thumb={innerHTML:''};
+  const square={dataset:{wsFormat:'1:1'},title:'Preview unavailable.', 'aria-description':'Preview unavailable.',
+    setAttribute(key,value){this[key]=value},removeAttribute(key){delete this[key]}},thumb={innerHTML:''};
   f.context.FMT=[{ratio:'1:1',name:'Square'}];f.context.outputFor=()=>({id:'product/en-US/1x1',url:null});
   f.context.model={rule_withheld_outputs:[]};f.context.canEditProduct=()=>true;f.context.canEditLogo=()=>true;
   f.context.$=selector=>selector==='.ws-thumb'?thumb:{};
   f.context.$$=selector=>selector==='[data-ws-mode]'?modes:[square];
   f.run('refreshStudioTargets()');
   assert.ok(modes.every(button=>!button.disabled));assert.equal(square.disabled,false);
+  assert.equal(square.title,undefined);assert.equal(square['aria-description'],undefined);
   assert.equal(f.run('studioTextAvailable()'),true);
   f.context.canEditProduct=()=>false;f.context.canEditLogo=()=>false;
   f.run('refreshStudioTargets()');
   assert.ok(modes.every(button=>button.disabled));assert.equal(square.disabled,true);
   assert.equal(f.run('studioTextAvailable()'),false);
+});
+
+test('a rejected departure resumes the preview only on the retained scene', async () => {
+  for (const retained of [true, false]) {
+    const f = fixture(), owner = f.run('studioWorkspace');
+    let previews = 0;
+    const scene = owner.scene = { current: () => retained, schedulePreview: () => previews++ };
+    f.context.flushStudioSave = async () => {
+      scene.departure.preview = true;
+      return false;
+    };
+    assert.equal(await f.run('leaveStudioWorkspace()'), false);
+    assert.equal(scene.departure, null);
+    assert.equal(previews, retained ? 1 : 0);
+  }
 });
 
 test('leaving Studio refreshes layout findings once without another save and rejects obsolete reads or newer typing',async()=>{
@@ -367,7 +384,7 @@ test('thumbnail refresh decodes only changed format inputs and cannot adopt an o
 test('failed thumbnail decode retains the current target image and permits a fresh authorized retry',async()=>{
  const f=fixture(),loads=[],shown={complete:true,naturalWidth:100,getAttribute:()=>'/v1'};
  f.context.model={output_brief:{products:[{id:'product',framing:{'en-US':{}}}]}};
- const thumb={image:shown,querySelector(){return this.image},replaceChildren(image){this.image=image}},button={removeAttribute(){delete this.title}};
+ const thumb={image:shown,querySelector(){return this.image},replaceChildren(image){this.image=image}},button={setAttribute(k,v){this[k]=v},removeAttribute(k){delete this[k]}};
  f.context.Image=class {constructor(){loads.push(this)}decode(){return new Promise((resolve,reject)=>{this.resolve=resolve;this.reject=reject})}};
  let output={url:'/v1',copy:{message:'Before'}};f.context.outputFor=()=>output;
  f.context.thumb=thumb;f.context.button=button;f.context.output=output;
@@ -375,8 +392,10 @@ test('failed thumbnail decode retains the current target image and permits a fre
  output={url:'/v2',copy:{message:'After'}};f.context.output=output;
  f.run('refreshStudioThumbnail(button,thumb,output,0,output.url)');loads[0].reject(Error('decode failed'));await new Promise(setImmediate);
  assert.equal(thumb.image,shown);assert.match(button.title,/could not be updated/);
+ assert.equal(button["aria-description"],button.title);
  f.run('refreshStudioThumbnail(button,thumb,output,0,output.url)');assert.equal(loads.length,2);
  loads[1].resolve();await new Promise(setImmediate);assert.equal(thumb.image,loads[1]);assert.equal(button.title,undefined);
+ assert.equal(button["aria-description"],undefined);
 });
 
 
@@ -401,4 +420,77 @@ test('reload retains the gallery view and resolves comparison products by stable
  f.run('restoreStudioGallery()');
  assert.equal(f.context.reviewTab,'compare');assert.deepEqual([...f.context.selected],[1,0]);
  assert.equal(f.context.lang,'en');assert.equal(f.context.pageNum,1);assert.equal(f.context.imageMarket,'es-MX');
+});
+
+test('Studio opens with no manual save or discard actions while its first preview is pending',()=>{
+ const f=fixture();f.context.window={};
+ f.run(fs.readFileSync('src/campaign_studio/static/motif/studio-shell.js','utf8'));
+ const markup=f.context.window.MotifStudioShell.shell({productName:'Product',productNumber:1,productCount:1,
+  markets:[],formats:[],format:'1:1',mode:'text'});
+ assert.doesNotMatch(markup,/data-ws-action="(apply|cancel)"/);
+ assert.match(markup,/<footer[^>]*data-ws-slot="commit"[^>]*hidden/);
+});
+
+test('an initially refused Studio thumbnail shows a placeholder and ignores late failures after replacement',()=>{
+ const f=fixture(),events={};
+ const image={complete:false,naturalWidth:0,getAttribute:()=>'/v1',addEventListener:(name,fn)=>events[name]=fn};
+ const thumb={image,querySelector(){return this.image;},set innerHTML(value){this.markup=value;this.image=null;}};
+ const button={setAttribute(k,v){this[k]=v}};
+ Object.assign(f.context,{thumb,button});
+ f.run("refreshStudioThumbnail(button,thumb,{url:'/v1'},0,'/v1')");
+ events.error();
+ assert.equal(thumb.image,null);
+ assert.match(thumb.markup,/aria-hidden/);
+ assert.equal(button["aria-description"],"Preview unavailable.");
+ const next={tagName:'CANVAS'};
+ thumb.image=next;
+ events.error();
+ assert.equal(thumb.image,next);
+});
+
+test('fallback waits for the matching decoded thumbnail and ignores retired owners', async () => {
+  for (const scenario of ['ready', 'superseded', 'retired', 'full', 'error']) {
+    const f = fixture();
+    let current = true, drawn = 0, resolve, reject;
+    const deferred = new Promise((ok, fail) => { resolve = ok; reject = fail; });
+    const thumbnail = { src:'/story.png', decode:() => deferred };
+    let shown = thumbnail;
+    const button = { querySelector:() => shown };
+    const waiting = { setAttribute(){}, isConnected:true, tagName:'SPAN',
+      replaceWith(){ drawn++; }, remove(){ this.isConnected=false; } };
+    const events = {};
+    Object.assign(f.context, {
+      $:() => null, current:() => current, button,
+      image:{ before(){}, addEventListener(type, fn){ events[type]=fn; }, removeEventListener(){} },
+      document:{ createElement:() => waiting },
+    });
+    f.run(`studioWorkspace.root={querySelector:()=>button};
+      studioFormatSurface=()=>({node:{tagName:'CANVAS'}});
+      showFallbackPreview(image, current)`);
+    assert.equal(drawn,0);
+    if (scenario === 'superseded') shown = {src:'/another.png'};
+    if (scenario === 'retired') current = false;
+    if (scenario === 'full') events.load();
+    if (scenario === 'error') reject(new Error('bad thumbnail'));
+    else resolve();
+    await new Promise(setImmediate);
+    assert.equal(drawn, scenario === 'ready' ? 1 : 0, scenario);
+  }
+});
+
+test('fallback remembers the CTA on reload without writing the campaign', async () => {
+  const f = fixture();
+  f.context.history={state:{},replaceState(state){ this.state=state; }};
+  f.context.location={href:'/campaigns/campaign/studio'};
+  f.context.C.markets=['en'];
+  f.context.outputFor=()=>({url:'/story.png'});
+  f.context.paintText=()=>{};
+  f.context.openStudioWorkspace=async()=>f.run("studioWorkspace={campaign:'campaign',product:'product',mode:'text'}");
+  f.run("studioWorkspace.textBlock='cta';currentFormat=1;retainStudioNavigation()");
+  assert.equal(f.context.history.state.studio.block,'cta');
+  f.run("textEditor.selected='message';currentFormat=0");
+  assert.equal(await f.run('restoreStudioNavigation(history.state.studio)'),true);
+  assert.equal(f.context.currentFormat,1);
+  assert.equal(f.context.textEditor.selected,'cta');
+  assert.equal(f.run('publications'),0);
 });

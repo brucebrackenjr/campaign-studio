@@ -1,6 +1,6 @@
 # Motif – Campaign Studio
 
-**Version 0.4.1** · Native Windows, macOS, and Linux support · [Release notes](docs/release-notes.md)
+**Version 0.4.2** · Native Windows, macOS, and Linux support · [Release notes](docs/release-notes.md)
 
 **AI-native building. Full-stack engineering. A working prototype in three and a half days.**
 
@@ -191,6 +191,8 @@ Setup is once per fresh workspace, not whenever the campaign count reaches zero.
 
 To work from your own inputs, choose **New campaign** from Home, then **Enter details** or **Import JSON**. The import tab offers a downloadable example JSON brief. Supply product photographs and the copy for each market. Add a logo if the campaign uses one. A plan with no new sources can compose and export locally.
 
+A shared name is allowed. Motif flags a matching name as you type so you can tell the two campaigns apart. Motif saves each campaign separately.
+
 If Motif cannot confirm a new campaign or import, retry instructions appear beside the button in the open dialog. Retry there with the same details or file. If the first save finished, Motif opens that campaign, even after the server restarts on the same workspace. Changing the details, changing the file contents, or starting again with **New campaign** creates a separate campaign. If you already closed the dialog, check the Workbench first.
 
 For an import walkthrough, open **Walkthrough Assets** directly inside the extracted **Motif** folder. Choose **New campaign → Import JSON** and select **Winter at the Ranch.json**. In Campaign, attach **Bentwood toboggan.png** and **Long Ride sleigh blanket.png** to their matching products, then attach **Bridle and Bough logo.png** in Brand. The third product, **Brass sleigh-bell strap**, intentionally has no supplied image; Production explains the request and cost before you confirm generation with your own API key. The brief includes English and Spanish copy for all three formats. These four input files remain separate from the campaigns you create, so you can use them again for another walkthrough.
@@ -239,13 +241,17 @@ Editing a headline or call to action in **Copy & Rules** updates that field for 
 
 If that change would replace custom wording, Motif asks first. **Cancel change** restores the previous Campaign field and keeps the individual wording. Confirming the replacement updates every product in the language. When there is no custom wording to replace, the field saves automatically.
 
+Campaign names can contain up to 25 characters. If you reload during a rename, check the proposed name when you return. Closing the dialog or pressing Escape keeps the proposal for later. Choose **Rename campaign** to update the name throughout the campaign, including the Brief, or **Cancel edits** to discard it.
+
 Campaign and Studio use the same current saved instructions. Campaign form fields autosave after a short typing pause, including unfinished values. Routine saves are silent. A save failure or conflicting browser tab remains visible with a recovery action. Saving does not make an AI request or create finished PNGs.
+
+Campaign and Studio flag text that blends into a similar background. Check the preview, then move the text or try another brand color. Studio also warns when headline and call-to-action lettering overlap. When the tool heading turns amber, look below the editing tools for the warning. Move or resize either block, or use **Reset text style and layout** to restore automatic placement. These hints leave your design and export choices alone.
 
 Changing Brand's default text color updates text that inherits that color. A color deliberately customized in Studio remains specific to that image. **Use default for this image** restores inheritance. There is no separate Update Images action: saved changes are available when opening Studio or Handoff.
 
 ### 2. Production – inspect and confirm the work
 
-Add or edit up to five products from Campaign’s Products subtab or Production. Both open the same product editor. Choose an existing image or describe the missing source you want generated. Adding or removing a product is a deliberate action; edits to existing product fields use autosave. Saving a generation description does not send it to the provider.
+Add or edit up to five products from Campaign’s Products subtab or Production. Both open the same product editor. Choose an existing image or describe the missing source you want generated. Adding or removing a product is a deliberate action; edits to existing product fields use autosave. A brief can supply a short product description and longer image instructions. Opening the editor preserves both. Editing the shared description field updates both. Saving a generation description does not send it to the provider. If you switch a photo to **Generate new image**, you can still choose **Use this image** to restore the previous photo after reviewing the estimate or reloading.
 
 Production identifies which sources can be reused and which require an AI request. Review the request count, prompt, data-transfer details, and estimate before confirming generation. Production saves the resulting source photographs so they can serve multiple formats and markets. It does not create the finished branded PNGs.
 
@@ -255,11 +261,15 @@ For a source generated by this installation, **Regenerate image** offers a new v
 
 The current source stays available while the replacement runs. Failure, timeout, or an accepted **Stop** keeps that image, including if a stopped request returns later. If the replacement has already been accepted, Motif reports that regeneration is no longer running. A successful accepted replacement serves that product across its markets and formats, preserving wording and layout settings. Previous source files remain retained. Every dispatched attempt contributes to the campaign’s cumulative accounting; estimates are not invoices. See [regeneration and recovery](docs/provider.md#regenerating-a-source).
 
+The product editor and Brand show the original filenames for newly attached photos and logos, including after a refresh. Older photos retain a readable label. Motif keeps its own unique storage names so two files with matching names can coexist.
+
 ### 3. Studio – compose the campaign
+
+Refresh Studio in the same browser tab to return to your gallery page, filters, or comparison. If you refresh an open editor, **Back to Studio** returns to that gallery. If you cancel a reload during a save and see **Preview out of date**, keep editing or choose **Resume preview** beside the tool name. When Studio reports a change from another tab, reload to see the latest previews.
 
 Studio displays previews built from the current sources and saved editing instructions. Open a product to keep its image in one workspace: tools are on the left, the canvas is in the center, selected-tool controls are on the right, and the three formats are below the canvas. Inspect opens first. Choose a market and format, then select a tool:
 
-You can also select directly on the image. Click a logo, headline, or call to action to open its controls; click the photograph outside those bounds for Framing. Where elements overlap, the topmost bounding box wins, including its transparent space. Choose **Inspect** explicitly to return to image details. Switching tools retains the same editing scene and does not wait for another preview.
+You can also select directly on the image. Click a logo, headline, or call to action to open its controls. Click the photograph outside those bounds for Framing. Where elements overlap, the topmost bounding box wins, including its transparent space. A logo or line of text takes priority over the extra grab space around a neighboring layer. The visible corner squares always resize the selected layer. Choose **Inspect** explicitly to return to image details. Switching tools retains the same editing scene and does not wait for another preview.
 
 | Control | Scope and behavior |
 | --- | --- |
@@ -268,19 +278,25 @@ You can also select directly on the image. Click a logo, headline, or call to ac
 | Logo | Attach a logo directly in Studio, then move and proportionally resize it while the photograph and wording remain visible. Attachment and replacement change the campaign’s logo artwork; placement changes affect the selected output. |
 | Text | Select **Headline** or **Call to action** to edit its wording, font, palette color, position, and size together. Typing changes the selected product's wording across its three formats in the selected language. Click **Apply to all products** to use that wording for every product in the language and update the matching Campaign → Copy & Rules field. Font, color, position, and size remain specific to the selected product, language, and format. Choose Noto Sans Regular or Barlow Condensed Semibold; drag the text to move it, and pull a corner or use the keyboard to resize it. |
 
+**Reset text style and layout** restores both text blocks to Noto Sans and the campaign text color for this image. It leaves the wording, crop, and logo unchanged. If the default text would overlap the logo, Motif tries the other left corner. If the text is hard to read there, Motif can place it just below the logo for better contrast. Framing shows **Positioned in Text** while individual positions are in use. To move either block, choose Text or drag the block on the image.
+
 **Apply to all products** is a single action, not a setting that stays on. After clicking it, later typing in Studio again changes only the selected product. Applying a headline does not change the call to action, and applying a call to action does not change the headline. Other languages and individual layout choices remain unchanged.
 
 If wording matches a campaign’s prohibited list, one consolidated warning identifies the affected product, language, field, and matching words. Its arrows move between corrections without stacking a separate banner for each word. If text extends outside an image, it asks the producer to move or resize that text. The second check depends on the font, size, wrapping, and position; it is separate from the input character limit. Studio keeps the preview visible for correction, and the warnings update after the change saves. The campaign must pass these checks before download.
 
 Studio autosaves text, color, font, logo, crop, and description changes. A drag saves when the gesture ends; typing saves after a pause. The canvas gives immediate visual feedback while saving. There is no separate button to save an ordinary edit. **Apply to all products** only copies wording across products. Reopening the image restores the saved instructions and original source, so its text and logo remain editable.
 
-The selected format thumbnail updates from the local canvas after a completed move or resize. A layout edit leaves the other two format thumbnails alone. Wording changes update that product's formats in the selected language, and replacing the campaign logo affects every format. Production and Studio galleries request smaller images and reuse decoded thumbnails when their contents are unchanged.
+The selected format thumbnail updates from the local canvas after a completed move or resize. A layout edit leaves the other two format thumbnails alone. Wording changes update that product's formats in the selected language, and replacing the campaign logo affects every format. Production and Studio galleries request smaller images and reuse decoded thumbnails when their contents are unchanged. If a thumbnail fails to load, reopen that view to try again. Motif reuses the existing photo without calling the image provider.
 
 You can keep editing another product while a photograph is being generated. When generation finishes, Studio refreshes a blocked or outdated preview using your latest edits. You keep your place, and refreshing the preview costs no additional AI request.
 
+A slow save or preview shows its progress in the editor. If you restart Motif with Studio open, the next edit reconnects to the same workspace. If you opened a different workspace, keep the tab open, restart Motif with the original data folder shown in the editor, and choose **Try again**. If a connection drops during a Studio save, Motif checks the workspace and retries the same edit once after three seconds. If the browser comes back online, it can resume an interrupted save sooner. You can also use **Try again**. If a keyboard retry fails, focus stays on **Try again**. When the save succeeds, focus returns to the field unless you’ve moved elsewhere. For a failed Studio preview, use **Retry preview**. If another window changed the artwork while Production was running, copy any unsaved edits you want to keep before choosing **Refresh**.
+
+In Campaign, if another tab saved a different edit, copy any unsaved changes you want to keep before choosing **Refresh**. A matching save updates the preview automatically.
+
 Navigation waits for pending saves. If a save fails, the proposed edits remain available and the interface offers a retry. If the campaign was updated elsewhere, Motif pauses saving and offers **Refresh** to load the latest changes, warning that this window’s unsaved edits will be discarded. A lost response is checked before retrying the same request. Studio uses Pillow's text layers and geometry for local browser composition; ordinary saves do not write finished images to the campaign folder.
 
-Browser Back and Forward follow the main workflow pages and campaign switches while respecting those save and confirmation checks. Returning from a Studio product restores the gallery view it was opened from, including the All images page and filter or the two products and format in Compare. This also works after refreshing the editor.
+Opening an image from the Studio gallery adds one browser history entry. Back returns to the gallery and Forward restores the selected layer. Browser Back and Forward also follow the main workflow pages and campaign switches while respecting those save and confirmation checks. Returning from a Studio product restores the gallery view it was opened from, including the All images page and filter or the two products and format in Compare. This also works after refreshing the editor.
 
 Refreshing the page while editing restores that tab's product, market, format, tool, and selected text block. Motif reloads the saved campaign values from the server; remembering your place does not create a campaign edit.
 
@@ -352,7 +368,7 @@ Autumn Winds-a1b2c3d4/
             └── ...
 ```
 
-Handoff starts with all available images selected and includes newly available images as you fix wording or add missing photos. Changing a checkbox or clearing the selection keeps your choices fixed. **Select all available** restores automatic selection. Use **Clear selection**, the image checkboxes, and **Select all available** to choose outputs across products, markets, formats, and gallery pages. The single **Download ZIP** button downloads that selection and is disabled when nothing is selected. Filters affect the view, not the selected set. Returning from Studio preserves the selection; switching campaigns or reloading starts with all available images selected again.
+Handoff starts with all available images selected and includes newly available images as you fix wording or add missing photos. Changing a checkbox or clearing the selection keeps your choices fixed. **Select all available** restores automatic selection. Use **Clear selection**, the image checkboxes, and **Select all available** to choose outputs across products, markets, formats, and gallery pages. The single **Download ZIP** button downloads that selection and is disabled when nothing is selected. Filters affect the view, not the selected set. Your selection survives a Studio round trip, a refresh, or using Back or Forward to return to this Handoff page. A different campaign starts with all available images selected.
 
 Download ZIP renders the selected saved images into temporary storage and sends the completed package to the browser. Its temporary files and stream close after the response. No ZIP archive, output folder, or export-history record is retained in the workspace. Preview campaign report uses temporary previews of the current saved composition; it creates no files in the campaign.
 
@@ -369,6 +385,8 @@ Each download contains the images and descriptions captured when that export sta
 **Import another seasonal campaign.** The [Autumn brief and assets](src/campaign_studio/resources/campaigns/autumn-winds/) and [Bridle brief and assets](src/campaign_studio/resources/campaigns/bridle-and-bough/) are included in the Motif folder. Choose **New campaign → Import JSON**, select the campaign’s `brief.json`, and attach its named product images and optional logo through their controls. Import opens Campaign so you can fill in the remaining details at your own pace. Each import receives a fresh identity, even when its display name matches another campaign. Motif imports JSON; a ZIP exported from Handoff contains finished outputs and is not an import brief.
 
 If a local image render fails during ZIP creation, Motif continues creating the other images and retries the failed image. The counter shows how many images have been created and checked. A persistent failure identifies the image and offers **Retry failed images**; successfully checked images remain in one temporary export job for that retry. Motif never silently omits a failed image or starts a paid AI request during export. Changing the campaign starts a new export from the current settings. Temporary export files are removed after delivery, cancellation, expiration, or application exit.
+
+If a transfer stops, check that Motif is running and choose **Retry ZIP download**. If you restarted Motif, open the same workspace first. Motif checks the campaign version and rebuilds any needed images from your saved settings.
 
 ## Architecture and data flow
 
@@ -466,7 +484,7 @@ Campaign identity is a canonical hyphenated UUID, separate from its editable dis
 | `Assets/Products/` and `Assets/Brand/` | Supplied photographs and logos, named with the product or brand label plus a unique identifier. |
 | `Runs/<id>/` | Inputs and response/source files associated with explicit source production. Autosave does not create these folders. |
 
-New attachments keep a readable label, such as `leaflight-lantern-<identifier>.png`, while the identifier distinguishes separate files with the same label. Editing text, color, or framing does not rename the source file. Earlier registered asset names remain usable.
+New attachments keep a readable label, such as `leaflight-lantern-<identifier>.png`, while the identifier distinguishes separate files with the same label. Editing text, color, or framing does not rename the source file. Earlier registered asset names remain usable. When you switch between a photo and generation, Motif reuses the verified image files and replaces the unused estimate. Reviewing an estimate never sends a paid request.
 
 Removing a product or logo stops using it in the campaign but keeps its uploaded files in the Assets folder. Replacing an image also keeps the previous file, so you can select it again later. **Delete campaign** removes these retained assets along with the campaign's other registered files.
 

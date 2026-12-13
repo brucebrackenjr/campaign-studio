@@ -34,12 +34,12 @@ function textParts() {
   return editorParts(
     `<div class="mf-editor-grid"><aside class="mf-editor-tools"><div class="mf-editor-target"><h3>${esc(product.name)}</h3><p>${LANG[editor.language]} · ${FMT[editor.format].name}</p></div>
     <div class="mf-blocks ws-blocks" role="group" aria-label="Text block">${[["message", "Headline"], ["cta", "Call to action"]].map(([id, label]) => `<button type="button" data-text-block="${id}" aria-pressed="${id === editor.selected}"><strong>${label}</strong><small hidden>No wording supplied</small></button>`).join("")}</div><div class="mf-combined-wording">${MotifEditorControls.wordingFields(editor)}</div>
-    <div id="text-style"></div><div class="mf-instructions"><strong>Drag to move. Pull a corner to resize.</strong><p>Arrows move; Shift moves ten pixels.</p><p>Tab to a corner; arrows resize.</p></div>
+    <div id="text-style"></div><div class="mf-instructions"><strong>Drag to move. Resize at corners.</strong><p>Arrows move; Shift moves ten pixels.</p><p>Tab to a corner; arrows resize.</p></div>
     </aside>
     <section class="mf-editor-preview"><div class="mf-preview-head"><span class="eyebrow">${esc(product.name)}</span></div>
     <div class="mf-stage" id="text-stage"><div class="mf-output" id="text-output"><canvas id="text-canvas" width="${editor.width}" height="${editor.height}" hidden></canvas><img id="text-image" hidden alt="Proposed text layout for ${esc(product.name)}">${MotifEditorControls.selection("Message")}</div></div>
     <p class="mf-preview-status" id="text-status" role="status"></p></section></div>`,
-    `<div class="ws-text-footer">${btn("Retry preview", "recoverText", "", "hidden")}<div class="row ws-text-actions">${btn("Reset text layout", "resetText", "quiet")}${btn("Cancel", "close")}${btn("Apply text", "applyText", "primary", "disabled")}</div></div>`);
+    `<div class="ws-text-footer">${btn("Retry preview", "recoverText", "", "hidden")}<div class="row ws-text-actions">${btn("Reset text style and layout", "resetText", "quiet")}${btn("Cancel", "close")}${btn("Apply text", "applyText", "primary", "disabled")}</div></div>`);
 }
 function textBlock(editor = textEditor) {
   return editor?.geometry?.text_blocks[editor.selected];
@@ -97,6 +97,11 @@ function paintText() {
   textStyle(editor);
   for (const el of $$('button.close,[data-action="close"],[data-action="resetText"],[data-mf-font],[data-mf-color],[data-mf-color-default],[data-mf-value],[data-mf-apply-all]')) el.disabled = editor.saving || !!editor.applyingAll;
   paintTextWordingErrors(editor);
+  if (typeof studioWorkspace !== "undefined" && studioWorkspace?.mode === "text" &&
+      studioWorkspace.textBlock !== editor.selected && typeof retainStudioNavigation === "function") {
+    studioWorkspace.textBlock = editor.selected;
+    retainStudioNavigation();
+  }
   positionTextSelection();
 }
 function paintTextWordingErrors(editor) {
@@ -126,22 +131,72 @@ function paintTextWordingErrors(editor) {
     }
   }
 }
+// The fallback preview includes the logo in the photo. Put the label in
+// the nearest margin if it fits. The selected button also names the layer.
+function fallbackLabel(frame, canvas, stage, label) {
+  const gap = 8;
+  if (label.height > frame.height || label.width > stage.width) return null;
+  const right = canvas.width - frame.left - frame.width;
+  if (frame.left < 48 && canvas.left - stage.left >= label.width + gap)
+    return { left: -frame.left - gap - label.width, top: 0 };
+  if (right < 48 && stage.right - canvas.right >= label.width + gap)
+    return { left: canvas.width - frame.left + gap, top: 0 };
+  const x = canvas.left - stage.left + frame.left;
+  const left = Math.min(0, stage.width - x - label.width);
+  if (frame.top < 20 && canvas.top - stage.top >= label.height + gap)
+    return { left, top: -frame.top - gap - label.height };
+  const bottom = canvas.height - frame.top - frame.height;
+  if (bottom < 20 && stage.bottom - canvas.bottom >= label.height + gap)
+    return { left, top: canvas.height - frame.top + gap };
+  return null;
+}
+function fallbackTextFrame(editor, rect) {
+  const [left, top, right, bottom] = textBlock(editor).bounds;
+  const sx = rect.width / editor.width, sy = rect.height / editor.height;
+  const frame = MotifManipulation.selectionFrame({
+    left: left * sx - 7, top: top * sy - 7,
+    width: (right - left) * sx + 14, height: (bottom - top) * sy + 14,
+  }, rect);
+  // Trim the extra grab space before a corner reaches the neighboring line.
+  // Keep the 26px targets separate, including on short Story previews.
+  const other = editor.geometry.text_blocks[editor.selected === "message" ? "cta" : "message"]?.bounds;
+  if (!other || !frame.expanded || other[2] * sx < frame.left - 13 ||
+      other[0] * sx > frame.left + frame.width + 13) return frame;
+  const above = other[3] <= top && other[3] * sy + 13 > frame.top;
+  const below = other[1] >= bottom && other[1] * sy - 13 < frame.top + frame.height;
+  if (!above && !below) return frame;
+  // On short landscapes, use the same outward handle padding as the
+  // layered editor. The visible outline need not cross the logo above it.
+  const inkHeight = (bottom - top) * sy;
+  const height = rect.width > rect.height ? Math.max(16, inkHeight + 6) : Math.max(27, inkHeight + 14);
+  frame.height = Math.min(frame.height, height);
+  const middle = ((top + bottom) * sy - frame.height) / 2;
+  const edge = above ? Math.min(other[3] * sy + 7, top * sy - 3)
+    : Math.max(other[1] * sy - 7, bottom * sy + 3) - frame.height;
+  const y = above ? Math.max(middle, edge) : Math.min(middle, edge);
+  frame.top = Math.max(0, Math.min(rect.height - frame.height, y));
+  return frame;
+}
 function positionTextSelection() {
   const editor = textEditor, block = textBlock(editor);
   if (!editor || !textCurrent(editor)) return;
   const frame = $(".mf-direct-selection"), canvas = $("#text-output");
-  frame.hidden = !block;
-  if (!block) return;
-  const rect = canvas.getBoundingClientRect(), [left, top, right, bottom] = block.bounds;
-  const bounds = MotifManipulation.selectionFrame({
-    left: left / editor.width * rect.width, top: top / editor.height * rect.height,
-    width: (right - left) / editor.width * rect.width, height: (bottom - top) / editor.height * rect.height,
-  }, { width: rect.width, height: rect.height });
+  // A failed draft leaves the previous picture visible. Its old pixels
+  // must not be surrounded by handles for the undelivered wording.
+  frame.hidden = !block || editor.previewFailed || editor.recovery === "retry";
+  if (frame.hidden) return;
+  const rect = canvas.getBoundingClientRect();
+  const bounds = fallbackTextFrame(editor, rect);
   Object.assign(frame.style, Object.fromEntries(["left", "top", "width", "height"].map(key => [key, `${bounds[key]}px`])));
+  frame.style.setProperty?.("--handle-outset", Math.max(0, (27 - bounds.height) / 2) + "px");
   frame.classList.toggle("is-expanded", bounds.expanded);
   frame.classList.toggle("is-top-edge", bounds.top < 24);
   const label = editor.selected === "message" ? "Headline" : "Call to action";
-  $(".mf-direct-label", frame).textContent = label;
+  const badge = $(".mf-direct-label", frame);
+  badge.textContent = label;
+  const offset = fallbackLabel(bounds, rect, $("#text-stage").getBoundingClientRect(), badge.getBoundingClientRect());
+  badge.style.visibility = offset ? "" : "hidden";
+  if (offset) Object.assign(badge.style, { bottom: "auto", left: offset.left + "px", top: offset.top + "px" });
   frame.setAttribute("aria-label", `${label}. Drag inside to move; corners resize. Arrow keys move; Shift moves ten pixels.`);
   for (const handle of $$("[data-mf-corner]", frame)) handle.setAttribute("aria-label", `Resize ${label} from ${{nw:"top left",ne:"top right",sw:"bottom left",se:"bottom right"}[handle.dataset.mfCorner]}. Arrow keys resize. Shift uses ten pixels.`);
 }
@@ -191,8 +246,12 @@ function resizeTextGesture(start, corner, dx, dy, keyboard = false) {
   const placement = {
     ...start.placement, font_size: fontSize,
     width: Math.min(1, start.placement.width * scale),
-    left: Math.max(0, (x + (start.placement.left * editor.width - x) * scale) / editor.width),
-    top: Math.max(0, (y + (start.placement.top * editor.height - y) * scale) / editor.height),
+    // Keep a fixed origin exact. Scaling its fractional distance from the
+    // rounded glyph edge can otherwise move the saved line by one pixel.
+    left: directionX > 0 ? start.placement.left
+      : Math.max(0, (x + (start.placement.left * editor.width - x) * scale) / editor.width),
+    top: directionY > 0 ? start.placement.top
+      : Math.max(0, (y + (start.placement.top * editor.height - y) * scale) / editor.height),
   };
   if (placement.font_size === start.placement.font_size) return start;
   return { ...start, placement, bounds: [x + (left - x) * scale, y + (top - y) * scale, x + (right - x) * scale, y + (bottom - y) * scale], patch: { ...start.patch, [start.id]: placement }, anchor: {
@@ -326,6 +385,8 @@ async function performTextPreview() {
   if (textLengthIssue(editor)) return;
   if (editor.pending) { editor.queued = true; return; }
   const sequence = editor.sequence, current = () => textCurrent(editor) && editor.sequence === sequence;
+  const waiting = $("#text-output .ws-text-wait");
+  if (waiting?.textContent === "Preview unavailable") waiting.textContent = "Loading preview…";
   editor.pending = true;
   editor.recovery = null;
   paintText();
@@ -357,14 +418,31 @@ async function performTextPreview() {
       if (!current()) return;
       const displayed = $("#text-image");
       displayed.src = final.src;
-      await displayed.decode();
+      try {
+        await displayed.decode();
+      } catch (error) {
+        // Firefox can reject a decode started during a source change even
+        // when the requested image has since loaded. Verify those pixels once.
+        if (!current() || !displayed.complete || !displayed.naturalWidth ||
+            displayed.currentSrc !== final.src || displayed.src !== final.src) throw error;
+        await displayed.decode();
+      }
       if (!current()) return;
+      editor.previewFailed = false;
       displayed.hidden = false;
       $("#text-canvas").hidden = true;
       editor.layers = { base, blocks: Object.fromEntries(entries) };
       if (typeof studioPreviewReady === "function") studioPreviewReady();
     } else editor.layers = null;
+    // Pointer-up can save the initial resize before the renderer measures
+    // the fixed corner. Persist the measured correction exactly once, even
+    // when it arrives after that save. A failed save still needs user retry.
+    const adjusted = editor.anchor && !editor.anchorBlocked &&
+      JSON.stringify(body.placements) !== JSON.stringify(editor.placements);
     editor.placements = copy(body.placements);
+    if (!editor.anchorBlocked) editor.anchor = null;
+    if (adjusted && typeof studioSave !== "undefined" && studioSave && !studioSave.state().error)
+      scheduleStudioSave(true);
     editor.geometry = result.geometry;
     editor.geometrySequence = sequence;
     editor.gestureBlock = image && !editor.anchorBlocked ? editor.selected : null;
@@ -380,7 +458,9 @@ async function performTextPreview() {
     }
     editor.gestureBlock = null;
     editor.recovery = error.code === "saved_images_unavailable" ? "production" : "retry";
-    editor.message = error.message || "Preview unavailable.";
+    editor.previewFailed = true;
+    editor.message = error.name === "EncodingError" ? (editor.layers ? "Preview failed. Showing previous image." : "Preview image could not load.")
+      : error.message || "Preview unavailable.";
     if (error.status === 409) {
       const latest = await api(`/api/motif/campaigns/${editor.campaign}`).catch(() => null);
       if (!current()) return;
@@ -391,17 +471,34 @@ async function performTextPreview() {
     }
   } finally {
     editor.pending = false;
+    if (waiting && current() && !editor.queued && !editor.preview?.displayed)
+      waiting.textContent = "Preview unavailable";
     if (textCurrent(editor)) {
       paintText();
-      if (editor.queued) { editor.queued = false; previewText(); }
+      if (editor.queued) {
+        editor.queued = false;
+        if (!current() || editor.recovery !== "retry") previewText();
+      }
     }
   }
 }
+// The 26px targets include invisible padding. A click through that padding
+// onto actual wording should select and move the wording, not resize it.
+const textMoveEvents = new WeakSet();
+function textResizeHandle(event) {
+  const handle = event.target.closest("[data-mf-corner]");
+  if (!handle?.getBoundingClientRect) return handle;
+  const rect = handle.getBoundingClientRect();
+  const outset = parseFloat(handle.parentElement?.style?.getPropertyValue("--handle-outset")) || 0;
+  const center = rect.top + rect.height / 2 + (handle.dataset?.mfCorner?.startsWith("n") ? outset : -outset);
+  return Math.abs(event.clientX - rect.left - rect.width / 2) <= 5 &&
+    Math.abs(event.clientY - center) <= 5 ? handle : null;
+}
 function selectTextAtPointer(event, editor) {
-  if (!textCurrent(editor) || editor.saving || editor.pending ||
+  if (!textCurrent(editor) || editor.saving || editor.pending || editor.previewFailed ||
       editor.geometrySequence !== editor.sequence || !editor.geometry ||
       event.button !== 0 || event.isPrimary === false ||
-      event.target.closest("[data-mf-corner]")) return;
+      textResizeHandle(event)) return;
   const rect = $("#text-output").getBoundingClientRect();
   const x = (event.clientX - rect.left) * editor.width / rect.width;
   const y = (event.clientY - rect.top) * editor.height / rect.height;
@@ -409,6 +506,7 @@ function selectTextAtPointer(event, editor) {
     const bounds = editor.geometry.text_blocks[id]?.bounds;
     return bounds && x >= bounds[0] && x <= bounds[2] && y >= bounds[1] && y <= bounds[3];
   });
+  if (selected) textMoveEvents.add(event);
   if (selected && selected !== editor.selected) {
     editor.input?.cancel();
     editor.selected = selected;
@@ -422,6 +520,7 @@ function bindText() {
   $("#text-output").addEventListener("pointerdown", event => selectTextAtPointer(event, editor), { capture: true });
   editor.input = MotifManipulation.bind({
     element: $(".mf-direct-selection"), canvas: $("#text-output"),
+    moveOnly: event => textMoveEvents.has(event),
     outputSize: () => ({ width: editor.width, height: editor.height }),
     // Direct gestures transform the last measured layers locally. Wording or
     // font changes clear this permission until their new geometry arrives.

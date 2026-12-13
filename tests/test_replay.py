@@ -100,7 +100,7 @@ def test_genuine_replay_corrects_six_reopens_after_move_and_exports_without_atte
     assert "Campaign spend estimate" in html
     assert "No generation attempts in this campaign." in html
     assert (
-        "Example imagery was prepared earlier: 1 historical requests. "
+        "Example imagery was prepared earlier: 1 historical request. "
         "Excluded from this campaign’s totals."
     ) in html
     assert "visually unapproved" not in html

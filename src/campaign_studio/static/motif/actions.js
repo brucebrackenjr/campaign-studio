@@ -65,6 +65,15 @@ async function savePendingNavigation() {
   if (pendingNav && modal === "unsaved") openModal("unsaved");
 }
 
+function refreshAfterCreation(message) {
+  // The editor is interactive as soon as it opens. A slower Workbench read
+  // must not hold the action lock or consume the first click in the editor.
+  const owner = draft;
+  refreshCatalog().catch(() => {
+    if (draft === owner) toast(message + " Reopen the Workbench to refresh its list.");
+  });
+}
+
 async function openCreatedCampaign() {
   // Keep the returned identity through read failures; never create it again.
   try {
@@ -74,11 +83,7 @@ async function openCreatedCampaign() {
     openModal("creation-open-failed");
     return;
   }
-  try {
-    await refreshCatalog();
-  } catch {
-    toast("Your campaign was created. The Workbench could not refresh; try opening it again later.");
-  }
+  refreshAfterCreation("Your campaign was created.");
 }
 
 async function openImportedCampaign() {
@@ -91,11 +96,7 @@ async function openImportedCampaign() {
     openModal("import-open-failed");
     return;
   }
-  try {
-    await refreshCatalog();
-  } catch {
-    toast("Your brief was imported. The Workbench could not refresh; try opening it again later.");
-  }
+  refreshAfterCreation("Your brief was imported.");
 }
 
 async function confirmStop() {
@@ -173,10 +174,47 @@ function chooseEditorFormat({ product, format, replacement = false, canApply, is
     $('[data-editor-choice="keep"]', host).focus();
   });
 }
-function toast(message) {
-  $("#toast").textContent = message;
-  $("#toast").classList.add("show");
-  setTimeout(() => $("#toast").classList.remove("show"), 7000);
+let toastTimer;
+function toast(message, campaignOpen = false) {
+  clearToast();
+  const inline = studioWorkspace?.root?.querySelector(".ws-notice");
+  const opening = campaignOpen && $("#campaign-open-notice");
+  if (inline) inline.textContent = message;
+  else if (opening) {
+    // Reuse each page's introduction so the message does not push down
+    // the content below it. Keep the original text for automatic recovery.
+    const detail = $("#main .page-head p, #main .pr-page-head p, #main .bf-head p");
+    if (detail && opening.parentNode !== detail) detail.append(opening);
+    opening.textContent = message;
+    // Cancel any smooth scroll to the chosen card before it can carry
+    // the message out of view.
+    window.scrollTo({ top: 0, behavior: "instant" });
+  } else {
+    $("#toast").textContent = message;
+    $("#toast").classList.add("show");
+  }
+  toastTimer = setTimeout(clearToast, 7000);
+}
+async function saveCampaignName() {
+  const status = $("#toast");
+  const message = "Saving campaign name…";
+  const timer = setTimeout(() => {
+    clearTimeout(toastTimer);
+    status.textContent = message;
+    status.classList.add("show");
+  }, 250);
+  try {
+    await saveDraft();
+  } catch (error) {
+    // The persistent recovery banner already explains a failed save and
+    // offers the appropriate next action. Avoid a second, conflicting toast.
+    if (!getSaveState()?.problem || !$("#project-save-recovery")) throw error;
+    return;
+  } finally {
+    clearTimeout(timer);
+    if (status.textContent === message) clearToast();
+  }
+  render();
 }
 function creationFeedback(message) {
   const feedback = $("#creation-feedback");
@@ -186,7 +224,17 @@ function creationFeedback(message) {
   feedback.classList.add("creation-error");
 }
 function clearToast() {
-  $("#toast").classList.remove("show");
+  clearTimeout(toastTimer);
+  const opening = $("#campaign-open-notice");
+  if (opening) opening.textContent = "";
+  const inline = studioWorkspace?.root?.querySelector(".ws-notice");
+  if (inline) {
+    inline.textContent = "";
+    inline.classList.remove("is-opening");
+  }
+  const status = $("#toast");
+  status.classList.remove("show");
+  status.textContent = "";
 }
 function render({ preserveModal = false } = {}) {
   if (studioWorkspace) { viewModel(); refreshStudioTargets(); return; }
@@ -216,8 +264,14 @@ function render({ preserveModal = false } = {}) {
   mountBriefFlow();
   restoreProjectControls({ preserveModal });
   mountProjectViews();
+  if (page === "handoff" && typeof retainHandoffView === "function") retainHandoffView();
+  if (page === "review" && reviewTab !== "product" && typeof retainNavigationView === "function")
+    retainNavigationView();
   if (page === "review" && reviewTab === "product" && $(".ws-workspace")) mountStudioVisit();
-  if (page === "production") queueMicrotask(ensureProductionPlan);
+  if (page === "production") {
+    restoreEstimateWait();
+    queueMicrotask(ensureProductionPlan);
+  }
 }
 function openModal(name) {
   captureCampaignCreation();
@@ -365,11 +419,24 @@ async function finishPendingNavigation() {
   else openModal(destination.action);
 }
 
-async function navigate(target) {
+async function navigate(target, handoff = null) {
   if (typeof retainNavigationView === "function") retainNavigationView();
-  if (studioWorkspace && !await leaveStudioWorkspace()) return;
+  if (studioWorkspace && !await leaveStudioWorkspace({ keepEntry: target !== "review" })) return;
   if (target !== "campaign" && typeof guardBrandNavigation === "function" &&
       guardBrandNavigation({ kind: "page", target })) return;
+  let estimateFailed = false;
+  if (draft && page === "production") {
+    const estimate = currentPreparation();
+    if (estimate?.status === "pending" && estimate.finished) {
+      const owner = draft, dialog = modal;
+      estimate.destination = target;
+      showEstimateWait(estimate, target);
+      await estimate.finished;
+      if (draft !== owner || page !== "production" || modal !== dialog) return;
+      target = estimate.destination;
+      estimateFailed = estimate.status === "error";
+    }
+  }
   if (draft && !await flushCurrentWork()) {
     if (getSaveState()?.problem?.phase !== "conflict")
       toast("Your changes are still here. Finish saving or try again before leaving this page.");
@@ -392,10 +459,14 @@ async function navigate(target) {
   if (target === "review") {
     reviewTab = "products";
   }
+  if (handoff && page === "handoff") restoreHandoffView(draft.campaign_id, handoff);
   closeModal();
   updateURL();
   render();
+  if (estimateFailed && page !== "production")
+    toast("The estimate didn’t finish. Return to Production to try again. No image generation started.");
   scrollTo(0, 0);
+  return true;
 }
 const originalModalView = modalView;
 // Add service-backed recovery dialogs to the existing presentation entry point.
@@ -442,8 +513,8 @@ modalView = function () {
   if (modal === "invalid-import")
     return dialog(
       "This brief needs a small repair.",
-      `${notice(importErrorMessage, "Nothing has been replaced, and no image request was made.", "block")}<p class="muted">Correct the named fields in your JSON brief, then return to import and choose the updated file.</p>`,
-      btn("Keep my work", "close") +
+      `${notice(importErrorMessage, "Choose a corrected JSON file or download the example brief.", "block")}`,
+      btn("Close", "close") +
         btn("Return to import", "returnImport", "primary"),
     );
   if (modal === "campaigns")
@@ -572,8 +643,8 @@ function productDraft(productId = null) {
 }
 function retainedProductPhoto(productId) {
   const source = projectBuffers.form_drafts.product_images?.[productId];
-  if (source) return { source: copy(source), url: source.path?.includes("/Assets/Products/")
-    ? assetURL(source.path) : model.product_images?.[productId]?.url || null };
+  if (source?.path) return { source: copy(source), url: source.path.includes("/Assets/Products/")
+    ? assetURL(source.path) : `/campaigns/${draft.campaign_id}/sources/${productId}/1x1?retained=true` };
   return model.product_images?.[productId] || null;
 }
 function openProductRemoval(productId = null) {
@@ -689,6 +760,7 @@ async function addProductPhoto(product, target) {
       });
       const result = await api(`/api/motif/campaigns/${encodeURIComponent(owner.campaign_id)}/products/photo`, {
         version: projectQueue.version(), base: copy(model.project.base), product, image_base64: encoded,
+        original_filename: target.localFile.name,
       });
       if (draft !== owner || modalProduct !== target) return;
       target.adding = false;
@@ -761,6 +833,7 @@ async function upload(file, owner = draft, target = modalProduct) {
         "Content-Type": file.type || "application/octet-stream",
         "X-Campaign-Token": $('meta[name="campaign-token"]').content,
         "X-Campaign-Id": owner.campaign_id,
+        "X-Original-Filename": encodeURIComponent(file.name),
         "X-Asset-Name": encodeURIComponent(target.name || file.name),
         "X-Image-Role": "product",
         "X-Source-Role": target.treatment === "prepared" ? "prepared_product" : "finished_scene",
@@ -778,12 +851,25 @@ async function upload(file, owner = draft, target = modalProduct) {
         input_image: { kind: "transparent_scene" },
       });
     }
+    // Earlier example briefs put attachment instructions in the credit fields.
+    // Clear only those exact defaults, leaving the producer’s own notes intact.
+    if (target.origin === "Placeholder filename. Attach your product photo after import.") {
+      target.origin = "Not provided";
+      if (modal === "product") $("#product-origin").value = target.origin;
+    }
+    if (target.rights === "Not provided. Replace with your image usage rights.") {
+      target.rights = "Not provided";
+      if (modal === "product") $("#product-rights").value = target.rights;
+    }
     if (localOnly) {
       discardLocalProductPhoto(target);
       target.localFile = file;
       target.localImage = URL.createObjectURL(file);
     } else {
+      if (result.display_name) (model.photo_names ??= {})[result.reference] = result.display_name;
       target.source.path = result.reference;
+      // The previous file's synthetic flag belongs to that file alone.
+      if (target.source.provenance) target.source.provenance.synthetic = false;
       target.image = result.url;
     }
     target.error = "";
@@ -840,7 +926,9 @@ async function prepareCurrentPlan(retry = false) {
   if (!retry && currentPreparation()?.status === "error") return;
   const owner = draft, campaign = owner.campaign_id;
   const basis = JSON.stringify(currentBriefValue());
-  const preparation = productionPreparation = { campaign, basis, status: "pending", error: null };
+  let finish;
+  const finished = new Promise(resolve => { finish = resolve; });
+  const preparation = productionPreparation = { campaign, basis, status: "pending", error: null, finished };
   blockedProposal = null;
   const owns = () => draft === owner && page === "production" && JSON.stringify(currentBriefValue()) === basis;
   refreshProductionStatus();
@@ -872,7 +960,10 @@ async function prepareCurrentPlan(retry = false) {
     }
   } catch (error) {
     let reportError = owns();
-    if (held && (!error.status || error.status >= 500)) {
+    // Reload cancels the estimate. WebKit rejects new fetches from the
+    // departing page. The next page reads the campaign on startup.
+    const leaving = typeof MotifVisuals !== "undefined" && MotifVisuals.leaving;
+    if (held && !leaving && (!error.status || error.status >= 500)) {
       try {
         // A lost response can hide a completed local snapshot. Read it once;
         // never repeat planning or generation as part of this acknowledgement.
@@ -900,6 +991,8 @@ async function prepareCurrentPlan(retry = false) {
       blockedProposal = error.proposal;
   } finally {
     if (held) projectQueue.release(held);
+    showEstimateWait(preparation);
+    finish();
     if (productionPreparation === preparation && preparation.status === "pending") productionPreparation = null;
     if (draft?.campaign_id === campaign && page === "production") refreshProductionStatus();
     queueMicrotask(ensureProductionPlan);
@@ -936,20 +1029,30 @@ async function poll(id = draft.campaign_id, runId = model?.run?.id) {
       schedule();
       return;
     }
+    const scene = page === "review" && studioWorkspace?.campaign === id
+      ? studioWorkspace.scene : null;
+    // Recheck after a concurrent save has its own reply. A poll cannot
+    // acknowledge a Studio write, even if the server has already applied it.
+    if (scene?.queue?.busy() && observedVersion !== result.version) {
+      schedule();
+      return;
+    }
+    const compatible = scene?.acceptsProduction?.(result) ?? true;
     // Publish terminal status together with its saved result. The prior active
     // presentation must not expose an old planned model's Start in between.
     operation = status;
     // Shared Save owns authored buffers. Refresh result facts without replacing
     // a live editor, its input focus, or its pending draft handlers.
-    useData(result, { sourceCompletion: runId });
+    if (compatible) useData(result, { sourceCompletion: runId });
+    let notice = operation.notice;
     if (modal === "stop" && stopTarget?.campaign === id && stopTarget.run === runId) {
       closeModal();
-      toast(result.regeneration?.message || operation.notice || "Production has finished.");
-    } else if (operation.notice) toast(operation.notice);
+      notice = result.regeneration?.message || notice || "Production has finished.";
+    }
     if (page === "review" && studioWorkspace?.campaign === id) {
       // A background completion isn't navigation. Leave the editor and its
       // return-to-gallery history entry intact, including any pending input.
-      studioWorkspace.scene?.productionFinished();
+      if (compatible) scene?.productionFinished();
     } else updateURL();
     if (page === "production") refreshProductionStatus();
     else render({ preserveModal: !!modal });
@@ -971,7 +1074,8 @@ async function poll(id = draft.campaign_id, runId = model?.run?.id) {
         return;
       }
     }
-    if (operation.notice) showNewProductionFailure();
+    // A recovery dialog already explains the outcome. Use a toast only as a fallback.
+    if (notice && !(operation.notice && showNewProductionFailure())) toast(notice);
   } catch (error) {
     if (current()) {
       toast(error.message);
@@ -983,8 +1087,16 @@ async function poll(id = draft.campaign_id, runId = model?.run?.id) {
   }
 }
 
+document.addEventListener("pointerdown", () => {
+  $("#overlay.tab-navigation")?.classList.remove("tab-navigation");
+}, true);
 document.addEventListener("keydown", (event) => {
-  if (modal === "logo" || localDialog) return;
+  if (localDialog) return;
+  // The fallback logo dialog handles its own keys. The layered tool shares
+  // Studio’s Escape action once the canvas has finished canceling a drag.
+  if (modal === "logo" && (
+    event.key !== "Escape" || !studioWorkspace?.scene || $("#overlay [role=dialog]")
+  )) return;
   if (
     ["Enter", " "].includes(event.key) &&
     event.target.matches('[role="button"][data-action]')
@@ -998,7 +1110,9 @@ document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") { event.preventDefault(); cancelStudioTool(); }
     return;
   }
-  if (modal === "frame" && frameSaving && event.key === "Escape") {
+  // Escape follows the same rule as the visible Close button during a download.
+  if (event.key === "Escape" && ((modal === "frame" && frameSaving) ||
+      (["partial-export", "export-failure"].includes(modal) && $("#overlay button.close")?.disabled))) {
     event.preventDefault();
     return;
   }
@@ -1034,8 +1148,12 @@ document.addEventListener("keydown", (event) => {
         ? controls.length - 1
         : 0
       : (index + (event.shiftKey ? -1 : 1) + controls.length) % controls.length;
+  // WebKit can still treat focus() as pointer input after a mouse-opened dialog.
+  // Keep the Tab cue on the host when changing the image source replaces the buttons.
+  $("#overlay").classList.add("tab-navigation");
   controls[next].focus();
 });
+window.addEventListener("pagehide", () => rememberPendingRename());
 window.addEventListener("beforeunload", (event) => {
   if (window.MotifSave?.refreshing()) return;
   if (projectQueue?.isDirty() || studioSave?.dirty() || pendingProductUpload ||
@@ -1058,6 +1176,16 @@ async function dispatchAction(data) {
     return;
   }
   if (busy) {
+    // A second tab click can change the destination of the same waiting
+    // navigation. Only that navigation can flush saves and switch pages.
+    if (draft && page === "production" && !modal &&
+        /^nav:(campaign|copy|production|review|handoff)$/.test(data.action)) {
+      const estimate = currentPreparation();
+      if (estimate?.status === "pending" && estimate.destination) {
+        estimate.destination = data.action.slice(4);
+        showEstimateWait(estimate, estimate.destination);
+      }
+    }
     // Inventory is a read-only request. Cancel it without taking ownership of
     // the earlier action's busy flag; its own finally releases that guard.
     if (
@@ -1080,7 +1208,10 @@ async function dispatchAction(data) {
       render();
     }
   }
-  if (["openCampaign", "new", "import"].includes(action) && studioWorkspace && !await leaveStudioWorkspace()) return;
+  // Keep Studio usable if the destination fails. openCampaign leaves it
+  // only after reading the destination and checking for intervening edits.
+  if (action === "openCampaign" && studioWorkspace && !await resolveStudioChanges()) return;
+  if (["new", "import"].includes(action) && studioWorkspace && !await leaveStudioWorkspace()) return;
   if (["openCampaign", "new", "import"].includes(action) && draft && !await flushCurrentWork()) {
     if (getSaveState()?.problem?.phase !== "conflict")
       toast("Your changes are still here. Try saving again before switching campaigns.");
@@ -1105,7 +1236,20 @@ async function dispatchAction(data) {
   )
     return;
   if (guardImageCleanup(data.action)) return;
+  // The dialog can be replaced before the request settles. Only restore
+  // controls belonging to this click, never those in the next dialog.
+  const waiting = ["confirmPartial", "retryExport"].includes(action)
+    ? $$("#overlay button:not(:disabled)") : [];
+  const retryDialog = action === "retryExport" && modal === "export-failure" && exportRecovery?.kind === "zip"
+    ? $("#overlay .modal") : null;
+  const previousTitle = retryDialog?.querySelector("#dialog-title")?.textContent;
+  const retryBody = retryDialog?.querySelector(".modal-body");
   try {
+    for (const button of waiting) button.disabled = true;
+    if (retryBody) {
+      retryDialog.querySelector("#dialog-title").textContent = "ZIP download";
+      retryBody.hidden = true;
+    }
     busy = true;
     if (["exportZip", "confirmPartial", "retryExport"].includes(action) && typeof freezeHandoffSelection === "function") freezeHandoffSelection(true);
     switch (action) {
@@ -1121,6 +1265,9 @@ async function dispatchAction(data) {
       case "campaigns":
         if (studioWorkspace && !await resolveStudioChanges()) break;
         showCampaignChooser($('#app [data-action="campaigns"]'));
+        break;
+      case "reloadPage":
+        window.location.reload();
         break;
       case "library":
         await navigate("library");
@@ -1277,9 +1424,7 @@ async function dispatchAction(data) {
         try {
           value = JSON.parse(text);
         } catch {
-          throw new Error(
-            "This file is not valid JSON. Your existing campaign is unchanged.",
-          );
+          throw new Error("This file is not valid JSON.");
         }
         creationSubmitting = true;
         $('[data-action="doImport"]').textContent = "Importing JSON…";
@@ -1295,11 +1440,11 @@ async function dispatchAction(data) {
         break;
       case "saveName":
         draft.name = $("#rename-name").value;
+        syncBriefField("campaign-name", draft.name);
         clearProjectTarget("rename");
         closeModal({ retain: false });
         markDirty();
-        await saveDraft();
-        render();
+        await saveCampaignName();
         break;
       case "planInput": {
         const findings = activeBlockedProposal()?.findings || model.plan?.findings || [];
@@ -1561,6 +1706,7 @@ async function dispatchAction(data) {
         closeModal();
         updateURL();
         render();
+        if (action === "brandEdit") focusBriefColorIssue();
         break;
       case "nextPage":
         pageNum++;
@@ -1673,9 +1819,14 @@ async function dispatchAction(data) {
       }
       if (["create", "doImport"].includes(action) && ["new", "import"].includes(modal))
         creationFeedback(error.message);
-      else toast(error.message);
+      else toast(error.message, error.campaignOpen);
     }
   } finally {
+    for (const button of waiting) button.disabled = false;
+    if (retryBody) {
+      retryDialog.querySelector("#dialog-title").textContent = previousTitle;
+      retryBody.hidden = false;
+    }
     if (["exportZip", "confirmPartial", "retryExport"].includes(action) && typeof freezeHandoffSelection === "function") freezeHandoffSelection(false);
     creationSubmitting = false;
     if (modal === "new" && $('[data-action="create"]')) $('[data-action="create"]').textContent = "Create campaign →";
@@ -1714,8 +1865,12 @@ document.addEventListener("keydown", event => {
       await openCampaign(
         document.body.dataset.campaign,
         document.body.dataset.page,
+        typeof history === "undefined" ? null : studioLocation?.gallery || history.state?.view?.gallery,
+        typeof history === "undefined" ? null : history.state?.handoff,
+        typeof location === "undefined" ? "" : location.hash,
       );
       await restoreStudioNavigation(studioLocation);
+      restorePendingRename();
     } else {
       const intent = new URLSearchParams(location.search).get("action");
       render();
@@ -1726,14 +1881,8 @@ document.addEventListener("keydown", event => {
       }
     }
   } catch (error) {
-    $("#app").innerHTML = shell(
-      emptyPage(
-        "This campaign could not be opened.",
-        error.message,
-        "library",
-        "Open workbench",
-      ),
-    );
+    $("#app").innerHTML = openingError(error.message);
+    $('.opening-actions [data-action="reloadPage"]')?.focus();
   }
 })();
 

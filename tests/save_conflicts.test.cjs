@@ -60,6 +60,14 @@ test("Campaign stale notice has only Refresh and suppresses old service wording"
   assert.equal(root.querySelector('p').textContent,message);
   assert.equal(root.querySelector('strong').hidden,true);
   const button=root.querySelector('[data-save-recover]');
+  // WebKit tracks the pressed text node. Rewriting an identical label
+  // during palette blur can suppress the click even on the same button.
+  let label=button.textContent;
+  Object.defineProperty(button,'textContent',{
+    get:()=>label,
+    set:value=>{assert.notEqual(value,label,'do not detach the pressed label');label=value;},
+  });
+  notify({phase:'conflict',problem:{phase:'conflict'}});
   assert.equal(button.textContent,'Refresh');
   assert.equal((root.innerHTML.match(/<button/g)||[]).length,1);
   assert.doesNotMatch(root.innerHTML,/Review|Use saved|Keep editing|Save my/);
@@ -129,6 +137,25 @@ test("ordinary Campaign and Studio failures retain Try again and their specific 
   const closing=h.event();h.windowEvents.beforeunload(closing);assert.equal(closing.prevented,true);
 });
 
+test("returning by keyboard reveals a scrolled save warning without moving a pointer target",()=>{
+  const h=environment();
+  h.context.paintStudioSave({phase:'error',error:new Error('Disk is full.')});
+  const status=h.controls.children[0],retry=status.children.at(-1);
+  status.offsetHeight=160;
+  h.controls.clientHeight=320;
+  h.controls.scrollTop=80;
+  retry.matches=()=>false;
+  retry.events.focus();
+  assert.equal(h.controls.scrollTop,80);
+  retry.matches=selector=>selector===':focus-visible';
+  retry.events.focus();
+  assert.equal(h.controls.scrollTop,0);
+  h.controls.scrollTop=80;
+  status.offsetHeight=400;
+  retry.events.focus();
+  assert.equal(h.controls.scrollTop,80);
+});
+
 test("failed browser reload restores the ordinary unsaved-work warning",()=>{
   const h=environment();
   h.context.window.location.reload=()=>{throw new Error('Reload unavailable');};
@@ -156,4 +183,151 @@ test("Handoff descriptions retain the unload warning while dirty, busy, or faile
   }
   h.context.handoffDescriptionSave={queue:{dirty:()=>false,busy:()=>false}};
   const closing=h.event();h.windowEvents.beforeunload(closing);assert.equal(closing.prevented,false);
+});
+
+test("a failed Campaign save keeps the retry reachable and returns to the chosen palette color",async()=>{
+  const h=environment(),root=recoveryRoot();
+  let notify, attempts=0, restored;
+  const doc=h.context.document;
+  const chip={id:"bf-current-default-2"};
+  doc.activeElement=chip;
+  const error={phase:"error",problem:{phase:"error",message:"Try again."}};
+  h.context.MotifSave.mountRecovery(root,{
+    getSaveState:()=>error,subscribeSaveState(callback){notify=callback;return()=>{};},
+    onSave(){attempts++;},onResolved(target){restored=target;},
+  });
+  const button=root.querySelector("[data-save-recover]");
+  root.contains=node=>node===button;
+  button.focus=()=>{doc.activeElement=button;};
+  const click=()=>root.events.click({target:{closest:()=>button}});
+  doc.activeElement=doc.body;
+  click();await tick();
+  assert.equal(doc.activeElement,button);
+  notify({...error,phase:"saving",busy:true});
+  assert.equal(button["aria-disabled"],"true");
+  click();await tick();assert.equal(attempts,1);
+  notify(error);
+  assert.equal(button["aria-disabled"],"false");
+  click();await tick();
+  notify({phase:"saved"});
+  assert.equal(restored,chip.id);
+  assert.equal(attempts,2);
+});
+
+test("keyboard navigation rechecks a sticky save warning only while focus stays in the edited form",()=>{
+  const h=environment(),root=recoveryRoot(),doc=h.context.document;
+  let focus,notify,frame,count=0;
+  const field={matches:selector=>selector===":focus-visible"};
+  doc.addEventListener=(name,cb)=>{if(name==="focusin")focus=cb;};
+  h.context.requestAnimationFrame=cb=>{frame=cb;};
+  const error={phase:"error",problem:{phase:"error"}};
+  h.context.MotifSave.mountRecovery(root,{
+    getSaveState:()=>error,subscribeSaveState(callback){notify=callback;return()=>{};},
+    onProblem(){count++;},
+  });
+  const button=root.querySelector("[data-save-recover]");
+  root.contains=target=>target===button;
+  assert.equal(count,1);
+  doc.activeElement=field;
+  focus({target:field});
+  frame();
+  assert.equal(count,2);
+  focus({target:field});
+  doc.activeElement=button;
+  frame();
+  assert.equal(count,2);
+  doc.activeElement=field;
+  focus({target:field});
+  notify({phase:"saved"});
+  frame();
+  assert.equal(count,2);
+});
+
+function studioRetry() {
+  const h=environment(), doc=h.context.document, field=node('textarea');
+  field.focus=()=>{doc.activeElement=field;};
+  h.controls.contains=item=>h.controls.children.includes(item);
+  h.controls.append(field);
+  field.focus();
+  doc.createElement=tag=>{
+    const el=node(tag);
+    el.focus=()=>{doc.activeElement=el;};
+    el.getAttribute=name=>el[name];
+    el.querySelector=selector=>el.children.find(child=>child.tag===selector);
+    el.remove=()=>{h.controls.children=h.controls.children.filter(child=>child!==el);};
+    return el;
+  };
+  const paint=phase=>h.context.paintStudioSave({phase});
+  paint('error');
+  const recovery=h.controls.children[0],retry=recovery.querySelector('button');
+  retry.focus();
+  return {h,doc,field,paint,recovery,retry};
+}
+
+test("Studio keeps keyboard focus through a rejected retry and returns it to the original field on success",async()=>{
+  const {h,doc,field,paint,recovery,retry}=studioRetry();
+  let calls=0;
+  h.context.flushStudioSave=async()=>{calls++;};
+  paint('saving');
+  assert.equal(h.controls.children[0],recovery);
+  assert.equal(retry['aria-disabled'],'true');
+  await retry.events.click();
+  assert.equal(calls,0);
+  paint('error');
+  const again=recovery.querySelector('button');
+  assert.equal(doc.activeElement,again);
+  await again.events.click();
+  assert.equal(calls,1);
+  paint('saving');
+  // The outstanding receipt arrives before the next queued edit is saved.
+  paint('dirty');
+  assert.equal(h.controls.children[0],recovery);
+  paint('saving');
+  paint('saved');
+  assert.equal(doc.activeElement,field);
+  assert.deepEqual(h.controls.children,[field]);
+});
+
+test("Studio respects focus moved during a retry and hands off a stale retry to Refresh",()=>{
+  for(const phase of ['saved','conflict','error']){
+    const {doc,paint,recovery}=studioRetry();
+    paint('saving');
+    const other=node('input');
+    doc.activeElement=other;
+    paint(phase);
+    assert.equal(doc.activeElement,other);
+    if(phase==='conflict') assert.equal(recovery.querySelector('button').textContent,'Refresh');
+  }
+  const {doc,paint,recovery}=studioRetry();
+  paint('saving');
+  paint('conflict');
+  assert.equal(doc.activeElement,recovery.querySelector('button'));
+  assert.equal(doc.activeElement.textContent,'Refresh');
+});
+
+test("Refresh takes over keyboard focus from an obsolete preview retry",()=>{
+  const {h,doc,paint,recovery}=studioRetry();
+  const preview=node('button');
+  preview.dataset.sceneAction="retry";
+  h.context.studioWorkspace.root.contains=target=>target===preview;
+  doc.activeElement=preview;
+  paint('conflict');
+  assert.equal(doc.activeElement,recovery.querySelector('button'));
+  assert.equal(doc.activeElement.textContent,'Refresh');
+});
+
+test("a stale tab never directs the user to select a disabled format", () => {
+  const {h,paint}=studioRetry();
+  const failed=node("button"), available=node("button"), market=node("select");
+  failed.dataset.wsTarget = available.dataset.wsTarget = "format";
+  market.dataset.wsTarget = "market";
+  failed.title="Preview could not be updated. Select this format to retry.";
+  failed.setAttribute("aria-description",failed.title);
+  h.context.studioWorkspace.root.querySelectorAll=()=>[failed,available,market];
+  paint("conflict");
+  assert.ok([failed,available,market].every(control=>control.disabled));
+  assert.equal(failed.title,"Preview unavailable.");
+  assert.equal(failed["aria-description"],failed.title);
+  assert.equal(available.title,undefined);
+  assert.equal(market.title,undefined);
 });

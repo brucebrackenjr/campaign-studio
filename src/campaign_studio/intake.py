@@ -3,6 +3,7 @@
 import copy
 import io
 import re
+import unicodedata
 import warnings
 from contextlib import suppress
 from datetime import date
@@ -48,6 +49,24 @@ class EditableBrief(Brief):
     """An empty product list is a saved draft, never a production-ready brief."""
 
     products: list[Product] = Field(max_length=5)
+
+
+def _photo_display_name(filename):
+    """A label only. Storage and ownership always use Motif's generated name."""
+    if not isinstance(filename, str):
+        return None
+    name = filename.replace("\\", "/").rsplit("/", 1)[-1]
+    # Joiners are meaningful within words and multi-codepoint emoji.
+    joiners = "\u200c\u200d"
+    name = (
+        "".join(
+            ch for ch in name if ch in joiners or unicodedata.category(ch) not in {"Cc", "Cf", "Cs"}
+        )
+        .strip()
+        .strip(joiners)
+        .strip()
+    )
+    return name if name not in {"", ".", ".."} and len(name) <= 255 else None
 
 
 class Intake:
@@ -155,15 +174,36 @@ class Intake:
         return {"width": dimensions[0], "height": dimensions[1], "type": kind, "opaque": opaque}
 
     def upload(
-        self, payload, content_type, campaign_id=None, role=None, label=None, source_role=None
+        self,
+        payload,
+        content_type,
+        campaign_id=None,
+        role=None,
+        label=None,
+        source_role=None,
+        original_filename=None,
     ):
         with self.storage.exclusive_run():
             from campaign_studio.cleanup import require_campaign_available
 
             require_campaign_available(self.storage, campaign_id)
-            return self._upload(payload, content_type, campaign_id, role, label, source_role)
+            return self._upload(
+                payload, content_type, campaign_id, role, label, source_role, original_filename
+            )
 
-    def _upload(self, payload, content_type, campaign_id, role=None, label=None, source_role=None):
+    def _upload(
+        self,
+        payload,
+        content_type,
+        campaign_id,
+        role=None,
+        label=None,
+        source_role=None,
+        original_filename=None,
+    ):
+        display_name = (
+            _photo_display_name(original_filename) if role in {"product", "logo"} else None
+        )
         details = self.validate_upload(payload, role, source_role)
         kind = details["type"]
         self.storage.require_capacity(len(payload) * 2)
@@ -183,7 +223,10 @@ class Intake:
                 if db.execute("SELECT 1 FROM uploads WHERE name=?", (name,)).fetchone():
                     continue
                 project.claim(reference, db)
-                db.execute("INSERT INTO uploads(name,reference) VALUES (?,?)", (name, reference))
+                db.execute(
+                    "INSERT INTO uploads(name,reference,display_name) VALUES (?,?,?)",
+                    (name, reference, display_name),
+                )
             try:
                 self.storage.write_new(reference, payload)
                 break
@@ -205,6 +248,7 @@ class Intake:
             raise StorageError("A new upload identity could not be reserved. Try again.")
         return {
             **details,
+            **({"display_name": display_name} if display_name else {}),
             "reference": reference,
             "url": f"/uploads/{quote(PurePosixPath(reference).name, safe='')}",
             **(
@@ -220,7 +264,9 @@ class Intake:
             ),
         }
 
-    def add_product(self, workspace, campaign_id, version, base, product, payload):
+    def add_product(
+        self, workspace, campaign_id, version, base, product, payload, original_filename=None
+    ):
         """Add a photo and its new product in one request; failed saves release only this upload."""
         from campaign_studio.authored import AuthoredProjects, AuthoredSave, attachment_paths
         from campaign_studio.cleanup import require_campaign_available
@@ -274,7 +320,13 @@ class Intake:
             new_directories = [path for path in new_directories if not path.exists()]
             try:
                 uploaded = self._upload(
-                    payload, "", campaign_id, "product", value["name"], source["role"]
+                    payload,
+                    "",
+                    campaign_id,
+                    "product",
+                    value["name"],
+                    source["role"],
+                    original_filename,
                 )
                 reference = uploaded["reference"]
                 value["source"]["path"] = reference
@@ -329,6 +381,24 @@ class Intake:
         if pending or not path.is_file():
             raise ActionError("upload", "This uploaded image is unavailable.", 404)
         return path
+
+    def photo_names(self, campaign_id, document, references):
+        """Look up only the current campaign's attached logo and attached or retained photos."""
+        frozen = document.get("frozen_photo_names", {})
+        if not references:
+            return {}
+        with self.storage.connect() as db:
+            names = {}
+            for ref in references:
+                row = db.execute(
+                    "SELECT u.display_name FROM file_owners f "
+                    "LEFT JOIN uploads u USING(reference) "
+                    "WHERE f.campaign_id=? AND f.reference=?",
+                    (campaign_id, ref),
+                ).fetchone()
+                if row and (name := row[0] or frozen.get(ref)):
+                    names[ref] = name
+            return names
 
     def read(self, campaign_id):
         from campaign_studio.cleanup import require_campaign_available
@@ -788,7 +858,7 @@ class Intake:
             raise ActionError(
                 "import_brief",
                 "This JSON brief is incomplete or invalid. Check its campaign, brand palette, "
-                "products, and language wording. Your current draft is unchanged.",
+                "products, and language wording. No campaign was created.",
                 422,
                 field_errors=validation_issues(error, imported_fields=True),
             ) from error
@@ -825,20 +895,34 @@ class Intake:
         return hints
 
     def prepare(self, campaign_id, expected, workspace):
-        from campaign_studio.authored import AuthoredProjects
-        from campaign_studio.planning import canonical_hash
-
-        document = self.read(campaign_id)
-        receipt = (document or {}).get("production_receipt", {})
-        if (
-            receipt.get("request_version") == expected
-            and receipt.get("version") == document["version"]
-        ):
-            return workspace.state.plan(receipt["run_id"], current=False)
         from pydantic import ValidationError
 
+        from campaign_studio.planning import canonical_hash
+
+        def completed_estimate(document):
+            # A reload can request the same estimate while the first page is
+            # still preparing it. Only reuse that exact request's result,
+            # and only while no newer edit has replaced it.
+            receipt = (document or {}).get("production_receipt", {})
+            if (
+                expected is not None
+                and receipt.get("request_version") == expected
+                and receipt.get("version") == document["version"]
+            ):
+                return workspace.state.plan(receipt["run_id"], current=False)
+            return None
+
+        document = self.read(campaign_id)
+        if completed := completed_estimate(document):
+            return completed
         try:
             current = workspace.current_composition(campaign_id, expected)
+        except ActionError as error:
+            if error.code == "composition_conflict":
+                with self.storage.exclusive_draft():
+                    if completed := completed_estimate(self.read(campaign_id)):
+                        return completed
+            raise
         except ValidationError as error:
             raise ActionError(
                 "brief_fields",
@@ -871,21 +955,38 @@ class Intake:
         # their readiness does not create a run, copy files, or render images.
         if not plan.generation_products:
             return plan
-        with self.storage.exclusive_run(), self.storage.exclusive_draft():
+        # A second tab may finish its read before the first commits. Let
+        # that estimate finish, then verify the receipt under both locks.
+        with (
+            workspace.estimate_commit,
+            self.storage.exclusive_run(),
+            self.storage.exclusive_draft(),
+        ):
             document = self.read(campaign_id)
             if not document or document["version"] != expected:
+                if completed := completed_estimate(document):
+                    return completed
                 raise ActionError(
                     "stale_brief", "This campaign changed. Review its current source plan."
                 )
+            receipt = document.get("production_receipt", {})
             old = workspace.run_for(campaign_id)
             frozen = None
+            superseded = None
             if old and old["state"] == "planned":
                 existing = workspace.state.plan(old["id"], current=False)
-                if self.same_source_plan(existing, plan):
-                    frozen = existing
-            if frozen is None:
-                run_id = workspace.state.create(plan, len(plan.generation_products))
-                frozen = workspace.state.plan(run_id, current=False)
+                if existing.replacement is None:
+                    if self.same_source_plan(existing, plan):
+                        frozen = existing
+                    elif (
+                        document.get("planned_run") == old["id"]
+                        and receipt.get("run_id") == old["id"]
+                    ):
+                        superseded = old["id"]
+            new_estimate = frozen is None
+            allowance = len(plan.generation_products)
+            if new_estimate:
+                run_id, frozen = workspace.state.freeze_inputs(plan, allowance, reuse_inputs=True)
             else:
                 run_id = old["id"]
                 # The current brief may have returned to an earlier plan after
@@ -896,25 +997,62 @@ class Intake:
                 ) == canonical_hash(document["authored"]["brief"]):
                     return frozen
             authored = document["authored"]["brief"]
+            # Preserve display labels separately from plans, render inputs, and exports.
+            copies = {}
             if "logo" in frozen.assets:
+                copies[frozen.brief.brand.logo_path] = authored["brand"].get("logo_path")
                 authored["brand"]["logo_path"] = frozen.brief.brand.logo_path
             products = {p.id: p for p in frozen.brief.products}
             for product in authored["products"]:
                 if products[product["id"]].source.role != "concept":
-                    product["source"]["path"] = products[product["id"]].source.path
+                    target = products[product["id"]].source.path
+                    copies[target] = product["source"]["path"]
+                    product["source"]["path"] = target
+            names = self.photo_names(campaign_id, document, set(copies.values()))
+            retained = document["authored"].get("form_drafts", {}).get("product_images", {})
+            kept = {source.get("path") for source in retained.values() if isinstance(source, dict)}
+            frozen_names = {
+                path: name
+                for path, name in document.get("frozen_photo_names", {}).items()
+                if path in kept
+            }
+            frozen_names.update(
+                {target: names[ref] for target, ref in copies.items() if ref in names}
+            )
+            if frozen_names:
+                document["frozen_photo_names"] = frozen_names
+            else:
+                document.pop("frozen_photo_names", None)
             if authored.get("replay") and frozen.brief.replay:
                 for pid, source in authored["replay"]["sources"].items():
                     source["path"] = frozen.brief.replay.sources[pid].path
             document["planned_run"] = run_id
             document["planned_authored_hash"] = canonical_hash(authored)
-            document["authored_base"] = AuthoredProjects(workspace).base(campaign_id)
+            document["authored_base"] = {
+                "run_id": run_id,
+                "revision_id": None,
+                "metadata_snapshot_id": None,
+            }
+            if (
+                superseded
+                and document.get("base_run") == superseded
+                and not document.get("base_revision")
+            ):
+                document["base_run"] = run_id
             document["version"] = uuid4().hex
             document["production_receipt"] = {
                 "request_version": expected,
                 "version": document["version"],
                 "run_id": run_id,
             }
-            write_draft(self.storage, campaign_id, document)
+            # A failed save must leave the prior estimate and its receipt together.
+            with self.storage.connect() as db:
+                db.execute("BEGIN IMMEDIATE")
+                if new_estimate:
+                    workspace.state.record_plan(db, run_id, frozen, allowance)
+                write_draft(self.storage, campaign_id, document, db=db)
+                if superseded:
+                    workspace.state.retire_estimate(db, campaign_id, superseded)
             return frozen
 
     @staticmethod

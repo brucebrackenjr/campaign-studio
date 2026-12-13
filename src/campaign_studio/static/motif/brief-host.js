@@ -41,10 +41,14 @@ function rememberBriefField(id, value) {
   const fields = projectBuffers.form_drafts.fields ||= {};
   const key = `brief/${tab}/${lang}`;
   (fields[key] ||= {})[id] = value;
-  // An explicit edit resolves same-language duplicates only. The other
-  // language's saved unfinished form remains owned by that form.
+  syncBriefField(id, value);
+}
+function syncBriefField(id, value) {
+  const fields = projectBuffers.form_drafts.fields || {};
+  // A campaign has one name. Preserve unrelated drafts in other languages.
   for (const [name, values] of Object.entries(fields))
-    if (name.startsWith("brief/") && name.endsWith(`/${lang}`) && id in values) values[id] = value;
+    if (name.startsWith("brief/") && (id === "campaign-name" || name.endsWith(`/${lang}`)) &&
+        id in values) values[id] = value;
 }
 function explicitBriefColors(value) {
   const uses = [];
@@ -77,18 +81,18 @@ function briefViewModel(context) {
   if (!next) preview = { phase: "invalid", message: "Enter a complete six-digit default color. Your unfinished value stays saved." };
   else if (next !== color) {
     const present = normalized.includes(next);
-    colorMessage = present ? "Use this palette color as the campaign default." : palette.length < 8
-      ? `Add ${next} to the palette to use it as the default.` : "The palette has eight colors. Remove an unused color before adding this default.";
+    colorMessage = present ? "Use this color?" : palette.length < 8
+      ? "New color." : "Palette full. Remove an unused color first.";
     colorAction = present ? { label: "Use as default", action: "use-default" } : palette.length < 8
-      ? { label: "Add color and use as default", action: "add-default" } : null;
+      ? { label: "Add and use as default", action: "add-default" } : null;
     preview = { phase: "color" };
   }
   if (!palette.length || palette.some(entry => !normalize(entry)))
     preview = { phase: "invalid", message: "Choose or enter each palette color. Your unfinished values stay saved." };
   else if (next && !normalized.includes(color)) {
-    colorMessage = "The default color is no longer in the palette. Choose a palette default, or add it back.";
-    colorAction = palette.length < 8 && color ? { label: "Add default back", action: "restore-default" } : null;
-    preview = { phase: "invalid", message: "Choose a palette default before previewing. Your raw palette edits remain saved." };
+    colorMessage = palette.length < 8 ? "New color." : "Palette full. Choose a color or remove an unused one.";
+    colorAction = palette.length < 8 && color ? { label: "Add to palette", action: "restore-default" } : null;
+    preview = { phase: "invalid", message: "Choose a palette color to preview the image." };
   }
   if (context.affectedColor) {
     const use = context.affectedColor;
@@ -107,7 +111,10 @@ function briefViewModel(context) {
     preview = { phase: "source", kind: "source", url: assetURL(selected.source.path, selected.id),
       alt: selected.name + " – product photo", note: "Add a headline in Copy & Rules to preview the layout." };
   }
+  const textProblem = window.MotifTextLimits?.authoredIssue?.({ brief: value });
+  if (textProblem) preview = { phase: "invalid", message: textProblem };
   return {
+    textProblem,
     id: value.campaign_id, name: value.name, tab, language: MARKET[lang],
     ratio: context.ratio, productId: context.productId, brandName: value.brand.name,
     audience: value.audience, direction: value.creative_direction,
@@ -162,8 +169,16 @@ function destroyBriefFlow() {
   clearTimeout(briefHost.timer);
   briefHost.saveView?.destroy();
   briefHost.root?.removeEventListener("focusout", briefHost.copyBlur);
+  briefHost.root?.removeEventListener("focusin", briefHost.paletteFocus);
+  briefHost.paletteScope?.removeEventListener("click", briefHost.paletteFocus, true);
   briefHost.view.destroy();
   briefHost = null;
+}
+function focusBriefColorIssue() {
+  const target = $('#brief-root .bf-palette input[data-bf-field][aria-invalid="true"]') ||
+    $("#bf-defaultColor");
+  target?.focus({ preventScroll: true });
+  target?.scrollIntoView({ block: "center", behavior: "instant" });
 }
 function mountBriefFlow() {
   if (page !== "campaign" || !draft) return;
@@ -174,6 +189,15 @@ function mountBriefFlow() {
   context.root = $("#brief-root");
   context.copyBlur = event => scheduleCampaignCopyBlur(context, event);
   context.root.addEventListener("focusout", context.copyBlur);
+  context.paletteFocus = event => {
+    if (context.rendering || !context.paletteMessage ||
+        event.target.closest?.('.bf-palette, .bf-palette-head, .bf-palette + [role="status"]')) return;
+    clearPaletteNotice(context);
+  };
+  context.root.addEventListener("focusin", context.paletteFocus);
+  // WebKit can activate a preview control without moving focus to it.
+  context.paletteScope = context.root.ownerDocument || context.root;
+  context.paletteScope.addEventListener("click", context.paletteFocus, true);
   context.view = MotifBriefFlow.mount(context.root, {
     onField: (key, value, meta) => changeBriefField(context, key, value, meta),
     onAction: action => briefAction(context, action).catch(error => toast(error.message)),
@@ -210,7 +234,11 @@ function refreshBriefFlow(context = briefHost, { factsOnly = false } = {}) {
   const signature = JSON.stringify({ body, tab, preview: next.preview,
     source: next.products.find(product => product.id === context.productId)?.image,
     run: model.run?.id });
-  if (signature === context.previewSignature) {
+  // An identical edit in two tabs can receive the original save receipt
+  // after this tab's preview was refused. Only retry that stale read when
+  // this tab acknowledges a newer version. Ordinary read failures stay manual.
+  const stale = context.vm?.preview?.staleVersion;
+  if (signature === context.previewSignature && (stale === undefined || stale === model.version)) {
     next.preview = context.vm.preview;
     if (JSON.stringify(next) === JSON.stringify(context.vm)) return;
     // Source facts and logo metadata may arrive during the image decode. Keep
@@ -219,20 +247,16 @@ function refreshBriefFlow(context = briefHost, { factsOnly = false } = {}) {
       context.metadataChanged = true;
       return;
     }
-    if (!context.flight) {
-      context.vm = next;
-      renderBriefModel(context);
-      return;
-    }
-    next.preview = briefViewModel(context).preview;
+    context.vm = next;
+    renderBriefModel(context);
+    return;
   }
   context.previewSignature = signature;
   context.generation++;
   clearTimeout(context.timer);
   context.vm = next;
   renderBriefModel(context);
-  if (!briefPreviewPaused() && ["brand", "copy"].includes(tab) && (context.vm.preview.phase === "pending" ||
-      (tab === "brand" && currentBriefValue().brand.logo_path && !context.vm.logo)))
+  if (!briefPreviewPaused() && ["brand", "copy"].includes(tab) && needsBriefPreview(context.vm))
     context.timer = setTimeout(() => flushBriefPreview(context), 120);
 }
 async function refreshBriefSources(version, savedBrief) {
@@ -262,17 +286,21 @@ async function refreshBriefSources(version, savedBrief) {
     // retry it. The next normal refresh can obtain the server-owned facts.
   }
 }
+function needsBriefPreview(vm) {
+  return !vm.textProblem && (vm.preview.phase === "pending" ||
+    (vm.tab === "brand" && vm.hasLogo && !vm.logo));
+}
 function flushBriefPreview(context) {
   if (!ownsBrief(context) || briefPreviewPaused()) return;
   if (briefPreviewFlight) { context.queued = true; return; }
-  if (context.vm.preview.phase !== "pending" && !(tab === "brand" && currentBriefValue().brand.logo_path && !context.vm.logo)) return;
+  if (!needsBriefPreview(context.vm)) return;
   clearTimeout(context.timer);
   let identity;
   const flight = (async () => {
     // Preview the current fields immediately. The autosave queue keeps its own
     // debounce; temporary pixels do not need a preceding database write.
     if (!ownsBrief(context) || briefPreviewPaused() || !["brand", "copy"].includes(tab)) return;
-    if (context.vm.preview.phase !== "pending" && !(tab === "brand" && currentBriefValue().brand.logo_path && !context.vm.logo)) return;
+    if (!needsBriefPreview(context.vm)) return;
     clearTimeout(context.timer);
     context.queued = false;
     const body = briefPreviewBody(context);
@@ -333,7 +361,7 @@ async function waitForBriefSaveReceipt(context) {
   await new Promise(resolve => {
     let unsubscribe, settled = false;
     unsubscribe = subscribeSaveState(state => {
-      if (state.phase === "saving") return;
+      if (state?.phase === "saving") return;
       settled = true;
       unsubscribe?.();
       resolve();
@@ -344,33 +372,51 @@ async function waitForBriefSaveReceipt(context) {
 async function requestBriefPreview(context, request) {
   const current = () => ownsBrief(context) && request.identity.generation === context.generation;
   if (!current()) throw Error("Superseded preview");
-  // A decoded-image failure may be an expired URL after our own autosave.
-  // Only a newer token already acknowledged by this tab permits another read.
-  if (request.expiredVersion !== undefined && request.expiredVersion === model.version) {
-    await waitForBriefSaveReceipt(context);
-    if (!current()) throw Error("Superseded preview");
-    if (request.expiredVersion === model.version) throw Error("Preview image could not be loaded");
+  // The previous edit and the current edit can both save while the same
+  // preview is loading. Share a limit across the render and its image URLs.
+  // Only a save acknowledged in this tab permits a fresh read.
+  let refreshes = request.refreshes ?? 0;
+  async function advance(version, error) {
+    if (refreshes >= 2 || !current()) throw error;
+    if (version === model.version) await waitForBriefSaveReceipt(context);
+    if (!current()) throw error;
+    if (version === model.version) {
+      if (error.code === "stale_brief" || getSaveState()?.problem?.phase === "conflict")
+        error.staleVersion = version;
+      throw error;
+    }
+    refreshes++;
   }
-  let body = { ...request.body, version: model.version };
-  let expected = await briefRequestDigest(body), result;
-  try {
-    result = await api(`/api/motif/campaigns/${encodeURIComponent(context.owner)}/brief-preview`, body);
-  } catch (error) {
-    // Only this tab's acknowledged save can advance the token. An external
-    // stale save remains an error; a read never adopts another tab's document.
-    if (!current() || error.status !== 409) throw error;
-    if (body.version === model.version) await waitForBriefSaveReceipt(context);
-    if (!current() || body.version === model.version) throw error;
-    body = { ...body, version: model.version };
+  if (request.expiredVersion !== undefined)
+    await advance(request.expiredVersion, Error("Preview image could not be loaded"));
+  let body, expected, result;
+  for (;;) {
+    body = { ...request.body, version: model.version };
     expected = await briefRequestDigest(body);
-    result = await api(`/api/motif/campaigns/${encodeURIComponent(context.owner)}/brief-preview`, body);
+    // A save can start during hashing, and one receipt can immediately
+    // start another write. Never wait for typing or start a save here.
+    while (current()) {
+      const resume = window.MotifVisuals?.pendingResume;
+      if (resume) await resume;
+      else if (getSaveState()?.phase === "saving") await waitForBriefSaveReceipt(context);
+      else break;
+    }
+    if (!current()) throw Error("Superseded preview");
+    if (body.version !== model.version) continue;
+    try {
+      result = await api(`/api/motif/campaigns/${encodeURIComponent(context.owner)}/brief-preview`, body);
+      break;
+    } catch (error) {
+      if (error.status !== 409 || error.code !== "stale_brief") throw error;
+      await advance(body.version, error);
+    }
   }
   if (!current()) throw Error("Superseded preview");
   if (result.request_digest !== expected || result.target.campaign_id !== context.owner ||
       result.target.product_id !== request.body.product_id || result.target.market !== request.body.market || result.target.ratio !== request.body.ratio)
     throw Error("Preview target mismatch");
   if (result.logo) {
-    briefFacts.logos.set(result.logo.reference, { ...result.logo, filename: briefFacts.logos.get(result.logo.reference)?.filename || "Campaign logo" });
+    briefFacts.logos.set(result.logo.reference, { ...result.logo, filename: model.photo_names?.[result.logo.reference] || briefFacts.logos.get(result.logo.reference)?.filename || "Campaign logo" });
     context.metadataChanged = true;
   }
   const local = briefViewModel(context);
@@ -387,7 +433,8 @@ async function requestBriefPreview(context, request) {
   }
   context.fitted = result.fitted_outputs.length ? `Resized to fit · ${result.fitted_outputs.length} ${result.fitted_outputs.length === 1 ? "image" : "images"}` : "";
   return { identity: request.identity, url: result.image.url, kind: result.kind, layers: result.layers,
-    layerKey: briefPreviewLayerKey(context), version: body.version,
+    layerKey: briefPreviewLayerKey(context), version: body.version, refreshes,
+    lowContrast: result.low_contrast,
     alt: `Current Brief · ${briefTargetLabel({ name: request.body.brief.products.find(p => p.id === request.body.product_id)?.name, market: request.body.market, ratio: request.body.ratio })}`,
     note: context.fitted || undefined };
 }
@@ -605,6 +652,9 @@ function changeBriefField(context, key, value, { commit = false } = {}) {
   }
   if (key === "previewProduct") { context.productId = value; refreshBriefFlow(context); return; }
   const raw = currentBriefValue(), normalize = MotifBriefFlow.normalizeHex;
+  // Tabbing between unchanged swatches should preserve the reason removal was blocked.
+  if (commit && context.paletteMessage && key.startsWith("palette-") &&
+      value === raw.brand.palette[Number(key.slice(8))] && (normalize(value) || value) === value) return;
   context.paletteMessage = "";
   context.paletteTarget = null;
   if (key === "defaultColor") {
@@ -644,6 +694,17 @@ function setBriefPalette(values) {
   draft.brand.palette = values;
   rememberBriefField("brand-palette", values.join(","));
 }
+function clearPaletteNotice(context) {
+  if (!context.paletteMessage) return;
+  context.paletteMessage = "";
+  context.paletteTarget = null;
+  showPaletteNotice(context);
+}
+function showPaletteNotice(context) {
+  const { paletteMessage, paletteAction } = briefViewModel(context);
+  Object.assign(context.vm, { paletteMessage, paletteAction });
+  context.view.showPaletteHint(context.vm);
+}
 async function briefAction(context, action) {
   if (!ownsBrief(context)) return;
   if (typeof brandUpdating !== "undefined" && brandUpdating) return;
@@ -654,7 +715,7 @@ async function briefAction(context, action) {
     draft.brand.logo_path = "";
     draft.brand.logo_provenance = { label: "Not provided", rights: "Not provided", synthetic: false };
     context.logoStatus = "accepted"; context.logoMessage = "";
-    markDirty(); refreshBriefFlow(context); return;
+    saveBriefLogo(context); return;
   }
   if (verb === "cancel-logo-upload") { cancelBriefLogoUpload(context); return; }
   if (verb === "open-studio" && briefLogoUploadPending()) {
@@ -662,6 +723,7 @@ async function briefAction(context, action) {
   }
   if (verb === "tab") {
     if (arg !== "brand" && typeof guardBrandNavigation === "function" && guardBrandNavigation({ kind: "tab", target: arg })) return;
+    clearPaletteNotice(context);
     tab = arg; refreshBriefFlow(context); return;
   }
   if (verb === "language") { lang = arg === "es-MX" ? "es" : "en"; refreshBriefFlow(context); return; }
@@ -678,6 +740,11 @@ async function briefAction(context, action) {
         targets.push({ product_id: context.productId, market: MARKET[lang], ratio: context.ratio });
     }
     markDirty(); refreshBriefFlow(context); return;
+  }
+  if (["use-default", "add-default", "make-default", "add-color", "restore-default",
+       "restore-used-color", "remove-color"].includes(verb)) {
+    context.paletteMessage = "";
+    context.paletteTarget = null;
   }
   if (["use-default", "add-default", "make-default"].includes(verb)) {
     const next = normalize(verb === "make-default" ? vm.palette[Number(arg)] : vm.defaultDraft);
@@ -701,7 +768,17 @@ async function briefAction(context, action) {
     if (vm.palette.length <= 1) context.paletteMessage = "Keep at least one palette color.";
     else if (color === vm.color) context.paletteMessage = "Choose a different default before removing this color.";
     else if (use) { context.paletteMessage = `${briefTargetLabel(use)} uses ${color}. Change that block in Studio before removing its color.`; context.paletteTarget = use; }
-    else setBriefPalette(vm.palette.filter((_entry, i) => i !== index));
+    if (context.paletteMessage) {
+      // A preview may still be decoding. Update only the explanation
+      // so the user gets a response without replacing that preview.
+      showPaletteNotice(context);
+      $(`#brief-root [data-bf-action="remove-color:${index}"]`)?.focus({ preventScroll: true });
+      // The focused control can be visible at the bottom edge while the
+      // reason for keeping the color is still below the fold.
+      $('#brief-root .bf-palette + [role="status"]')?.scrollIntoView({ block: "nearest", behavior: "instant" });
+      return;
+    }
+    setBriefPalette(vm.palette.filter((_entry, i) => i !== index));
   } else if (verb === "open-studio") {
     if (!await flushCurrentWork()) { toast("Your changes are still here. Try saving again before opening Studio."); return; }
     const affected = context.affectedColor || context.paletteTarget;
@@ -725,6 +802,26 @@ async function briefAction(context, action) {
   }
   markDirty(); refreshBriefFlow(context);
   if (verb === "add-color") $(`#bf-palette-${draft.brand.palette.length - 1}`)?.focus();
+  if (verb === "remove-color") {
+    const index = Math.min(Number(arg), draft.brand.palette.length - 1);
+    $(`#bf-palette-${index}`)?.focus({ preventScroll: true });
+  }
+  if (["restore-default", "use-default", "add-default"].includes(verb))
+    $("#bf-defaultColor")?.focus({ preventScroll: true });
+  if (verb === "make-default") {
+    // The button becomes a label. Keep Tab next to the selected color,
+    // even if a duplicate earlier in the palette was removed.
+    const index = draft.brand.palette.indexOf(draft.brand.text_color);
+    $(`#bf-current-default-${index}`)?.focus({ preventScroll: true });
+  }
+}
+function saveBriefLogo(context) {
+  markDirty();
+  // An attachment is a completed action. Flush it without waiting for the
+  // typing delay, unless the user still needs to decide about shared copy.
+  if (typeof saveProject === "function" && !pendingCampaignCopy().length)
+    void saveProject({ deferTyping: true }).catch(() => {});
+  refreshBriefFlow(context);
 }
 async function attachBriefLogo(context, file) {
   if (!ownsBrief(context)) return;
@@ -739,15 +836,16 @@ async function attachBriefLogo(context, file) {
     const asset = await withBriefPreviewPaused(() => api("/api/uploads", undefined, { method: "POST", headers: {
       "Content-Type": file.type || "application/octet-stream", "X-Campaign-Token": $('meta[name="campaign-token"]').content,
       "X-Campaign-Id": owner, "X-Image-Role": "logo",
+      "X-Original-Filename": encodeURIComponent(file.name),
       "X-Asset-Name": encodeURIComponent((draft.brand?.name || "Brand") + " logo"),
     }, body: file, signal: upload.controller.signal }), () => ownsBrief(context) && generation === context.upload && !upload.controller.signal.aborted);
     if (!asset || !ownsBrief(context) || generation !== context.upload) return;
     draft.brand.logo_path = asset.reference;
     draft.brand.logo_provenance = copy(asset.provenance);
-    briefFacts.logos.set(asset.reference, { ...asset, filename: file.name });
+    briefFacts.logos.set(asset.reference, { ...asset, filename: asset.display_name || file.name });
     context.logoStatus = "accepted";
     context.logoMessage = "";
-    markDirty(); refreshBriefFlow(context);
+    saveBriefLogo(context);
   } catch (error) {
     if (!ownsBrief(context) || generation !== context.upload) return;
     context.logoStatus = "";

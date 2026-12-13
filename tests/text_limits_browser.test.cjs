@@ -15,9 +15,9 @@ function control(){
  };
  const input=make('campaign-name');
  const document={body:{append:node=>live.push(node)},getElementById:id=>elements.get(id),querySelectorAll:()=>[...elements.values()].filter(n=>n.id&&n.attributes),addEventListener:(event,fn)=>{listener=fn;},createElement:()=>({textContent:'',style:{setProperty(){}},setAttribute(){},getBoundingClientRect(){return{width:this.textContent.length*7}},append(...nodes){this.children=nodes;for(const node of nodes){node.parentElement=this;elements.set(node.id,node)}}})};
- const context=vm.createContext({scheduleStudioSave(){},document,window:{},MutationObserver:class{observe(){}}});
+ const context=vm.createContext({scheduleStudioSave(){},document,window:{},MutationObserver:class{constructor(scan){document.scan=scan}observe(){}}});
  vm.runInContext(readFileSync('src/campaign_studio/static/motif/text-limits.js','utf8'),context);
- return{api:context.window.MotifTextLimits,document,input,elements,attributes:input.attributes,make,live,type:(value,field=input)=>{field.value=value;listener({target:field});}};
+ return{window:context.window,api:context.window.MotifTextLimits,document,input,elements,attributes:input.attributes,make,live,type:(value,field=input)=>{field.value=value;listener({target:field});}};
 }
 
 test('counter mounts once around the same control and preserves an existing focus selection',()=>{
@@ -127,4 +127,67 @@ test('correcting both wording and length does not restore a removed wording inva
  h.type('Corrected',field);
  assert.equal(field.getAttribute('aria-invalid'),null);
  assert.equal(field.getAttribute('data-length-invalid'),null);
+});
+
+test('an inline campaign name hint replaces the popup and still blocks submit',()=>{
+ const h=control();
+ for(const id of ['campaign-name','new-name','rename-name']){
+  const field=id==='campaign-name'?h.input:h.make(id);
+  h.api.update(field);
+  field.parentElement.after=hint=>h.elements.set(hint.id,hint);
+  h.type('W'.repeat(26),field);
+  assert.equal(h.api.guardFields([id]),false);
+  assert.equal(field.focused,true);assert.equal(field.reported,false);
+  assert.equal(field.getAttribute('aria-invalid'),'true');
+  const hint=h.elements.get(id+'-length-hint');
+  assert.equal(hint.hidden,false);assert.match(hint.textContent,/25/);
+  assert.ok(field.getAttribute('aria-describedby').split(' ').includes(hint.id));
+  h.type('W'.repeat(25),field);
+  assert.equal(hint.hidden,true);assert.equal(h.api.guardFields([id]),true);
+ }
+});
+
+test('brand name guidance stays beside the input and clears when the name fits',()=>{
+ const h=control(),field=h.make('new-brand');
+ h.window.duplicateCampaignName=()=>true;
+ h.api.update(field);
+ field.parentElement.after=hint=>h.elements.set(hint.id,hint);
+ h.type('W'.repeat(23),field);
+ assert.equal(h.api.guardFields([field.id]),false);
+ const hint=h.elements.get(field.id+'-length-hint');
+ assert.equal(hint.textContent,'Use 20 characters or fewer.');
+ assert.equal(field.reported,false);
+ assert.ok(field.getAttribute('aria-describedby').split(' ').includes(hint.id));
+ h.type('W'.repeat(20),field);
+ assert.equal(hint.hidden,true);
+ assert.equal(h.api.guardFields([field.id]),true);
+ assert.ok(!field.getAttribute('aria-describedby').split(' ').includes(hint.id));
+});
+
+test('a shared name is a hint and never prevents a save or masks the length limit',()=>{
+ const h=control(), field=h.make('new-name');
+ h.window.duplicateCampaignName=(_id,name)=>name.startsWith("Winter");
+ h.api.update(field);
+ field.parentElement.after=hint=>h.elements.set(hint.id,hint);
+ h.type('Winter',field);
+ const hint=h.elements.get('new-name-length-hint');
+ assert.match(hint.textContent,/saved separately/);
+ assert.equal(h.api.guardFields(['new-name']),true);
+ assert.equal(field.validityMessage,'');
+ h.type('Winter'.repeat(5),field);
+ assert.match(hint.textContent,/25 characters/);
+ assert.equal(h.api.guardFields(['new-name']),false);
+ h.type('Summer',field);
+ assert.equal(hint.hidden,true);
+});
+
+test('removing a dialog clears only its own live length warning',()=>{
+ const h=control(),name=h.make('rename-name');
+ name.isConnected=true;
+ h.type('x'.repeat(29),name);
+ h.document.scan();
+ assert.match(h.live[0].textContent,/29 of 25/);
+ name.isConnected=false;
+ h.document.scan();
+ assert.equal(h.live[0].textContent,'');
 });

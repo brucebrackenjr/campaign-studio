@@ -142,11 +142,19 @@ let reportPreviewURL = null;
 async function exportFailure(error, target, snapshot, kind, allowPartial, operationId = null, outputIds = null, capturedIds = null) {
   if (await wordingExportRefused(error)) return;
   if (!model?.manifest || deliveryPath() !== target) return;
+  // Never probe or cancel the old job after a rejected session or workspace change.
+  if (error.code === "workspace_changed" || error.code === "session") operationId = null;
   let progress = null;
-  if (operationId) {
+  // Losing connectivity does not invalidate the receipt for a later retry.
+  if (operationId && await sameDeliverySession()) {
     try { progress = await api(`${target}/progress/${operationId}`); } catch {}
   }
-  exportRecovery = { target, snapshot, kind, allowPartial, operationId, outputIds, capturedIds, progress, code: error.code, message: error.message };
+  const interrupted = kind === "zip" && !error.status && !error.code &&
+    (error.name === "TypeError" || error.name === "NetworkError");
+  const message = interrupted
+    ? "Check that Motif is running, then retry the download."
+    : error.message;
+  exportRecovery = { target, snapshot, kind, allowPartial, operationId, outputIds, capturedIds, progress, code: error.code, interrupted, message };
   openModal("export-failure");
 }
 function exportRequiresRefresh(recovery) {
@@ -155,6 +163,15 @@ function exportRequiresRefresh(recovery) {
 }
 function exportFailureModal() {
   const recovery = exportRecovery, progress = recovery?.progress;
+  if (recovery?.code === "workspace_changed") {
+    const original = $('meta[name="campaign-workspace-name"]')?.content;
+    const detail = original ? `Original folder: ${original}` : "";
+    return dialog(
+      "The workspace changed.",
+      notice("Reopen the original workspace. Restart Motif with the original data folder, then reload this tab and return to Handoff.", detail, "block"),
+      btn("Close", "cancelExport", "primary"),
+    );
+  }
   if (recovery?.code === "font_unavailable") {
     return dialog(
       "A required font is unavailable.",
@@ -165,7 +182,7 @@ function exportFailureModal() {
   if (exportRequiresRefresh(recovery)) {
     const next = recovery.kind === "report"
       ? "After refreshing, open the report preview again."
-      : "Refreshing resets the selection to all available images. Review the checkboxes before choosing Download ZIP again.";
+      : "After refreshing, review the selected images before choosing Download ZIP again.";
     return dialog(
       "The campaign has changed.",
       `${notice(window.MotifSave.conflictMessage, "", "block")}<p>${next}</p>`,
@@ -181,17 +198,26 @@ function exportFailureModal() {
   });
   const detail = labels.length ? labels.length === 1 ? `We couldn’t create ${labels[0]}.` : "We couldn’t create these images:" : recovery?.message || "Try again.";
   const failedList = labels.length > 1 ? `<ul>${labels.map(label => `<li>${esc(label)}</li>`).join("")}</ul>` : "";
-  const created = Number.isInteger(progress?.completed) ? `<p>${progress.completed} of ${progress.total} images have been created. Retrying keeps those images and creates the failed ones.</p>` : "";
+  const created = Number.isInteger(progress?.completed) && progress.total > 1 ? `<p>${progress.completed} of ${progress.total} images have been created. Retrying keeps those images and creates the failed ones.</p>` : "";
+  const retryLabel = progress?.total === 1 ? "Retry failed image" : "Retry failed images";
   return dialog(
-    recovery?.kind === "report" ? "The report could not be opened." : "The download is not ready yet.",
+    recovery?.kind === "report" ? "The report could not be opened." :
+      recovery?.interrupted ? "The ZIP download was interrupted." : "The download is not ready yet.",
     `${notice(detail, "", "block")}${failedList}${created}${changed ? '<p>Your campaign has changed. Start a new export to include the latest saved edits.</p>' : ''}`,
-    btn("Cancel export", "cancelExport") + btn(changed ? "Start new export" : recovery?.kind === "zip" ? progress?.status === "failed" ? "Retry failed images" : "Retry ZIP download" : "Retry report preview", "retryExport", "primary"),
+    btn("Cancel export", "cancelExport") + btn(changed ? "Start new export" : recovery?.kind === "zip" ? progress?.status === "failed" ? retryLabel : "Retry ZIP download" : "Retry report preview", "retryExport", "primary"),
   );
 }
 async function cancelExport() {
   const previous = exportRecovery;
-  if (previous?.operationId) {
-    await api(`${previous.target}/cancel`, { operation_id: previous.operationId });
+  if (previous?.operationId && await sameDeliverySession()) {
+    try {
+      await api(`${previous.target}/cancel`, { operation_id: previous.operationId });
+    } catch (error) {
+      // An interrupted download can outlive the local process. Dismiss the
+      // retry prompt even while offline. Temporary jobs expire server-side.
+      if (!previous.interrupted && previous.code !== "session") throw error;
+      if (error.status && error.code !== "session") throw error;
+    }
   }
   exportRecovery = null;
   closeModal();
@@ -202,9 +228,25 @@ async function retryExport() {
   if (exportRequiresRefresh(previous)) { window.MotifSave.refreshPage(); return; }
   if (!await flushCurrentWork()) return;
   const changed = deliveryVersion() !== previous.snapshot;
-  if (changed && previous.operationId) await api(`${previous.target}/cancel`, { operation_id: previous.operationId });
+  if (changed && previous.operationId && await sameDeliverySession()) await api(`${previous.target}/cancel`, { operation_id: previous.operationId });
   if (previous.kind === "zip") await downloadZIP(previous.allowPartial, changed ? null : previous.operationId, previous.outputIds, previous.capturedIds);
   else await previewReport(previous.allowPartial);
+}
+async function sameDeliverySession() {
+  try {
+    // A process owns one workspace and generates a fresh token on startup.
+    // Avoid rendering and parsing the whole workbench on every progress poll.
+    const token = $('meta[name="campaign-token"]')?.content;
+    if (!token) return false;
+    const response = await fetch("/api/motif/session", {
+      method: "HEAD", mode: "same-origin", redirect: "error", cache: "no-store",
+      headers: { "X-Campaign-Token": token },
+    });
+    return response.status === 204 && token === $('meta[name="campaign-token"]')?.content;
+  } catch { return false; }
+}
+function deliveryCount(completed, total) {
+  return total === 1 ? (completed ? "Preparing ZIP…" : "Creating image…") : `Creating images: ${completed} of ${total}.`;
 }
 function watchDeliveryProgress(campaign, operationId, button) {
   let stopped = false, timer;
@@ -213,15 +255,21 @@ function watchDeliveryProgress(campaign, operationId, button) {
   if (button?.parentElement && typeof document.createElement === "function") {
     detail = document.createElement("p"); detail.className = "small muted";
     detail.setAttribute("role", "status"); detail.setAttribute("aria-live", "polite");
+    detail.className += " delivery-progress-detail";
     button.parentElement.append(detail);
   }
   async function poll() {
+    // A replacement server can reject a request before the browser receives
+    // the rejection. Verify the session before sending it any progress IDs.
+    if (stopped) return;
+    const same = await sameDeliverySession();
+    if (stopped || !same) return;
     try {
       const progress = await api(`/api/campaigns/${campaign}/delivery/progress/${operationId}`);
       if (!stopped && detail) detail.textContent = progress.message || "";
       if (!stopped && button && stages.has(progress.stage)) {
         button.textContent = progress.stage === "Creating finished images" && Number.isInteger(progress.completed)
-          ? `Creating images: ${progress.completed} of ${progress.total}.`
+          ? deliveryCount(progress.completed, progress.total)
           : progress.stage + (progress.stage === "Download ready" ? "" : "…");
       }
     } catch { /* The operation may not yet be registered, or its response is closing. */ }
@@ -252,19 +300,31 @@ async function downloadZIP(allowPartial, retryOperationId = null, outputIds = nu
   const button = $("#overlay [data-action='confirmPartial'], #overlay [data-action='retryExport']") ||
     $("[data-action='exportZip']");
   const label = button?.textContent;
-  if (button) {
-    const completed = retryOperationId && exportRecovery?.operationId === retryOperationId ? exportRecovery.progress?.completed || 0 : 0;
-    button.textContent = `Creating images: ${completed} of ${outputIds?.length ?? model.manifest.metrics.completed_images}.`;
-    button.setAttribute("aria-busy", "true");
-  }
   const operationId = retryOperationId || crypto.randomUUID().replaceAll("-", "");
-  const stopProgress = watchDeliveryProgress(C.id, operationId, button);
   try {
-    const response = await apiResponse(`${target}/zip`, {
+    const payload = {
       operation_id: operationId,
       version: snapshot,
       allow_partial: allowPartial,
       ...(outputIds === null ? {} : { output_ids: outputIds }),
+    };
+    // Poll only while this request is rendering. A rejected session must
+    // finish the workspace check before another attempt can start polling.
+    const submit = async () => {
+      // Until this server reports progress, a retry might still be rejected.
+      if (button) {
+        button.textContent = "Requesting ZIP…";
+        button.setAttribute("aria-busy", "true");
+      }
+      const stopProgress = watchDeliveryProgress(campaign, operationId, button);
+      try {
+        return await apiResponse(`${target}/zip`, payload);
+      } finally {
+        stopProgress();
+      }
+    };
+    const response = await withSessionRenewal(submit, () => {
+      if (button) button.textContent = "Checking workspace…";
     });
     if (response.headers.get("Content-Type")?.split(";")[0] !== "application/zip")
       throw new Error("Motif did not receive the ZIP. Try the download again.");
@@ -290,7 +350,6 @@ async function downloadZIP(allowPartial, retryOperationId = null, outputIds = nu
   } catch (error) {
     await exportFailure(error, target, snapshot, "zip", allowPartial, operationId, outputIds, capturedIds);
   } finally {
-    stopProgress();
     if (button) {
       button.textContent = label;
       button.removeAttribute("aria-busy");

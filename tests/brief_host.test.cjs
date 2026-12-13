@@ -22,7 +22,7 @@ function harness() {
       brand:{name:'Brand',text_color:'#FFFFFF',palette:['#FFFFFF'],logo_path:'Campaigns/Test-12345678/Assets/Products/logo.png',logo_provenance:{}},copy_provenance:{label:'Source',rights:'Rights'},
       markets:{'en-US':{copy:{message:'English',cta:null}},'es-MX':{copy:{message:'Español',cta:null}}},
       products:[{id:'a',name:'Alpha',description:'A',source:{role:'concept'},framing:{},copy_overrides:{}}]},
-    assetURL:ref=>ref ? '/asset':null,markDirty(){},toast(){},$:()=>({focus(){},content:'csrf'}),
+    assetURL:ref=>ref ? '/asset':null,markDirty(){},toast(){},$:()=>({focus(){},scrollIntoView(){},content:'csrf'}),
     api:(url,body,options)=>new Promise((resolve,reject)=>{
       pending.push({url,body,options,resolve,reject});
       requests.emit('submitted');
@@ -36,7 +36,7 @@ function harness() {
   run(readFileSync('src/campaign_studio/static/motif/brief-flow.js','utf8'));
   run(readFileSync('src/campaign_studio/static/motif/brief-host.js','utf8'));
   run(`briefFacts.campaign='292e9e84-eb00-5fdb-87e8-423f5e51fac4';briefFacts.logos.set(draft.brand.logo_path,{width:200,height:80,type:'PNG'});
-    briefHost={owner:'292e9e84-eb00-5fdb-87e8-423f5e51fac4',productId:'a',ratio:'1:1',generation:0,upload:0,dead:false,view:{render(){},preview(request){return requestBriefPreview(briefHost,request)}}};
+    briefHost={owner:'292e9e84-eb00-5fdb-87e8-423f5e51fac4',productId:'a',ratio:'1:1',generation:0,upload:0,dead:false,view:{render(){},showPaletteHint(){},preview(request){return requestBriefPreview(briefHost,request)}}};
     refreshBriefFlow();`);
   return {c,run,pending,timers,waitForRequests,publishSaveState(state){saveState=state;for(const listener of saveListeners)listener(state);},plain:code=>JSON.parse(run('JSON.stringify('+code+')'))};
 }
@@ -77,12 +77,15 @@ test('Brand preview renders current fields without waiting for or forcing Campai
 });
 
 test('typing during an active preview coalesces the newest fields and ignores the old response', async () => {
-  const h=harness();previewView(h);h.publishSaveState({phase:'saving'});
+  const h=harness();previewView(h);
   h.c.saveProject=()=>assert.fail('a preview cannot start another save');
   h.run("changeBriefField(briefHost,'message','First');flushBriefPreview(briefHost)");
   await h.waitForRequests(1);
+  h.publishSaveState({phase:'saving'});
   h.run("changeBriefField(briefHost,'message','Latest');flushBriefPreview(briefHost);model.version='v3';refreshBriefFlow()");
-  await respondPreview(h,h.pending[0]);await h.waitForRequests(2);
+  await respondPreview(h,h.pending[0]);
+  h.publishSaveState({phase:'saved'});
+  await h.waitForRequests(2);
   assert.equal(h.pending[1].body.version,'v3');
   assert.equal(h.pending[1].body.brief.markets['en-US'].copy.message,'Latest');
   await respondPreview(h,h.pending[1]);await h.run('briefHost.flight');
@@ -155,11 +158,11 @@ test('preview never retries a failed autosave and an abandoned response is ignor
 test('an own save racing a read permits one new-version preview, never adopts an external version',async()=>{
   const h=harness();previewView(h);h.run('flushBriefPreview(briefHost)');await h.waitForRequests(1);
   h.run("model.version='v2';refreshBriefFlow()");
-  h.pending[0].reject(Object.assign(Error('stale'),{status:409}));await h.waitForRequests(2);
+  h.pending[0].reject(Object.assign(Error('stale'),{status:409,code:'stale_brief'}));await h.waitForRequests(2);
   assert.equal(h.pending[1].body.version,'v2');await respondPreview(h,h.pending[1]);await h.run('briefHost.flight');
   assert.equal(h.run('briefHost.vm.preview.phase'),'ready');
   h.run("changeBriefField(briefHost,'message','Changed');flushBriefPreview(briefHost)");await h.waitForRequests(3);
-  h.pending[2].reject(Object.assign(Error('stale elsewhere'),{status:409}));await h.run('briefHost.flight');
+  h.pending[2].reject(Object.assign(Error('stale elsewhere'),{status:409,code:'stale_brief'}));await h.run('briefHost.flight');
   assert.equal(h.pending.length,3);assert.equal(h.run('briefHost.vm.preview.phase'),'failed');
 });
 
@@ -297,7 +300,8 @@ test('Brand default color saves directly and palette errors retain a clear remed
   assert.match(h.run('briefBrandColorProblem()'),/palette/);
   const html=h.run('MotifBriefFlow.renderBrief(briefViewModel(briefHost))');
   assert.doesNotMatch(html,/data-bf-action="(?:update-images|use-default)"/);
-  assert.match(html,/Add default back/);
+  assert.match(html,/bf-color-choice/);
+  assert.match(html,/Add to palette/);
   await h.run("briefAction(briefHost,'restore-default')");
   assert.equal(h.run('briefBrandColorProblem()'),'');
   h.run("changeBriefField(briefHost,'defaultColor','#FFFFFF')");
@@ -545,7 +549,8 @@ test('missing Campaign images open the existing product editor and attachment hi
   h.run("draft.products[0].source.path='Campaigns/Test-12345678/Assets/Products/attached.jpg';refreshBriefFlow()");
   const attached=h.run("MotifBriefFlow.renderBrief({...briefHost.vm,tab:'products'})");
   assert.match(attached,/class="bf-product-photo-button" data-bf-action="edit-product:a"/);
-  assert.match(attached,/Inspect source/);
+  assert.match(attached,/aria-label="Edit product – Alpha"/);
+  assert.match(attached,/aria-label="Inspect source – Alpha"/);
   await h.run("briefAction(briefHost,'source:a')");
   assert.equal(actions.at(-1),'productSource:a');
   assert.equal(h.run('briefHost.vm.products[0].attachmentHint'),null);
@@ -580,6 +585,22 @@ test('used-color remedy opens the captured text target without changing raw work
   assert.deepEqual(opened,[{kind:'text',product:1,format:0,language:'es'}]);
   assert.equal(h.run('textEditor.selected'),'cta');
   assert.deepEqual(h.plain('({draft, buffers:projectBuffers})'),before);
+});
+
+test('Campaign product dialogs capture the exact return button even when a click leaves focus on the page', () => {
+  const h = harness(), events = {}, order = [];
+  h.c.AbortController = AbortController;
+  h.c.root = { addEventListener(name, handler) { events[name] = handler; } };
+  h.c.onAction = action => order.push(action);
+  h.run('MotifBriefFlow.mount(root,{onAction})');
+  for (const action of ['edit-product:two', 'source:two', 'add-product', 'make-default:1']) {
+    const button = {
+      dataset: {bfAction: action},
+      focus(options) { assert.equal(options.preventScroll, true); order.push('focus'); },
+    };
+    events.click({target: {closest: () => button}, preventDefault() {}, stopPropagation() {}});
+  }
+  assert.deepEqual(order, ['focus', 'edit-product:two', 'focus', 'source:two', 'focus', 'add-product', 'make-default:1']);
 });
 
 test('color blur preserves an explicit action until click, while ordinary blur still commits', async () => {
@@ -918,7 +939,8 @@ test('a confirmed Campaign replacement waits for its own save receipt before ret
  let review=h.run('confirmCampaignCopyChanges()');h.run('finishCampaignCopy(false)');await review;
  h.run('changeBriefField(briefHost,"message","Campaign replacement")');
  review=h.run('confirmCampaignCopyChanges()');h.run('finishCampaignCopy(true)');await review;
- h.publishSaveState({phase:'saving'});h.run('flushBriefPreview(briefHost)');await h.waitForRequests(1);
+ h.run('flushBriefPreview(briefHost)');await h.waitForRequests(1);
+ h.publishSaveState({phase:'saving'});
  const flight=h.run('briefHost.flight');
  h.pending[0].reject(Object.assign(Error('The brief changed'),{status:409,code:'stale_brief'}));
  await new Promise(resolve=>setImmediate(resolve));
@@ -933,8 +955,10 @@ test('a confirmed Campaign replacement waits for its own save receipt before ret
 
 test('an expired preview waits for a pending save failure without adopting an external version',async()=>{
  for(const phase of ['conflict','error']) {
-  const h=harness();previewView(h);h.publishSaveState({phase:'saving'});
-  h.run('flushBriefPreview(briefHost)');await h.waitForRequests(1);const flight=h.run('briefHost.flight');
+  const h=harness();previewView(h);
+  h.run('flushBriefPreview(briefHost)');await h.waitForRequests(1);
+  h.publishSaveState({phase:'saving'});
+  const flight=h.run('briefHost.flight');
   h.pending[0].reject(Object.assign(Error('The brief changed'),{status:409,code:'stale_brief'}));
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(h.pending.length,1);
@@ -1223,4 +1247,388 @@ test('long-idle copy proposal receives a new blur review without interrupting an
  const timer=h.run('campaignCopyTimer');
  h.run('scheduleCampaignCopyBlur(briefHost,blurEvent)');
  assert.equal(h.run('campaignCopyTimer'),timer,'render teardown does not reschedule');
+});
+
+test('a confirmed name replaces only campaign names across language buffers', () => {
+  const h = harness();
+  h.run(`projectBuffers.form_drafts.fields={
+    'brief/campaign/en':{'campaign-name':'Old',audience:'Readers'},
+    'brief/copy/es':{'campaign-name':'Antiguo','copy-cta':'Ver'},
+    rename:{'rename-name':'Proposal'}
+  }; draft.name='New'; syncBriefField('campaign-name',draft.name);`);
+  assert.equal(h.run("currentBriefValue().name"),"New");
+  assert.equal(h.run("lang='es'; currentBriefValue().name"),"New");
+  assert.equal(h.run("briefForm('copy')['copy-cta']"),"Ver");
+  assert.equal(h.run("briefForm('campaign','en').audience"),"Readers");
+  assert.equal(h.run("projectBuffers.form_drafts.fields.rename['rename-name']"),"Proposal");
+});
+
+test('two consecutive local saves can each expire a preview read or its image', async () => {
+  for (const outcomes of [['read','read'], ['image','read'], ['read','image'], ['image','image']]) {
+    const h = harness();
+    previewView(h, url => url.startsWith('/expired') ? Promise.reject(Error('Expired')) : Promise.resolve());
+    h.run('flushBriefPreview(briefHost)');
+    const flight = h.run('briefHost.flight');
+    for (const [i, outcome] of outcomes.entries()) {
+      await h.waitForRequests(i + 1);
+      const req = h.pending[i];
+      assert.equal(req.body.version, 'v' + (i + 1));
+      h.publishSaveState({phase:'saving'});
+      if (outcome === 'read') req.reject(Object.assign(Error('Changed'), {status:409, code:'stale_brief'}));
+      else await respondPreview(h, req, {image:{url:'/expired-' + i}});
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(h.pending.length, i + 1);
+      assert.equal(h.run('briefHost.vm.preview.phase'), 'pending');
+      h.c.model.version = 'v' + (i + 2);
+      h.publishSaveState({phase:i ? 'saved' : 'dirty'});
+    }
+    await h.waitForRequests(3);
+    assert.equal(h.pending[2].body.version, 'v3');
+    await respondPreview(h, h.pending[2]);
+    await flight;
+    assert.equal(h.run('briefHost.vm.preview.phase'), 'ready');
+    assert.equal(h.pending.length, 3);
+  }
+});
+
+test('preview refreshes stop after two local advances and never retry unrelated refusals', async () => {
+  for (const [code, limit] of [['busy',1], [undefined,1], ['stale_brief',3]]) {
+    const h = harness(), view = previewView(h);
+    h.run('flushBriefPreview(briefHost)');
+    const flight = h.run('briefHost.flight');
+    for (let i = 0; i < limit; i++) {
+      await h.waitForRequests(i + 1);
+      h.c.model.version = 'v' + (i + 2);
+      h.pending[i].reject(Object.assign(Error('Refused'), {status:409,code}));
+    }
+    await flight;
+    assert.equal(h.pending.length, limit);
+    assert.match(view.stage(), /Retry preview/);
+  }
+});
+
+test('a stale Campaign preview waits for the matching save receipt without offering a dead retry', async () => {
+  const h = harness(), view = previewView(h);
+  h.publishSaveState({phase:'dirty'});
+  h.c.saveProject = () => assert.fail('preview must not start a write');
+  h.run('flushBriefPreview(briefHost)');
+  await h.waitForRequests(1);
+  h.pending[0].reject(Object.assign(Error('Changed'), {status:409,code:'stale_brief'}));
+  await h.run('briefHost.flight');
+  assert.match(view.stage(), /out of date/);
+  assert.doesNotMatch(view.stage(), /Retry preview/);
+  h.run('refreshBriefFlow()');
+  assert.equal(h.timers.size, 0);
+  h.run("model.version='v2';refreshBriefFlow()");
+  assert.equal(h.timers.size, 1);
+  h.run('flushBriefPreview(briefHost)');
+  await h.waitForRequests(2);
+  assert.equal(h.pending[1].body.version, 'v2');
+  await respondPreview(h,h.pending[1]);
+  await h.run('briefHost.flight');
+  assert.equal(h.run('briefHost.vm.preview.phase'),'ready');
+  assert.equal(h.pending.length,2);
+});
+
+test('a genuine conflicting save never asks the user to retry the same stale preview', async () => {
+  const h = harness(), view = previewView(h);
+  h.run('flushBriefPreview(briefHost)');
+  await h.waitForRequests(1);
+  h.publishSaveState({phase:'saving'});
+  const flight=h.run('briefHost.flight');
+  h.pending[0].reject(Object.assign(Error('Changed'), {status:409,code:'stale_brief'}));
+  h.publishSaveState({phase:'conflict',problem:{phase:'conflict'}});
+  await flight;
+  assert.match(view.stage(), /out of date/);
+  assert.doesNotMatch(view.stage(), /Retry preview/);
+  assert.equal(h.pending.length,1);
+  assert.equal(h.run('model.version'),'v1');
+});
+
+test('Make default keeps keyboard navigation at the chosen palette color after deduplication', async () => {
+  const h = harness(), focused = [];
+  h.c.$ = selector => ({focus(){focused.push(selector);}});
+  h.run("draft.brand.palette.push('#ffffff','#123ABC')");
+  await h.run("briefAction(briefHost,'make-default:2')");
+  assert.equal(h.run('draft.brand.text_color'), '#123ABC');
+  assert.deepEqual(h.plain('draft.brand.palette'), ['#FFFFFF','#123ABC']);
+  assert.deepEqual(focused, ['#bf-current-default-1']);
+  const html=h.run('MotifBriefFlow.renderBrief(briefHost.vm)');
+  assert.match(html, /id="bf-current-default-1" tabindex="-1"/);
+  assert.doesNotMatch(html, /data-bf-action="make-default:1"/);
+});
+
+test('blocked default removal stays in the palette hint and does not submit an edit',async()=>{
+  const h=harness();
+  let writes=0;
+  h.c.markDirty=()=>{ writes++; };
+  const revealed=[];
+  h.c.$=selector=>({
+    focus(options) { revealed.push([selector,options.preventScroll]); },
+    scrollIntoView(options) { revealed.push([selector,options.block,options.behavior]); }
+  });
+  h.run("draft.brand.palette.push('#123456');refreshBriefFlow()");
+  await h.run("briefAction(briefHost,'remove-color:0')");
+  assert.deepEqual(revealed,[
+    ['#brief-root [data-bf-action="remove-color:0"]',true],
+    ['#brief-root .bf-palette + [role="status"]','nearest','instant']
+  ]);
+  assert.equal(writes,0);
+  assert.deepEqual(h.plain("draft.brand.palette"),['#FFFFFF','#123456']);
+  assert.match(h.run("MotifBriefFlow.renderBrief(briefHost.vm)"),/bf-palette-warning[^>]*>Choose a different default/);
+  await h.run("briefAction(briefHost,'make-default:1')");
+  assert.equal(h.run("briefHost.vm.paletteMessage"),"");
+  assert.equal(writes,1);
+});
+
+test('a debounced Campaign preview uses the acknowledged save and skips superseded edits',async()=>{
+  const h=harness();previewView(h);
+  h.publishSaveState({phase:'saving'});
+  h.run("changeBriefField(briefHost,'brandName','First')");
+  const early=h.timers.get(h.run('briefHost.timer'))();
+  h.run("changeBriefField(briefHost,'brandName','Latest')");
+  const latest=h.timers.get(h.run('briefHost.timer'))();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(h.pending.length,0);
+  h.run("model.version='v2'");
+  h.publishSaveState({phase:'dirty'});
+  await Promise.all([early,latest]);
+  await h.waitForRequests(1);
+  assert.equal(h.pending[0].body.version,'v2');
+  assert.equal(h.pending[0].body.brief.brand.name,'Latest');
+  await respondPreview(h,h.pending[0]);await h.run('briefHost.flight');
+  assert.equal(h.pending.length,1);
+});
+
+test('a pending Campaign preview cannot issue reads during page teardown',async()=>{
+  const h=harness();previewView(h);
+  let release,paused;
+  const resumed=new Promise(resolve=>{ release=resolve; });
+  const observed=new Promise(resolve=>{ paused=resolve; });
+  h.c.MotifVisuals={get pendingResume(){paused();return resumed;}};
+  h.run('flushBriefPreview(briefHost)');
+  await observed;
+  assert.equal(h.pending.length,0);
+  h.run("model.version='v2';MotifVisuals={}");
+  release();
+  await h.waitForRequests(1);
+  assert.equal(h.pending[0].body.version,'v2');
+  await respondPreview(h,h.pending[0]);await h.run('briefHost.flight');
+  assert.equal(h.pending.length,1);
+  assert.equal(h.run('briefHost.vm.preview.phase'),'ready');
+});
+
+test('a restored raw color and a directly typed default offer their respective actions', async () => {
+  const h = harness();
+  h.run("projectBuffers.form_drafts.fields={'brief/brand/en':{'text-color':'#61177c'}};refreshBriefFlow()");
+  const render = () => h.run('MotifBriefFlow.renderBrief(briefViewModel(briefHost))');
+  assert.equal(h.run('draft.brand.text_color'), '#FFFFFF');
+  assert.match(render(), /Add and use as default/);
+  await h.run("briefAction(briefHost,'add-default')");
+  assert.equal(h.run('draft.brand.text_color'), '#61177C');
+  assert.ok(h.plain("draft.brand.palette").includes("#61177C"));
+  h.run("changeBriefField(briefHost,'defaultColor','223344')");
+  assert.match(render(), /Add to palette/);
+  assert.doesNotMatch(render(), /Add and use as default/);
+});
+
+test('blocked removal explains itself while a Campaign preview is still loading', async () => {
+  const h = harness();
+  h.run("draft.brand.palette.push('#123456')");
+  const view = previewView(h);
+  const hint = {};
+  const query = h.c.root.querySelector;
+  h.c.root.querySelector = selector => selector === '.bf-palette + [role="status"]' ? hint : query(selector);
+  h.run('flushBriefPreview(briefHost)');
+  await h.waitForRequests(1);
+  const prior = view.renders();
+  await h.run("briefAction(briefHost,'remove-color:0')");
+  assert.match(hint.outerHTML, /Choose a different default/);
+  assert.equal(view.renders(), prior);
+  await respondPreview(h, h.pending[0]);
+  await h.run('briefHost.flight');
+  assert.equal(h.pending.length, 1);
+  assert.equal(h.run('briefHost.vm.preview.phase'), 'ready');
+  assert.match(h.run('briefHost.vm.paletteMessage'), /Choose a different default/);
+});
+
+test('a queued save retires the first receipt before the Campaign preview starts', async () => {
+  const h = harness();
+  previewView(h);
+  const subscribe = h.c.subscribeSaveState;
+  const waiting = new EventEmitter();
+  h.c.subscribeSaveState = fn => { waiting.emit('waiting'); return subscribe(fn); };
+  let subscribed = once(waiting, 'waiting');
+  h.publishSaveState({phase:'saving'});
+  h.run("changeBriefField(briefHost,'brandName','Latest');flushBriefPreview(briefHost)");
+  const flight = h.run('briefHost.flight');
+  await subscribed;
+  assert.equal(h.pending.length, 0);
+  subscribed = once(waiting, 'waiting');
+  h.c.model.version = 'v2';
+  h.publishSaveState({phase:'dirty'});
+  h.publishSaveState({phase:'saving'});
+  await subscribed;
+  assert.equal(h.pending.length, 0);
+  h.c.model.version = 'v3';
+  h.publishSaveState({phase:'saved'});
+  await h.waitForRequests(1);
+  assert.equal(h.pending[0].body.version, 'v3');
+  assert.equal(h.pending[0].body.brief.brand.name, 'Latest');
+  await respondPreview(h, h.pending[0]);
+  await flight;
+  assert.equal(h.pending.length, 1);
+});
+
+test('a click outside the palette clears a blocked removal even without a focus change', async () => {
+  const h = harness();
+  const listeners = new Map();
+  const main = {
+    addEventListener(type, fn) { if (!listeners.has(type)) listeners.set(type, fn); },
+    removeEventListener(type, fn) { if (listeners.get(type) === fn) listeners.delete(type); },
+  };
+  h.c.root = {ownerDocument: main, closest: () => null,
+    addEventListener(){}, removeEventListener(){}};
+  h.c.$ = () => h.c.root;
+  h.run("draft.brand.palette.push('#123456');MotifBriefFlow.mount=()=>({render(){},destroy(){},showPaletteHint(){}});mountBriefFlow()");
+  h.c.$ = () => ({focus(){},scrollIntoView(){}});
+  await h.run("briefAction(briefHost,'remove-color:0')");
+  listeners.get('click')({target:{closest:()=>true}});
+  assert.match(h.run('briefHost.vm.paletteMessage'), /different default/);
+  listeners.get('click')({target:{closest:()=>false}});
+  assert.equal(h.run('briefHost.vm.paletteMessage'), '');
+  h.run('destroyBriefFlow()');
+  assert.equal(listeners.has('click'), false);
+});
+
+test("moving through unedited palette fields keeps the blocked removal message and does not save", async () => {
+  const h = harness();
+  let writes = 0;
+  h.c.markDirty = () => { writes++; };
+  h.run("draft.brand.palette.push('#123456')");
+  await h.run("briefAction(briefHost,'remove-color:0')");
+  h.run("changeBriefField(briefHost,'palette-0','#FFFFFF',{commit:true})");
+  assert.match(h.run('briefHost.vm.paletteMessage'), /different default/);
+  assert.equal(writes, 0);
+  h.run("changeBriefField(briefHost,'palette-1','#112233')");
+  assert.equal(h.run('briefHost.vm.paletteMessage'), '');
+  assert.equal(writes, 1);
+});
+
+test("changing a preview format preserves the visible controls when WebKit shrinks the form during replacement", () => {
+  const h = harness();
+  h.c.scrollY = 1278;
+  h.c.scrollX = 0;
+  h.c.scrollTo = ({top}) => { h.c.scrollY = top; };
+  h.c.document = {activeElement:null};
+  h.c.root = {
+    addEventListener(){}, contains(){return false;}, querySelectorAll(){return [];},
+    querySelector(){return null;},
+    set innerHTML(value){ h.c.scrollY = 640; },
+  };
+  h.run("tab='brand';briefHost.view=MotifBriefFlow.mount(root,{}); briefHost.view.render(briefHost.vm)");
+  assert.equal(h.c.scrollY, 640, "opening a new view leaves the browser in charge");
+  h.c.scrollY = 1278;
+  h.run("briefAction(briefHost, 'format:9:16')");
+  assert.equal(h.c.scrollY, 1278);
+  h.run("briefAction(briefHost, 'tab:copy')");
+  assert.equal(h.c.scrollY, 640, "switching tabs does not restore the old view's position");
+});
+
+test('an overlong brand name explains the limit without requesting a preview or logo facts', async () => {
+  const h = harness();
+  h.c.MotifTextLimits = {authoredIssue: ({brief}) => brief.brand.name.length > 20
+    ? 'Brand name: Use no more than 20 characters.' : null};
+  h.run("briefFacts.logos.clear();changeBriefField(briefHost,'brandName','Winter Winter Winter XX');flushBriefPreview(briefHost)");
+  assert.equal(h.pending.length, 0);
+  const stage = h.run("MotifBriefFlow.previewStage(briefHost.vm.preview)");
+  assert.match(stage, /20 characters/);
+  assert.doesNotMatch(stage, /Retry preview/);
+  h.run("changeBriefField(briefHost,'brandName','Winter');flushBriefPreview(briefHost)");
+  await h.waitForRequests(1);
+  assert.equal(h.pending.length, 1);
+  await respondPreview(h,h.pending[0]);
+  await h.run("briefHost.flight");
+});
+
+test('a blank palette entry has instructions and cannot be made the default until valid', () => {
+  const h = harness();
+  const render = () => h.run('MotifBriefFlow.renderBrief(briefHost.vm)');
+  h.run("draft.brand.palette.push('');refreshBriefFlow()");
+  assert.match(render(), /data-bf-action="make-default:1" disabled/);
+  assert.match(render(), /aria-describedby="bf-palette-1-help"/);
+  assert.match(render(), /id="bf-palette-1-help">Enter six hex digits/);
+  assert.match(render(), /data-bf-empty/);
+  h.run("changeBriefField(briefHost,'palette-1','#123456')");
+  assert.match(render(), /data-bf-action="make-default:1">/);
+  assert.doesNotMatch(render(), /data-bf-empty/);
+});
+
+test('rerendering the same preview reuses decoded nodes without issuing expired URLs again', () => {
+  const h = harness();
+  let html = '', image, logo;
+  const stage = { replaceChildren(node){ image = node; } };
+  const art = {replaceChildren(node){ logo = node; }};
+  const loaded = { naturalWidth: 100, getAttribute: () => '/logo' };
+  h.c.document = {activeElement:null};
+  h.c.root = {
+    addEventListener(){}, contains(){return false;}, querySelectorAll(){return [];},
+    querySelector: s => ({'[data-bf-preview-stage]':stage,'.bf-logo-art':art,'.bf-logo-art img':loaded})[s],
+    set innerHTML(value){ html = value; },
+  };
+  h.run(`briefHost.view=MotifBriefFlow.mount(root,{});
+    briefHost.vm.logo={url:'/logo',reference:'brand.png'};
+    briefHost.vm.preview={phase:'ready',url:'/previous.png',kind:'composition',lowContrast:['cta']};
+    briefHost.view.render(briefHost.vm)`);
+  assert.match(html,/src="\/previous.png"/);
+  const previous = stage.firstElementChild = {tagName:'IMG'};
+  h.run('briefHost.view.render({...briefHost.vm})');
+  assert.doesNotMatch(html,/src="\/(previous.png|logo)"/);
+  assert.equal(image,previous);
+  assert.equal(logo,loaded);
+  assert.match(html,/call to action blends/);
+  h.run("briefHost.view.render({...briefHost.vm,logo:{url:'/logo',reference:'replacement.png'}})");
+  assert.match(html,/src="\/logo"/);
+});
+
+test("a finished preview leaves an identical caption mounted and can still change it", async () => {
+  const h = harness();
+  previewView(h);
+  const caption = h.c.root.querySelector('[data-bf-preview-caption]');
+  const original = h.run('MotifBriefFlow.previewCaption(briefHost.vm)');
+  let writes = [];
+  Object.defineProperty(caption, "innerHTML", {
+    get: () => original,
+    set: text => writes.push(text),
+  });
+  h.run('flushBriefPreview(briefHost)');
+  await h.waitForRequests(1);
+  await respondPreview(h,h.pending[0],{kind:'composition'});
+  await h.run('briefHost.flight');
+  assert.deepEqual(writes, []);
+  h.run('briefHost.vm.preview.phase="pending";flushBriefPreview(briefHost)');
+  await h.waitForRequests(2);
+  await respondPreview(h,h.pending[1]);
+  await h.run('briefHost.flight');
+  assert.equal(writes.length,1);
+  assert.match(writes[0], /No image exists/);
+});
+
+test("Handoff returns to an unfinished palette field or the default text color", () => {
+  for (const blank of [true,false]) {
+    const h = harness();
+    const calls = [];
+    h.c.$ = selector => {
+      if (!blank && selector.includes('.bf-palette')) return null;
+      return {
+        focus(opts){ calls.push([selector,opts.preventScroll]); },
+        scrollIntoView(opts){ calls.push([opts.block,opts.behavior]); },
+      };
+    };
+    h.run("focusBriefColorIssue()");
+    assert.deepEqual(calls,[
+      [blank ? '#brief-root .bf-palette input[data-bf-field][aria-invalid="true"]' : '#bf-defaultColor', true],
+      ['center','instant'],
+    ]);
+  }
 });

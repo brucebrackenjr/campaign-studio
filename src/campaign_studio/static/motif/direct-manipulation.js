@@ -84,7 +84,7 @@
           event.isPrimary === false
         )
           return;
-        const handle = event.target.closest("[data-mf-corner]");
+        const handle = options.moveOnly?.(event) ? null : event.target.closest("[data-mf-corner]");
         event.preventDefault();
         (handle || element).focus({ preventScroll: true });
         gesture = {

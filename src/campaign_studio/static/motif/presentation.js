@@ -1,13 +1,13 @@
 "use strict";
 // Selected Motif markup; data and mutations are owned by the local service.
-function shell(content) {
-  const identity = campaignIdentity();
+function shell(content, showCampaign = !!draft) {
+  const identity = showCampaign && page !== "library" ? campaignIdentity() : null;
   const focused =
-    page === "review" && reviewTab === "product" && C.products.length > 0;
+    identity && page === "review" && reviewTab === "product" && C.products.length > 0;
   return `<header class="topbar">
 <div class="motif-brand"><a href="#library" class="wordmark" data-action="library" aria-label="Motif – Campaign Studio home"><i class="mark" aria-hidden="true"></i>Motif</a><span class="motif-descriptor">Campaign Studio</span></div>
 <div class="top-context">${
-    page !== "library"
+    identity
       ? `<button class="campaign-heading" data-action="campaigns" aria-label="Select a saved campaign" title="${esc([identity.brand, identity.name].filter(Boolean).join(" · "))}"><span class="campaign-heading-text"><span class="campaign-heading-brand" ${identity.brand.trim() ? "" : "hidden"}>${esc(identity.brand)}</span><span class="campaign-heading-name">${esc(identity.name)}</span></span><span class="campaign-heading-caret" aria-hidden="true"></span>
 </button>`
       : ""
@@ -19,7 +19,7 @@ function shell(content) {
 <button class="mf-neutral-mark" data-action="setup" aria-label="Workspace setup"><img src="/static/motif/assets/motif-mark.svg" alt="Motif"></button>
 </div>
 </header>${
-    page !== "library" && !focused
+    identity && !focused
       ? `<nav class="workflow" aria-label="Campaign workflow">${[
           ["campaign", "Campaign"],
           ["production", "Production"],
@@ -35,7 +35,7 @@ function shell(content) {
           )
           .join("")}</nav>`
       : ""
-  }<main id="main" class="${["production", "review"].includes(page) ? "pr-surface" : ""}" tabindex="-1"><div id="project-save-recovery"></div>${content}</main>
+  }<main id="main" class="${["production", "review"].includes(page) ? "pr-surface" : ""}" tabindex="-1">${focused ? "" : '<span id="campaign-open-notice" role="status" aria-atomic="true"></span>'}<div id="project-save-recovery"></div>${content}</main>
 ${
   focused
     ? ""
@@ -49,7 +49,7 @@ ${
 }
 function head(title, sub = "", actions = "", eyebrow = "", extraClass = "") {
   return `<div class="page-head ${esc(extraClass)}">
-<div>${eyebrow ? `<div class="eyebrow">${eyebrow}</div>` : ""}<h1>${esc(title)}</h1>${sub ? `<p>${esc(sub)}</p>` : ""}</div>
+<div>${eyebrow ? `<div class="eyebrow">${eyebrow}</div>` : ""}<h1>${esc(title)}</h1>${sub ? `<p><span>${esc(sub)}</span></p>` : ""}</div>
 <div class="head-actions">${actions}</div>
 </div>`;
 }
@@ -234,6 +234,12 @@ function production() {
   return productionView(context, "", notices);
 }
 
+function openingError(message) {
+  const reason = head("This campaign could not be opened.", message);
+  const reload = btn("Reload", "reloadPage", "primary", 'aria-describedby="opening-reason"');
+  const actions = `<div class="opening-actions">${reload}${btn("Open workbench", "library")}</div>`;
+  return shell(`<div id="opening-reason">${reason}</div><div class="empty">${actions}</div>`, false);
+}
 function emptyPage(title, text, action = "nav:campaign", label = "Open Campaign") {
   return `${head(title, text)}<div class="empty"><div class="empty-symbol">↗</div>${btn(label, action, "primary")}</div>`;
 }
@@ -251,7 +257,7 @@ function planInputErrors(findings = model?.plan?.findings || []) {
     const text = [finding.evidence, finding.remedy].filter(Boolean).join(" ");
     if (seen.has(text)) return "";
     seen.add(text);
-    return `<div class="pr-input-issue"><strong>${esc(product?.name || "Campaign details")}</strong><p>${esc(text)}</p>${btn(product ? "Edit product" : "Open Campaign", field ? `planInput:${index}` : "nav:campaign", "pr-button pr-small")}</div>`;
+    return `<div class="pr-input-issue"><strong>${esc(product?.name || "Campaign details")}</strong><p>${esc(text)}</p>${btn(product ? "Edit product" : "Open Campaign", field ? `planInput:${index}` : "nav:campaign", "pr-button pr-small", product ? `aria-label="Edit product – ${esc(product.name)}"` : "")}</div>`;
   }).join("");
   return items ? `<section class="pr-input-issues" role="status">${items}</section>` : "";
 }
@@ -290,8 +296,8 @@ function progressView(context = productionContext()) {
   else if (completed === expected && expected > 0) content = `<h2>Your source images are available.</h2><p>Open Studio to edit your campaign images.</p>${btn("Open Studio →", "nav:review", "pr-button pr-primary pr-wide")}`;
   else content = `<h2>${stopped ? "Production stopped." : noticeText ? "Generation paused." : "Add the remaining images."}</h2><p>${noticeText ? esc(noticeText) : "Use the product cards to select a photo or choose a new image to generate."}</p>`;
   const elapsed = Number.isFinite(operation?.elapsed_seconds) ? Math.max(0, Math.floor(operation.elapsed_seconds)) : 0;
-  const count = `<div class="pr-source-progress" ${active ? 'aria-busy="true"' : ''}><div class="pr-operation-count">${completed} <small>/ ${expected} source images</small></div><div class="pr-operation-progress${active ? ' is-active' : ''}"><i style="width:${expected ? Math.min(100, (completed / expected) * 100) : 0}%"></i></div>${active ? `<p class="pr-generation-elapsed"><span class="pr-working-indicator" aria-hidden="true"></span><span>${elapsed}s elapsed</span></p>` : ''}</div>`;
-  const accounting = allowance === 0 ? "No image requests in this run." : `This run: ${attempted} of ${allowance} requests used · ${remaining} remaining.${unknown ? " The request result was not confirmed. A charge may still apply." : " This count is not a confirmed charge."}`;
+  const count = `<div class="pr-source-progress" ${active ? 'aria-busy="true"' : ''}><div class="pr-operation-count">${completed} <small>/ ${expected} source image${expected === 1 ? "" : "s"}</small></div><div class="pr-operation-progress${active ? ' is-active' : ''}"><i style="width:${expected ? Math.min(100, (completed / expected) * 100) : 0}%"></i></div>${active ? `<p class="pr-generation-elapsed"><span class="pr-working-indicator" aria-hidden="true"></span><span>${elapsed}s elapsed</span></p>` : ''}</div>`;
+  const accounting = allowance === 0 ? "No image requests in this run." : `This run: ${attempted} of ${allowance} request${allowance === 1 ? "" : "s"} used · ${remaining} remaining.${unknown ? " The request result was not confirmed. A charge may still apply." : " This count is not a confirmed charge."}`;
   const details = `<details class="pr-request-details"><summary>Request details</summary><p>${esc(accounting)}</p>${operation?.elapsed_seconds != null ? `<p>${operation.elapsed_seconds}s elapsed</p>` : ""}${btn("Attempt details", "attempts", "pr-button pr-small pr-wide")}${Object.keys(model.plan?.generation_requests || {}).length ? btn("Exact prompt & settings", "settings", "pr-button pr-small pr-wide") : ""}<p>Available sources can be edited in Studio. Finished formats are created when you download.</p></details>`;
   return productionView(context, `${content}${count}${details}`);
 }
@@ -467,7 +473,7 @@ function overviewView(exporting = false) {
   pageNum = Math.min(pageNum, max - 1);
   const visible = entries.slice(pageNum * per, (pageNum + 1) * per);
   return `<div class="review-toolbar">
-${exporting ? exportSelectionToolbar(visible.map(e => outputFor(e.p, e.l, e.f)?.id)) : `<span class="small muted">${entries.length} ${filter === "all" ? "expected" : "matching"} creatives · ${C.products.length} products · all selected markets</span>`}
+${exporting ? exportSelectionToolbar(visible.map(e => outputFor(e.p, e.l, e.f)?.id)) : `<span class="small muted">${entries.length} ${filter === "all" ? "expected" : "matching"} creative${entries.length === 1 ? "" : "s"} · ${C.products.length} product${C.products.length === 1 ? "" : "s"} · all selected markets</span>`}
 <div class="review-filter">
 <select id="overview-filter" aria-label="Filter creative overview">
 <option value="all" ${filter === "all" ? "selected" : ""}>All creatives</option>
@@ -566,6 +572,13 @@ function handoffLogoNotice() {
 }
 function handoff() {
   const campaign = campaignMetricDisplay();
+  const colorIssue = model?.composition_issues?.find(issue =>
+    issue.path?.[0] === "brand" && ["palette", "text_color"].includes(issue.path[1]));
+  if (!model?.manifest && colorIssue)
+    return head("Check your brand colors.", colorIssue.path[1] === "text_color"
+      ? "Choose a default text color from the brand palette before exporting."
+      : "Complete or remove the unfinished palette color in Campaign before exporting.",
+    btn("Edit brand colors →", "brandEdit", "primary"), "", "wf-stage-header");
   if (!model?.manifest)
     return `${head("A good handoff starts with saved work.", "Your brief is safe. Create campaign images before exporting.", btn("Review production plan →", "plan", "primary"), "", "wf-stage-header")}<div class="empty">
 <div class="empty-symbol">↗</div>

@@ -167,8 +167,14 @@ def test_paid_request_snapshot_and_uncertain_attempt_survive_without_plan_files(
         db.execute("UPDATE runs SET state='running' WHERE id=?", (run_id,))
     attempt = state.reserve(run_id, "product-2")
     before = state.campaign_metrics(supplied.campaign_id)
+    # Replacing an estimate must never retire work interrupted during dispatch.
+    with storage.connect() as db:
+        state.retire_estimate(db, supplied.campaign_id, run_id)
     reopened = State(storage)
     reopened.reconcile_interrupted()
+    with storage.connect() as db:
+        reopened.retire_estimate(db, supplied.campaign_id, run_id)
+    assert reopened.run(run_id)["state"] == "paused"
     assert reopened.plan(run_id, current=False).generation_requests == confirmed.generation_requests
     assert reopened.plan(run_id, current=False).cost_estimate == confirmed.cost_estimate
     assert reopened.run(run_id)["allowance"] == 1

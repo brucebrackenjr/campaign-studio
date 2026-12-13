@@ -70,6 +70,56 @@ test('padding stays a move surface while stale geometry and retired editor owner
   assert.equal(f.run('textEditor.selected'), 'message');
 });
 
+test('fallback Story handles clear neighboring words and the tag stays outside the photo', () => {
+  const f = fixture();
+  f.context.MotifManipulation = require('../src/campaign_studio/static/motif/direct-manipulation.js');
+  f.run(`
+    textEditor.width = 218;
+    textEditor.height = 388;
+    textEditor.geometry.text_blocks = {
+      message: {bounds: [13,81,130,94]},
+      cta: {bounds: [13,113,88,120]},
+    };
+    const photo = {width:218,height:388,left:83,right:301,top:0,bottom:388};
+    const stage = {...photo, left:0, right:384, width:384};
+    const label = {width:64,height:19};
+    const title = fallbackTextFrame(textEditor, photo);
+    textEditor.selected = 'cta';
+    const cta = fallbackTextFrame(textEditor, photo);
+  `);
+  assert.ok(f.run('title.top + title.height + 6 < 113 && cta.top - 6 > 94'));
+  assert.ok(f.run('title.height >= 26 && cta.height >= 26'));
+  assert.equal(f.run('cta.top + cta.height / 2'), 116.5);
+  f.run(`
+    textEditor.width = 384;
+    textEditor.height = 216;
+    textEditor.geometry.text_blocks = {
+      message: {bounds: [21,52,120,63]},
+      cta: {bounds: [21,73,95,81]},
+    };
+    textEditor.selected = 'message';
+    const wide = {width:384, height:216, top:86, bottom:302, left:0, right:384};
+    const short = fallbackTextFrame(textEditor, wide);
+  `);
+  // Clear the logo above and call to action below a landscape headline.
+  assert.ok(f.run('short.top > 47 && short.top + short.height + 6 < 73'));
+  assert.equal(f.run('fallbackLabel(short, wide, stage, label)'), null);
+  assert.ok(f.run('title.left + fallbackLabel(title, photo, stage, label).left + label.width < 0'));
+  assert.equal(f.run('fallbackLabel(title, photo, photo, label)'), null);
+});
+
+test('invisible fallback handle padding over another line selects that line for movement', () => {
+  const f = fixture();
+  f.run(`
+    const corner = {getBoundingClientRect: () => ({left:122,top:80,width:26,height:26})};
+    const click = {button:0, clientX:135,clientY:103,target:{closest:()=>corner}};
+    selectTextAtPointer(click, textEditor);
+  `);
+  assert.equal(f.run('textEditor.selected'), 'cta');
+  assert.equal(f.run('textMoveEvents.has(click)'), true);
+  assert.equal(f.run('textResizeHandle({...click, clientY:93}) === corner'), true);
+});
+
 function keyboardFixture() {
   const nodes = new Map(), events = {}, timers = [];
   const node = key => {
@@ -279,4 +329,42 @@ test('style proposed for empty optional wording does not require nonexistent geo
  f.run(`textEditor.selected='cta';textEditor.values={message:'Keep saving',cta:''};textEditor.pendingStyles={cta:{font_id:'barlow_condensed'}};`);
  assert.equal(await f.run('prepareTextStyleSave()'),true);
  assert.equal(f.run('textEditor.pendingStyles.cta.font_id'),'barlow_condensed');
+});
+
+test('a late resize measurement saves the fixed corner once and respects a failed save', async () => {
+  for (const failed of [false, true]) {
+    const f = fixture(), scheduled = [];
+    Object.assign(f.context, {
+      scheduleStudioSave:immediate => scheduled.push(immediate),
+      studioSave:{state:()=>({error:failed ? Error('save failed') : null})},
+      api:async (_path, body) => {
+        const placement = body.placements.cta;
+        const x = Math.round(placement.left*1080);
+        return { geometry:{text_blocks:{cta:{placement,bounds:[x,150,x+200,170]}}}, images:[] };
+      },
+    });
+    f.run(`positionTextSelection=()=>{};
+      textBody=e=>({placements:copy(e.placements)});
+      Object.assign(textEditor,{values:{message:'Winter',cta:'Explore'},
+        input:{active:()=>false},anchor:{id:'cta',corner:'se',x:100,y:150},
+        placements:{cta:{left:101/1080,top:150/1080}}})`);
+    await f.run('performTextPreview()');
+    assert.equal(Math.round(f.run('textEditor.placements.cta.left')*1080),100);
+    assert.equal(f.run('textEditor.anchor'),null);
+    await f.run('performTextPreview()');
+    assert.deepEqual(scheduled,failed ? [] : [true]);
+  }
+});
+
+test('resizing from the right or bottom preserves fractional fixed edges', () => {
+  const f=keyboardFixture();
+  f.context.start={id:'cta',placement:{left:0.0920733104238259,top:0.32609494320351284,width:.88,font_size:36,font_id:'noto_sans',color:null},bounds:[99,626,469,662],patch:{},anchor:null};
+  f.run('textEditor.height=1920');
+  for (const corner of ['se','ne','sw']) {
+    const east=corner.endsWith('e'),south=corner.startsWith('s');
+    const value=f.run(`resizeTextGesture(start,'${corner}',${east?50:-50},${south?20:-20})`);
+    assert.equal(value.placement.font_size,41);
+    if (east) assert.equal(value.placement.left,f.context.start.placement.left);
+    if (south) assert.equal(value.placement.top,f.context.start.placement.top);
+  }
 });

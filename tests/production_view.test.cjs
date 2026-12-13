@@ -90,6 +90,38 @@ test('reviewed missing concept means one source request, while the same board ow
   assert.doesNotMatch(html,/<table|To create|To update/);
 });
 
+test("attachment focus keeps the header visible unless the keyboard outline would clip", () => {
+  const h = harness();
+  h.run(`
+    window.innerHeight = 844;
+    const calls = [];
+    const target = (top, bottom) => ({
+      focus(options) { calls.push(["focus", options.preventScroll]); },
+      getBoundingClientRect() { return {top, bottom}; },
+      scrollIntoView(options) { calls.push(["scroll", options.block]); }
+    });
+    focusAttachmentAction(null);
+    focusAttachmentAction(target(520, 555));
+    focusAttachmentAction(target(808, 841));
+    focusAttachmentAction(target(2, 46));
+  `);
+  assert.deepEqual(h.plain("calls"), [
+    ["focus", true],
+    ["focus", true], ["scroll", "center"],
+    ["focus", true], ["scroll", "center"],
+  ]);
+});
+
+test('Production identifies each product in button names and escapes user wording', () => {
+  const h = harness();
+  h.run(`draft.products[0].name='Lamp "North" & <Co>';model.plan_brief=copy(draft);model.source_urls={a:'image-a'}`);
+  const html = h.run('productionView(productionContext())');
+  assert.match(html, /aria-label="Edit product – Lamp &quot;North&quot; &amp; &lt;Co&gt;">Edit product</);
+  assert.match(html, /aria-label="View photo – Lamp &quot;North&quot; &amp; &lt;Co&gt;">View photo ↗</);
+  assert.match(html, /data-pr-id="c" aria-label="Edit product – Product c">Edit product</);
+  assert.doesNotMatch(html, /<Co>/);
+});
+
 test('a source-ready current campaign opens Production without a historical run', () => {
   const h=harness();
   h.run(readFileSync('src/campaign_studio/static/motif/presentation.js','utf8'));
@@ -100,7 +132,8 @@ test('a source-ready current campaign opens Production without a historical run'
       ['en-US','es-MX'].flatMap(m=>['1:1','9:16','16:9'].map(r=>({product_id:p.id,market:m,ratio:r,url:'/preview.png'}))))};
     wordingNotice=()=>'';`);
   const html=h.run('production()');
-  assert.match(html,/Your source images are available/);
+  assert.match(html,/Your source images are saved/);
+  assert.match(html, /class="pr-preview-advice"><\/span>/);
   assert.match(html,/18 campaign previews/);
   assert.match(html,/6 previews/);
   assert.match(html,/finished images are created when you download/i);
@@ -245,7 +278,7 @@ test('blocking source and brand reasons retain their specific existing field rem
   const html=h.run('production()');
   assert.match(html,/Replace the unavailable photo/);
   assert.match(html,/Product photograph cannot be read\. Replace it\./);
-  assert.match(html,/data-action="planInput:0"[^>]*>Edit product/);
+  assert.match(html,/data-action="planInput:0" aria-label="Edit product – Product a">Edit product/);
   assert.match(html,/data-action="planInput:1"[^>]*>Open Campaign/);
   assert.doesNotMatch(html,/data-pr-action="start"/);
 });
@@ -253,8 +286,8 @@ test('blocking source and brand reasons retain their specific existing field rem
 test('missing photo exposes both exact choices and active work prevents either mutation', () => {
   const h=harness();h.run("draft.products[0].source.path='';model.plan_brief=copy(draft)");
   let html=h.run('productionView(productionContext())');
-  assert.match(html,/data-pr-action="choose" data-pr-id="a">Select existing image/);
-  assert.match(html,/data-pr-action="choose-concept" data-pr-id="a">Generate new image/);
+  assert.match(html,/data-pr-action="choose" data-pr-id="a" aria-label="Select existing image – Product a">Select existing image/);
+  assert.match(html,/data-pr-action="choose-concept" data-pr-id="a" aria-label="Generate new image – Product a">Generate new image/);
   h.run("model.run.state='running';operation={run_id:'run1',active:true}");
   html=h.run('productionView(productionContext())');
   assert.doesNotMatch(html,/data-pr-action="choose(?:-concept)?" data-pr-id=/);
@@ -301,7 +334,7 @@ test('selected generation stays selected while unspecified images offer both sta
   h.run("draft.products[0].source.path='';model.plan_brief=copy(draft)");
   html=h.run('productionView(productionContext())');
   const panel=html.match(/<aside class="pr-action-panel">[\s\S]*?<\/aside>/)[0];
-  assert.match(panel, /Add product images.*Product a.*Choose image/s);
+  assert.match(panel, /Add product images.*Product a.*aria-label="Choose image – Product a">Choose image/s);
   assert.doesNotMatch(panel, /Try again|Correct this input|schema|data-pr-action="start"/);
 });
 
@@ -359,6 +392,39 @@ test('normal incomplete Studio has missing-image actions without a partial-recov
     wordingNotice=()=>'';layoutNotice=()=>'';studioView=()=>'<button>Add image</button>';reviewTab='products';`);
   const html=h.run('review()');
   assert.match(html,/Add image/);assert.doesNotMatch(html,/partial saved|Review recovery|Recover locally/);
+});
+
+test("opening a concept keeps its imported card description, direction, and source credit until edited", () => {
+  const h = harness();
+  h.run(`modal = "product";
+    const product = draft.products[2];
+    product.description = "Brass strap";
+    product.source.imagery_absent = true;
+    product.source.provenance = {label:"Studio", rights:"Permitted", synthetic:true};
+    modalProduct = productDetails(product);
+    const controls = {};
+    for (const key of ["name", "description", "origin", "rights"]) {
+      const value = key === "description" ? product.source.description : modalProduct[key];
+      controls["#product-" + key] = {value, defaultValue: value};
+    }
+    document.querySelector = selector => controls[selector];
+    const original = copy(product);
+    captureProductInputs();
+    captureProductInputs();`);
+  assert.deepEqual(h.plain("product"), h.plain("original"));
+  h.run('controls["#product-origin"].value = "New credit"; captureProductInputs()');
+  assert.equal(h.run("product.source.provenance.label"), "New credit");
+  assert.equal(h.run("product.source.provenance.synthetic"), true);
+  assert.equal(h.run("product.description"), "Brass strap");
+  assert.equal(h.run("product.source.description"), "New idea");
+  h.run('controls["#product-description"].value = ""; captureProductInputs()');
+  assert.equal(h.run("product.source.description"), "");
+  h.run('controls["#product-description"].value = "On snow"; captureProductInputs(); captureProductInputs()');
+  assert.equal(h.run("product.description"), "On snow");
+  assert.equal(h.run("product.source.description"), "On snow");
+  h.run('controls["#product-description"].value = "New idea"; captureProductInputs()');
+  assert.equal(h.run("product.description"), "Brass strap");
+  assert.equal(h.run("product.source.description"), "New idea");
 });
 
 test('switching an existing concept to a photo removes concept-only source fields', () => {
@@ -436,7 +502,7 @@ test('regeneration action is limited to server-admitted generated sources and hi
  h.run("model.plan.generation_products=[];model.run.state='complete';model.composition_version='v1';model.regeneratable_products=['a'];model.source_urls={a:'old-a',b:'old-b'};model.manifest={outputs:[{id:'a/en-US/1x1',product_id:'a',url:'old-a'}]};");
  let html=h.run('productionView(productionContext())');
  assert.equal((html.match(/data-pr-action="regenerate"/g)||[]).length,1);
- assert.match(html,/data-pr-action="regenerate" data-pr-id="a"/);
+ assert.match(html,/data-pr-action="regenerate" data-pr-id="a" aria-label="Regenerate image – Product a"/);
  h.run("operation={run_id:'run1',active:true}");
  html=h.run('productionView(productionContext())');assert.doesNotMatch(html,/data-pr-action="regenerate"/);
 });
@@ -474,4 +540,183 @@ test('uncertain confirmation checks only saved status and retains an explicit pa
  assert.match(notice,/Check this confirmed request/);
  assert.match(notice,/Review a new paid request/);
  assert.match(notice,/This check sent no image request/);
+});
+
+test("Studio cards reuse the All Images URLs for every format", () => {
+  const h = harness();
+  h.run(`C={products:draft.products,markets:['en']};
+    outputFor=(i,language,f)=>({url:'/full/'+i+'/'+f,thumbnail_url:'/small/'+i+'/'+f,gallery_url:'/gallery/'+i+'/'+f});
+    reviewTab='products';imageMarket='all';lang='en';`);
+  const cards = h.run('studioView()');
+  const images = h.run("reviewTab='overview'; studioView()");
+  const sources = html => [...html.matchAll(/<img src="([^"]+)"/g)].map(match => match[1]);
+  assert.equal(sources(cards).length, 12);
+  assert.equal(sources(images).length, 9);
+  assert.deepEqual(new Set(sources(cards)), new Set(sources(images)));
+  assert.ok(sources(cards).every(url => url.startsWith("/gallery/")));
+});
+
+test("photo labels prefer the exact name and hide legacy upload and frozen tokens", () => {
+  const h = harness();
+  for (const count of [12, 16, 32, 64]) {
+    const path = "Inputs/products/lantern-" + "e".repeat(count) + ".png";
+    assert.equal(h.run(`productPhotoName("${path}")`), "lantern.png");
+  }
+  assert.equal(h.run('productPhotoName("a".repeat(32)+".jpg")'), "Product photo");
+  assert.equal(h.run('model.photo_names={ref:"Original-abcdef123456.png"};productPhotoName("ref")'), "Original-abcdef123456.png");
+});
+
+test("switching an existing product to generation retains the current photo only once", () => {
+  const h = harness();
+  h.run(`modal="product"; modalProduct=productDetails(draft.products[0]);
+    const projectBuffers={form_drafts:{}};
+    document.querySelector = s => ({value:s === "#product-description" ? "Sky" : "A"});
+    const original = copy(draft.products[0].source);
+    openModal=()=>{}; projectChanged=()=>{}; setProductMode(true); captureProductInputs();`);
+  assert.equal(h.run("draft.products[0].source.role"), "concept");
+  assert.equal(h.run("draft.products[0].source.path"), undefined);
+  assert.equal(h.run("projectBuffers.form_drafts.product_images?.a?.path"), h.run("original.path"));
+  assert.equal(h.run("projectBuffers.form_drafts.product_images.a.role"), "finished_scene");
+});
+
+test("switching image sources returns focus to the newly selected mode", async () => {
+  const h = harness();
+  h.run(`
+    C={products:draft.products};page="production";modal="product";
+    let mode,focused=[];
+    setProductMode=(concept,restore)=>{mode=concept?"concept":restore?"restored":"photo"};
+    document.querySelector=s=>s==='#overlay .pr-mode-choice [aria-pressed="true"]'
+      ? {focus:()=>focused.push(mode)} : null;
+  `);
+  for (const prAction of ["mode-photo","mode-concept","restore"])
+    await h.run("producerAction")({dataset:{prAction}});
+  assert.deepEqual(h.plain("focused"),["photo","concept","restored"]);
+});
+
+test("a new Production card restores only the focused action on the same product", () => {
+  const h = harness();
+  h.run(`
+    let returned = [];
+    document.querySelectorAll = () => [["edit", "a"], ["source", "b"], ["edit", "b"], ["key"]]
+      .map(([prAction, prId]) => ({dataset: {prAction, prId}, focus(options) {
+        returned.push([prAction, prId, options.preventScroll]);
+      }}));
+  `);
+  const focus = h.run("focusProductionButton");
+  for (const [prAction, prId] of [["edit", "b"], ["edit", "gone"], ["key"]])
+    focus({dataset: {prAction, prId}, isConnected: false});
+  assert.equal(h.run("JSON.stringify(returned)"), JSON.stringify([["edit", "b", true], ["key", null, true]]));
+});
+
+test("Production gives a pointer-opened dialog its exact return button before opening", async () => {
+  const h = harness();
+  h.run(`
+    C={products:draft.products};page="production";modal="";
+    let calls=[];
+    dispatchAction=data=>calls.push(data.action);
+    productDraft=id=>calls.push(id);
+    setProductMode=()=>{};
+  `);
+  for (const action of ["edit", "source", "choose", "choose-concept", "add", "regenerate", "key", "settings", "update-key"]) {
+    const calls = h.run("calls=[]");
+    const trigger = { dataset:{prAction:action,prId:"b"}, focus:options=>calls.push(options.preventScroll) };
+    await h.run("producerAction")(trigger);
+    assert.equal(calls.length, 2, action);
+    assert.equal(calls[0], true, action);
+  }
+});
+
+test("Production opens the product with the reconciled source after a pending estimate", async () => {
+  const h = harness();
+  h.run(`
+    let finish, opened = [];
+    productionPreparation = {campaign:draft.campaign_id,status:"pending",
+      finished:new Promise(resolve=>{finish=resolve})};
+    C={products:draft.products,markets:["en"]};
+    selected=[0];formats=[0];page="production";modal="";
+    dispatchAction=async data=>{opened.push([data.action, draft.products[0].source.path])};
+  `);
+  const clicked = { setAttribute(){}, removeAttribute(){}, dataset:{prAction:"edit",prId:"a"}, isConnected:true };
+  const focused = [];
+  const makeButton = (prAction, prId) => ({
+    dataset:{prAction,prId}, focus:()=>focused.push([prAction,prId]),
+  });
+  h.run("document").querySelectorAll = () => [
+    makeButton("edit","b"), makeButton("source","a"), makeButton("edit","a"),
+  ];
+  const open = h.run("producerAction")(clicked);
+  clicked.isConnected = false;
+  assert.deepEqual(focused, []);
+  assert.deepEqual(h.plain('opened'), []);
+  h.run('draft.products[0].source.path="planned";finish()');
+  await open;
+  assert.deepEqual(focused, [["edit","a"]]);
+  assert.deepEqual(h.plain('opened'), [["product:a", "planned"]]);
+});
+
+test("one product and one market use singular labels in Production", () => {
+  const h = harness();
+  h.run('draft.products.length = 1; delete draft.markets["es-MX"]');
+  assert.match(h.run('productionView(productionContext())'), /1 product · 1 market · 3 formats/);
+});
+
+test("a delayed estimate opens only the last editor and respects navigation", async () => {
+  for (const navigate of [true, false]) {
+    const h = harness();
+    h.run(`
+      let finish, opened = [];
+      productionPreparation = {campaign:draft.campaign_id,status:"pending",
+        finished:new Promise(resolve=>{finish=resolve})};
+      C={products:draft.products};selected=[0];formats=[0];page="production";
+      dispatchAction=async data=>{opened.push(data.action)};
+    `);
+    const first = h.run('producerAction({setAttribute(){},removeAttribute(){},dataset:{prAction:"edit",prId:"a"}})');
+    const second = h.run('producerAction({setAttribute(){},removeAttribute(){},dataset:{prAction:"edit",prId:"b"}})');
+    if (navigate) h.run('productionPreparation.destination="review"');
+    h.run('productionPreparation.status="error";finish()');
+    await Promise.all([first,second]);
+    assert.deepEqual(h.plain('opened'), navigate ? [] : ["product:b"]);
+  }
+});
+
+test("the Edit product wait marker never makes an unchanged card look new", () => {
+  const h = harness();
+  const button = { "data-estimate-wait": "", "aria-busy": "true", name: "Edit product" };
+  const card = { cloneNode(deep) {
+    assert.equal(deep, true);
+    const copy = { ...button };
+    return {
+      querySelectorAll(selector) {
+        return selector === "button[data-estimate-wait]" ? [{ removeAttribute: name => delete copy[name] }] : [];
+      },
+      get outerHTML() { return JSON.stringify(copy); },
+    };
+  } };
+  assert.equal(h.run("productCardContent")(card), JSON.stringify({ name: "Edit product" }));
+  assert.equal(button["aria-busy"], "true");
+});
+
+test("an estimate follows a replaced control by product and action without changing the queued click", () => {
+  const h = harness();
+  const control = (prAction, prId) => ({
+    dataset: {prAction, prId}, isConnected:true,
+    setAttribute(name, value) { this[name] = value; },
+    removeAttribute(name) { delete this[name]; },
+  });
+  const original = control("edit", "b"), other = control("edit", "a");
+  const alternative = control("choose", "b"), replacement = control("edit", "b");
+  const estimate = {status:"pending", productAction:original};
+  h.run("document").querySelectorAll = () => [other, alternative, replacement];
+  estimate.campaign = h.run("draft.campaign_id");
+  h.run("value => { productionPreparation = value; }")(estimate);
+  h.run("showEstimateWait")(estimate, original);
+  h.run("restoreEstimateWait()");
+  assert.equal(original["aria-busy"], "true");
+  original.isConnected = false;
+  h.run("restoreEstimateWait()");
+  assert.equal(estimate.productAction, original);
+  assert.equal(replacement["aria-busy"], "true");
+  for (const el of [original, other, alternative]) assert.equal(el["aria-busy"], undefined);
+  h.run("showEstimateWait")(estimate);
+  assert.equal(replacement["aria-busy"], undefined);
 });

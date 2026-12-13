@@ -220,7 +220,7 @@ test('active and settled progress counts source images separately from format co
   const h = progressHarness();
   h.context.model.source_urls = {one:'/source.png',obsolete:'/unrelated.png'};
   h.context.operation = {run_id:'old-run',sources_completed:5,sources_total:5};
-  assert.match(h.run('progressView()'), /pr-operation-count[^>]*>1 <small[^>]*>\/ 1 source images/);
+  assert.match(h.run('progressView()'), /pr-operation-count[^>]*>1 <small[^>]*>\/ 1 source image</);
 });
 
 test('recovery refers to retained source imagery, never a final format', () => {
@@ -238,7 +238,7 @@ test('recovery refers to retained source imagery, never a final format', () => {
   h.context.model.run.state = 'complete';
   h.context.model.composition_version = 'v1';
   h.context.model.manifest.complete = false;
-  assert.match(h.run('production()'), /0 <small>\/ 1 source images/);
+  assert.match(h.run('production()'), /0 <small>\/ 1 source image</);
   assert.doesNotMatch(h.run('production()'), /images saved|Saved images need recovery/);
   h.context.model.output_run_id = 'previous-run';
   assert.doesNotMatch(h.run('production()'), /data-action="recover"/);
@@ -575,7 +575,7 @@ test('active source generation keeps only progress and meaningful stop above col
   h.context.operation={run_id:'run',active:true,sources_completed:0,sources_total:1,attempted:1,remaining:0,
     stage:'Generating One',stoppable:false,attempts:[{product_id:'one',state:'dispatching'}]};
   let panel=h.run('progressView()').match(/<aside class="pr-action-panel">[\s\S]*?<\/aside>/)[0];
-  assert.match(panel,/Generating One/);assert.match(panel,/0 <small>\/ 1 source images/);
+  assert.match(panel,/Generating One/);assert.match(panel,/0 <small>\/ 1 source image</);
   assert.doesNotMatch(panel,/partialReview|retryPlan|data-action="recover"|Hand off|Review available/);
   assert.doesNotMatch(panel,/data-action="stop"/);
   assert.match(panel,/<details class="pr-request-details"><summary>/);

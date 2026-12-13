@@ -35,13 +35,40 @@
 .pr-card-facts .pr-output-summary{margin-left:auto}
 
 .mf-producer-shell #project-save-recovery:empty{display:none}
+.mf-brief-page #project-save-recovery:not(:empty) {
+  position: sticky;
+  top: 6px;
+  z-index: 8;
+}
+.mf-brief-page #project-save-recovery .mf-save-recovery {
+  overflow-wrap: anywhere;
+}
+/* Reserve both retry labels so the warning stays put while saving. */
+.mf-brief-page #project-save-recovery .pr-button { min-width: 11em }
+@media (max-width: 480px) {
+  .mf-brief-page #project-save-recovery .mf-save-recovery {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 10px 12px;
+  }
+}
+.mf-save-recovery button[aria-disabled="true"] { cursor: progress; opacity: 1 }
+.mf-brief-page #project-save-recovery:not(:empty) + #brief-root :focus { scroll-margin-top: 9rem }
 
+.hlb .bf-tab-row .wf-sequence-actions{max-width:none}
 .hlb .bf-tab-row .wf-sequence-actions .bf-button{font-size:12px;font-weight:400;min-height:36px;padding:6px 10px;background:transparent;border-color:transparent}
 
 /* Campaign entry routes and per-image Handoff selection. */
 #creation-feedback { min-width: 0; overflow-wrap: anywhere; }
 #creation-feedback.creation-error { color: #9c2e18; }
 #creation-feedback + .btn { flex: none; }
+#overlay.tab-navigation :is(button, a):focus:not(:focus-visible) {
+  outline: 3px solid #1c6256;
+  outline-offset: 4px;
+}
+/* An inset outline keeps the adjacent image choice from covering one edge. */
+#overlay .pr-mode-choice button[aria-pressed]:focus { outline-offset: -3px; }
 .campaign-creation-routes { display: flex; gap: 8px; margin-bottom: 24px; }
 .campaign-creation-routes .btn { flex: 1; }
 .campaign-creation-routes [aria-selected="true"] { background: #e9eedf; border-color: #58754d; box-shadow: inset 0 -3px #58754d; }
@@ -61,3 +88,115 @@
 .export-select input { width: 20px; height: 20px; margin: 0; accent-color: #34563b; }
 .export-select:has(input:disabled) { color: #68735e; cursor: default; }
 .export-select:focus-within { outline: 3px solid #df3c26; outline-offset: 2px; }
+
+/* A decoded thumbnail can replace its placeholder during a click.
+   Keep the pointer on the stable control throughout the press. */
+button img[data-visual-url] { pointer-events:none }
+/* Keep the image's accessible name, hit area, and layout during loading.
+   A failed request gets a visible label instead of the broken-image icon. */
+img[data-visual-url]:not([src]) { opacity:0 }
+:where(div, span, button):has(> img[data-visual-url]:not([src])[title]) {
+  position:relative;
+}
+:where(div, span, button):has(> img[data-visual-url]:not([src])[title])::after {
+  content:"Preview unavailable"; position:absolute; inset:0; padding:3px;
+  display:grid; place-items:center; text-align:center; pointer-events:none;
+  font:600 12px/1.2 Noto,Arial,sans-serif; color:#526049; overflow-wrap:anywhere;
+}
+
+/* The old version cannot supply a missing tile. A new view alone will not help. */
+:where(div, span, button):has(> img[data-visual-url]:not([src])[data-preview-stale])::after {
+  content:"Preview outdated";
+}
+
+/* Show which action will run when the pending Production estimate finishes.
+   Keep the label, button width, and keyboard focus in place. */
+button[data-estimate-wait] { position:relative; cursor:progress }
+button[data-estimate-wait]::before {
+  content:""; position:absolute; bottom:3px; left:10%; width:36%; height:3px;
+  border-radius:2px; background:currentColor; pointer-events:none;
+  animation:estimate-wait .75s ease-in-out infinite alternate;
+}
+.workflow button[data-estimate-wait]::before {
+  background:#d83f2b; top:3px; bottom:auto;
+}
+@keyframes estimate-wait { to { transform:translateX(120%) } }
+@media(prefers-reduced-motion:reduce) {
+  button[data-estimate-wait]::before { animation:none; width:80% }
+}
+
+/* A disabled retry still carries the live download progress. */
+.modal-foot .delivery-progress-detail:empty { display:none }
+.modal-foot button:disabled[aria-busy="true"] { opacity:1; cursor:progress }
+.modal-foot:has(.delivery-progress-detail) { flex-wrap:wrap }
+.modal-foot .delivery-progress-detail { flex-basis:100%; margin:0 }
+.modal-foot > button.primary:only-child { margin-inline-start:auto }
+.modal-body .notice .grow { min-width:0; overflow-wrap:anywhere }
+
+/* Format cards are narrower than their product's main preview. */
+.pr-mini-formats span:has(> img[data-visual-url]:not([src])[title])::after {
+  content:"No preview"; font-size:11px; line-height:1.25;
+}
+/* Keep the product board and Production actions usable on narrow screens. */
+@media (max-width:1050px) {
+  .mf-producer-shell main .pr-page-head:has(+ .pr-workspace, + .pr-empty) {
+    flex-direction:column; align-items:flex-start; gap:14px;
+  }
+  .pr-page-head .pr-head-actions { max-width:100% }
+  .pr-page-head .wf-sequence-actions { max-width:100%; flex-wrap:wrap }
+  .pr-product-board h2 { overflow-wrap:anywhere }
+}
+@media (max-width:800px) {
+  .pr-workspace { grid-template-columns:minmax(0,1fr) }
+  .wf-production-sidebar .wf-product-management, .pr-workspace .pr-inline-error,
+  .pr-empty .pr-format-set, .wf-output-coverage .wf-formats { flex-wrap:wrap }
+  .pr-workspace .pr-action-panel { overflow-wrap:anywhere }
+  .pr-workspace .pr-inline-estimate > strong { flex:none; white-space:nowrap }
+}
+@media (max-width:520px) {
+  .pr-product-board .pr-products { grid-template-columns:minmax(0,1fr) }
+  .pr-product-board .pr-product-info h2 { min-height:0 }
+}
+@media (max-width:900px) {
+  .mf-producer-shell main .wf-stage-header:has(+ .pr-studio-toolbar) {
+    flex-direction:column; align-items:flex-start; gap:14px;
+  }
+  .pr-studio-toolbar, .pr-toolbar-right, .pr-image-pagination, .pr-compare-head {
+    flex-wrap:wrap; gap:8px 16px;
+  }
+  .pr-studio-products { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .pr-contact-sheet { grid-template-columns:repeat(3,minmax(0,1fr)) }
+}
+@media (max-width:700px) {
+  .pr-studio-toolbar .pr-tabs { gap:16px; flex-wrap:wrap; row-gap:0 }
+  .pr-compare-grid { grid-template-columns:minmax(0,1fr) }
+  .pr-contact-sheet { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .pr-image-caption { overflow-wrap:anywhere }
+}
+@media (max-width:520px) {
+  .pr-studio-products { grid-template-columns:minmax(0,1fr) }
+  .pr-studio-info h2 { min-height:0 }
+}
+
+/* Keep the recovery advice readable without hover or a label on each tile. */
+.pr-stage-detail:has(+ .pr-preview-advice:not(:empty)) { display:none }
+.pr-page-head .pr-preview-advice { font-weight:650; color:#79400e }
+.skip:not(:focus) { clip-path:inset(50%) }
+/* Keep the sticky warning below the keyboard shortcut while it is visible. */
+.mf-brief-page .skip:focus + #app #project-save-recovery:not(:empty) { top: 4.5rem }
+#preview-status { position:fixed; top:0; left:0; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+
+@media (max-width:800px) {
+  .mf-producer-shell .hlb .bf-tab-row { flex-wrap:wrap; gap:6px }
+  .mf-producer-shell .hlb .bf-tab-row .bf-tabs {
+    flex:1 0 100%; gap:0 14px; justify-content:space-between; flex-wrap:wrap; overflow:visible;
+  }
+  .bf-tab-row .wf-sequence-actions { width:100%; gap:4px; flex-wrap:wrap }
+  .bf-tab-row .wf-sequence-actions .wf-previous { margin-right:auto }
+  .hlb .bf-tab-row .wf-sequence-actions .bf-button { padding-inline:3px }
+}
+@media (max-width:430px) {
+  .mf-producer-shell .hlb .bf-tab-row .bf-tabs { gap:0 8px }
+  .bf-tab-row .bf-tabs button { font-size:12px }
+  .bf-palette { grid-template-columns:repeat(2,minmax(0,1fr)) }
+}

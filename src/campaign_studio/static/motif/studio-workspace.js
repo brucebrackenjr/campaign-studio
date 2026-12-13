@@ -8,10 +8,12 @@ let studioGalleryReturn = null;
 // The server still supplies every editable value after a reload.
 function retainStudioNavigation() {
   if (typeof history === "undefined" || page !== "review" || !studioWorkspace) return;
+  if (typeof navigationBusy !== "undefined" && navigationBusy) return;
   history.replaceState({ ...history.state, studio: {
     campaign: C.id, product: studioWorkspace.product, language: lang,
     format: currentFormat, mode: studioWorkspace.mode,
-    block: studioWorkspace.scene?.selected || "message",
+    block: studioWorkspace.scene?.selected || studioWorkspace.textBlock || "message",
+    ...(history.state?.fromGallery ? { fromGallery: true } : {}),
     ...(studioGalleryReturn?.campaign === C.id ? { gallery: studioGalleryReturn } : {}),
   } }, "", location.href);
 }
@@ -26,15 +28,26 @@ async function restoreStudioNavigation(context) {
   if (!output || !(output.url || canEditProduct(product))) return false;
   if (studioWorkspace) finishStudioVisit();
   currentProduct = product; currentFormat = context.format; lang = context.language;
-  await openStudioWorkspace(context.mode);
+  if (context.fromGallery && typeof history !== "undefined" && !navigationBusy)
+    history.replaceState({ ...history.state, fromGallery: true }, "", location.href);
+  await openStudioWorkspace(context.mode, { restoring: true });
   if (studioWorkspace?.campaign !== context.campaign || studioWorkspace.product !== context.product) return false;
-  const gallery = context.gallery;
+  studioGalleryReturn = validatedStudioGallery(context.gallery) || studioGalleryReturn;
+  if (studioWorkspace.scene) studioWorkspace.scene.setMode(context.mode, context.block);
+  else if (studioWorkspace.mode === "text" && textEditor) {
+    studioWorkspace.textBlock = textEditor.selected = context.block;
+    paintText();
+  }
+  retainStudioNavigation();
+  return true;
+}
+function validatedStudioGallery(gallery) {
   if (gallery?.campaign === C.id && ["products", "overview", "compare"].includes(gallery.reviewTab) &&
       Array.isArray(gallery.products) && gallery.products.length === 2 &&
       Array.isArray(gallery.formats) && gallery.formats.length === 2 &&
       gallery.formats.every(f => Number.isInteger(f) && FMT[f])) {
     const indices = gallery.products.map(id => C.products.findIndex(item => item.id === id));
-    studioGalleryReturn = {
+    return {
       campaign: C.id, reviewTab: gallery.reviewTab,
       selected: indices.map((index, i) => index < 0 ? Math.min(i, C.products.length - 1) : index),
       products: gallery.products, formats: gallery.formats,
@@ -44,20 +57,23 @@ async function restoreStudioNavigation(context) {
       lang: C.markets.includes(gallery.lang) ? gallery.lang : lang,
     };
   }
-  studioWorkspace?.scene?.setMode(context.mode, context.block);
-  retainStudioNavigation();
-  return true;
+  return null;
 }
-function retainStudioGallery() {
-  if (reviewTab !== "product") studioGalleryReturn = {
+function currentStudioGallery() {
+  if (reviewTab === "product") return studioGalleryReturn;
+  return {
     campaign: C.id, reviewTab, selected: [...selected], formats: [...formats],
     products: selected.map(index => C.products?.[index]?.id), imageMarket, pageNum, filter, lang,
   };
 }
-function restoreStudioGallery() {
-  if (studioGalleryReturn?.campaign === C.id) {
-    ({ reviewTab, imageMarket, pageNum, filter, lang } = studioGalleryReturn);
-    selected = [...studioGalleryReturn.selected]; formats = [...studioGalleryReturn.formats];
+function retainStudioGallery(restoring = false) {
+  if (!restoring && typeof enterStudioEditor === "function") enterStudioEditor();
+  studioGalleryReturn = currentStudioGallery();
+}
+function restoreStudioGallery(gallery = studioGalleryReturn) {
+  if (gallery?.campaign === C.id) {
+    ({ reviewTab, imageMarket, pageNum, filter, lang } = gallery);
+    selected = [...gallery.selected]; formats = [...gallery.formats];
   } else reviewTab = "products";
 }
 // One target's verified preview work lives only for this Studio visit. A new
@@ -148,6 +164,49 @@ function studioFormatSurface(format) {
   }
   return null;
 }
+function showFallbackPreview(image, current) {
+  let node = document.createElement("span");
+  node.className = "ws-text-wait";
+  node.setAttribute("role", "status");
+  node.textContent = "Loading preview…";
+  image.before(node);
+  const showThumbnail = () => {
+    if (!current() || !node.isConnected || node.tagName === "CANVAS") return;
+    const match = studioFormatSurface(currentFormat);
+    if (!match) return;
+    match.node.className = "ws-text-placeholder";
+    node.replaceWith(match.node);
+    node = match.node;
+  };
+  const clear = () => {
+    if (current() && $("#text-canvas")?.hidden) image.hidden = false;
+    node.remove();
+    image.removeEventListener("load", clear);
+    image.removeEventListener("error", failed);
+  };
+  const failed = () => {
+    // Keep a verified thumbnail until the replacement loads. A transport
+    // error must not expose a broken-image icon over the fallback artwork.
+    if (!current()) return;
+    image.hidden = true;
+    if (node.isConnected && node.tagName !== "CANVAS") node.textContent = "Preview unavailable";
+  };
+  const button = studioWorkspace.root.querySelector('[data-ws-format][aria-pressed="true"]');
+  const thumbnail = button?.querySelector(".ws-thumb img");
+  image.addEventListener("load", clear);
+  image.addEventListener("error", failed, { once: true });
+  // WebKit can fire load before drawImage can read the thumbnail. Keep
+  // the loading label until the matching image has decoded. A replacement
+  // thumbnail has its own decode promise and may supersede this element.
+  if (thumbnail) {
+    const source = thumbnail.src;
+    thumbnail.decode().then(() => {
+      if (thumbnail.src === source && button.querySelector(".ws-thumb img") === thumbnail)
+        showThumbnail();
+    }, () => {}); // A missing thumbnail leaves the full preview in charge.
+  }
+  studioWorkspace.thumbnails?.get(button)?.ready?.then(showThumbnail);
+}
 function studioPreviewReady() {
   const owner = studioWorkspace;
   if (!owner) return;
@@ -219,9 +278,9 @@ function studioShellView(mode) {
     format: FMT[currentFormat].ratio, formatLabel: FMT[currentFormat].name,
   };
 }
-async function openStudioWorkspace(mode = "text") {
+async function openStudioWorkspace(mode = "text", { restoring = false } = {}) {
   if (studioWorkspace) return switchStudioTarget({ mode });
-  retainStudioGallery();
+  retainStudioGallery(restoring);
   selected[0] = currentProduct;
   formats[0] = currentFormat;
   reviewTab = "product";
@@ -248,8 +307,9 @@ function mountStudioVisit(mode = "inspect") {
     try {
       if (control.dataset.wsMode) await switchStudioTarget({ mode: control.dataset.wsMode });
       else if (control.dataset.wsTarget === "format") await switchStudioTarget({ format: FMT.findIndex(f => f.ratio === control.dataset.wsFormat) });
-      else if (control.dataset.wsAction === "all-products" && await leaveStudioWorkspace()) {
-        restoreStudioGallery(); render();
+      else if (control.dataset.wsAction === "all-products") {
+        if (history.state?.fromGallery && history.length > 1) history.back();
+        else if (await leaveStudioWorkspace()) { restoreStudioGallery(); render(); }
       }
     } catch (error) { toast(error.message); }
   });
@@ -272,11 +332,14 @@ function refreshStudioTargets() {
       : button.dataset.wsMode === "logo" ? !canEditLogo(currentProduct) || !available
       : !canEditProduct(currentProduct) || !available;
   }
-  $('[data-ws-target="market"]', root).value = MARKET[lang];
+  const conflict = studioWorkspace.scene?.queue?.state().error?.status === 409;
+  const market = $('[data-ws-target="market"]', root);
+  market.value = MARKET[lang];
+  market.disabled = conflict;
   for (const button of $$('[data-ws-target="format"]', root)) {
     const index = FMT.findIndex(format => format.ratio === button.dataset.wsFormat);
     const output = outputFor(currentProduct, lang, index);
-    button.disabled = !output || !(output.url || canEditProduct(currentProduct));
+    button.disabled = conflict || !output || !(output.url || canEditProduct(currentProduct));
     button.setAttribute("aria-pressed", String(index === currentFormat));
     button.setAttribute("aria-label", `${FMT[index].name} · ${FMT[index].ratio}${output?.url ? "" : " · Image unavailable"}`);
     const thumbnail = $(".ws-thumb", button);
@@ -309,11 +372,26 @@ function refreshStudioThumbnail(button, thumbnail, output, format, url) {
       owner.localThumbnail?.target === target && owner.localThumbnail.signature === null) return;
   if (shown?.tagName === 'CANVAS' && owner.localThumbnail?.format === format &&
       owner.localThumbnail.target === target && owner.localThumbnail.signature === signature) return;
+  if (!url || (state && state.target !== target)) {
+    button.removeAttribute("title");
+    button.removeAttribute("aria-description");
+  }
   if (!state) {
     state = { signature, target, url, sequence: 0 };
     owner.thumbnails.set(button, state);
     // The shell has already requested this exact target. Retain that node.
-    if (shown && url && shown.getAttribute("src") === url) return;
+    if (shown && url && shown.getAttribute("src") === url) {
+      const unavailable = () => {
+        if (studioWorkspace !== owner || thumbnail.querySelector("img") !== shown) return;
+        thumbnail.innerHTML = '<span aria-hidden="true">–</span>';
+        button.title = "Preview unavailable.";
+        button.setAttribute("aria-description", button.title);
+      };
+      if (shown.complete) {
+        if (!shown.naturalWidth) unavailable();
+      } else shown.addEventListener("error", unavailable, { once: true });
+      return;
+    }
   } else if (state.target !== target) {
     // An old market or product must never appear under the new target label.
     state.target = target; state.signature = null; state.pending = null; state.sequence++;
@@ -339,10 +417,13 @@ function refreshStudioThumbnail(button, thumbnail, output, format, url) {
     thumbnail.replaceChildren(image);
     state.signature = signature; state.url = url; state.pending = null;
     button.removeAttribute("title");
+    button.removeAttribute("aria-description");
   }).catch(() => {
     if (studioWorkspace !== owner || state.sequence !== sequence) return;
     state.pending = null;
-    button.title = "Preview could not be updated. Select this format to retry.";
+    button.title = button.disabled ? "Preview unavailable."
+      : "Preview could not be updated. Select this format to retry.";
+    button.setAttribute("aria-description", button.title);
   });
 }
 function mountStudioParts(markup, { tools, surface, status, footer = ".modal-foot .row" }) {
@@ -353,7 +434,7 @@ function mountStudioParts(markup, { tools, surface, status, footer = ".modal-foo
   const previewLabel = source.querySelector("#frame-preview-label,[data-lg-preview-label]");
   if (previewLabel) controls.prepend(previewLabel);
   MotifStudioShell.setMode(root, { mode: studioWorkspace.mode, title: {text:"Text",framing:"Framing",logo:"Logo",inspect:"Inspect"}[studioWorkspace.mode],
-    target: `${LANG[lang]} · ${FMT[currentFormat].name}`, controlsHtml: "", applyLabel: "Apply changes", canApply: false, status: "" });
+    target: `${LANG[lang]} · ${FMT[currentFormat].name}`, controlsHtml: "", status: "" });
   $('[data-ws-slot="controls"]', root).replaceChildren(controls);
   // Move the already decoded image into the next tool instead of clearing it.
   const retained = studioRetainedImage();
@@ -380,8 +461,8 @@ function mountStudioParts(markup, { tools, surface, status, footer = ".modal-foo
     const resetSlot = document.createElement("div");
     resetSlot.className = "ws-reset-control";
     reset.classList.remove("quiet", "small");
-    reset.textContent = "Reset";
-    reset.setAttribute("aria-label", { text: "Reset text layout", framing: "Reset framing", logo: "Reset logo placement" }[studioWorkspace.mode]);
+    reset.textContent = studioWorkspace.mode === "text" ? "Reset text style and layout" : "Reset";
+    reset.setAttribute("aria-label", { text: "Reset text style and layout", framing: "Reset framing", logo: "Reset logo placement" }[studioWorkspace.mode]);
     resetSlot.append(reset);
     controls.querySelector(".mf-logo-reset")?.remove();
     $('[data-ws-slot="controls"]', root).append(resetSlot);
@@ -409,6 +490,7 @@ async function mountStudioTool(mode) {
   }
   teardownStudioTool();
   owner.mode = mode;
+  retainStudioNavigation();
   owner.surfaceKey = studioPreviewCache()?.key;
   owner.visualTarget = studioVisualTarget();
   const sequence = ++owner.sequence;
@@ -416,6 +498,7 @@ async function mountStudioTool(mode) {
   const output = outputFor(currentProduct, lang, currentFormat);
   if (!output || !(output.url || canEditProduct(currentProduct))) {
     owner.mode = "inspect"; modal = "inspect";
+    retainStudioNavigation();
     MotifStudioShell.setMode(owner.root, { mode: "inspect", title: "Inspect", target: `${LANG[lang]} · ${FMT[currentFormat].name}`, controlsHtml: "", inspect: true });
     $('[data-ws-slot="surface"]', owner.root).innerHTML = notice("This image is unavailable.", "Open Production to review the next action for this image.", "info", "nav:production", "Open Production");
     refreshStudioTargets();
@@ -444,8 +527,16 @@ async function mountStudioTool(mode) {
   }
   if (mode === "text") {
     beginText(); modal = "text";
+    textEditor.selected = owner.textBlock || "message";
     mountStudioParts(textParts(), { tools: ".mf-editor-tools", surface: "#text-stage", status: "#text-status", footer: ".ws-text-footer" });
-    if (output.url && !$("#text-image").src) { $("#text-image").src = output.url; $("#text-image").hidden = false; }
+    const image = $("#text-image");
+    if (output.url && !image.src) {
+      // In the fallback editor the full preview may still be decoding.
+      // Keep only a thumbnail verified for this output behind the image.
+      if (!owner.retainedSurface) showFallbackPreview(image, current);
+      image.src = output.url;
+      image.hidden = false;
+    }
     bindText();
     beginStudioSave();
   } else if (mode === "framing") {
@@ -521,10 +612,25 @@ async function studioApplied(data, accept) {
   refreshStudioTargets();
   return true;
 }
-async function leaveStudioWorkspace() {
+async function leaveStudioWorkspace({ keepEntry = false } = {}) {
   const owner = studioWorkspace;
   if (!owner) return true;
-  if (!await resolveStudioChanges()) return false;
+  const scene = owner.scene;
+  // A flush may invalidate a preview. Avoid starting a replacement for
+  // a departing canvas, but resume it if saving or leaving is interrupted.
+  const departure = {};
+  if (scene) scene.departure = departure;
+  try {
+    if (!await resolveStudioChanges()) return false;
+    return await finishStudioDeparture(owner, keepEntry);
+  } finally {
+    if (scene && scene.departure === departure) {
+      scene.departure = null;
+      if (departure.preview && scene.current()) scene.schedulePreview();
+    }
+  }
+}
+async function finishStudioDeparture(owner, keepEntry) {
   // Metadata acknowledgements intentionally skip source checks and layout planning.
   // Refresh that read-only projection once before showing the gallery or Handoff.
   const previous = model;
@@ -538,17 +644,17 @@ async function leaveStudioWorkspace() {
     }
     useData(latest);
   }
-  finishStudioVisit();
+  finishStudioVisit(keepEntry);
   wordingReturn = null;
   return true;
 }
-function finishStudioVisit() {
+function finishStudioVisit(keepEntry = false) {
   if (!studioWorkspace) return;
   teardownStudioTool();
   studioWorkspace.sequence++;
   studioWorkspace = null;
-  if (typeof history !== "undefined") {
-    const { studio, ...state } = history.state || {};
+  if (!keepEntry && typeof history !== "undefined" && !(typeof navigationBusy !== "undefined" && navigationBusy)) {
+    const { studio, fromGallery, ...state } = history.state || {};
     history.replaceState(state, "", location.href);
   }
   document.body.classList.remove("ws-active");

@@ -24,9 +24,11 @@ from campaign_studio.exporting import delivery_paths, public_manifest, require_e
 from campaign_studio.handoff import DeliveryAction, Handoff, MetadataAction, PackageAction
 from campaign_studio.imaging import (
     FontProblem,
+    ImageProblem,
     crop_box,
     load_image,
     require_font,
+    require_visible_logo,
     save_srgb,
     text_blocks,
 )
@@ -36,7 +38,7 @@ from campaign_studio.regeneration import RegenerationConfirm, RegenerationReview
 from campaign_studio.rendering import blocks_output
 from campaign_studio.review import RevisionTarget
 from campaign_studio.runner import SavedSourceError
-from campaign_studio.scene import SceneEdit, render_scene
+from campaign_studio.scene import SceneEdit, ScenePreview, render_scene
 from campaign_studio.state import StateError
 from campaign_studio.storage import CapacityError, StorageError
 from campaign_studio.workspace import (
@@ -55,6 +57,7 @@ class NewProductUpload(Contract):
     version: str | None = Field(max_length=64)
     base: dict
     product: dict
+    original_filename: str | None = Field(default=None, max_length=2048)
     image_base64: str = Field(max_length=((UPLOAD_LIMIT + 2) // 3) * 4)
 
 
@@ -358,14 +361,31 @@ def routes() -> APIRouter:
     @router.get("/campaigns/{campaign_id}/logo")
     async def logo_image(request: Request, campaign_id: CampaignID):
         workspace = services(request)
-        try:
-            plan = workspace.plan(campaign_id)
-        except ValidationError as error:
-            raise ActionError("logo", "No logo is selected yet.", 404) from error
-        asset = plan.assets.get("logo")
-        if not asset:
-            raise ActionError("logo", "No logo is selected yet.", 404)
-        return FileResponse(workspace.storage.path(asset.reference))
+
+        def read_logo():
+            # Inspect the actual attachment, independent of unfinished copy or colors.
+            reference = workspace.attached_image(campaign_id)
+            if not reference:
+                raise ActionError("logo", "No logo is selected yet.", 404)
+            try:
+                payload = workspace.storage.path(reference).read_bytes()
+                from campaign_studio.preview_cache import preview_cache
+
+                # Check ownership and read current bytes every time. Only reuse
+                # the type of identical, previously validated, visible artwork.
+                key = ("visible-logo-type", hashlib.sha256(payload).digest())
+                kind = preview_cache.image(key)
+                if kind is None:
+                    image, image_type = load_image(io.BytesIO(payload))
+                    with image:
+                        require_visible_logo(image)
+                    kind = image_type.encode("ascii")
+                    preview_cache.keep_image(key, kind)
+            except (StorageError, OSError, ImageProblem) as error:
+                raise ActionError("logo", "The selected logo is unavailable.", 404) from error
+            return Response(payload, media_type="image/png" if kind == b"PNG" else "image/jpeg")
+
+        return await asyncio.to_thread(read_logo)
 
     @router.post("/api/uploads")
     async def upload(request: Request):
@@ -384,6 +404,7 @@ def routes() -> APIRouter:
             request.headers.get("X-Image-Role"),
             unquote(request.headers.get("X-Asset-Name", "")[:2048]),
             request.headers.get("X-Source-Role"),
+            unquote(request.headers.get("X-Original-Filename", "")[:2048]),
         )
 
     @router.post("/api/uploads/validate")
@@ -416,6 +437,7 @@ def routes() -> APIRouter:
             base,
             action.product,
             payload,
+            action.original_filename,
         )
         result = await asyncio.to_thread(campaign_data, ws, campaign_id, verify_saved_files=False)
         return {"project": project, "campaign": result}
@@ -893,7 +915,7 @@ def routes() -> APIRouter:
         return JSONResponse(status(request, campaign_id), status_code=202)
 
     @router.post("/api/campaigns/{campaign_id}/scene/preview")
-    async def scene_preview(request: Request, campaign_id: CampaignID, edit: SceneEdit):
+    async def scene_preview(request: Request, campaign_id: CampaignID, edit: ScenePreview):
         require_idle(request)
         return await asyncio.to_thread(
             render_scene, request.app.state.previews, services(request), campaign_id, edit
@@ -901,11 +923,9 @@ def routes() -> APIRouter:
 
     @router.post("/api/campaigns/{campaign_id}/scene/save")
     async def scene_save(request: Request, campaign_id: CampaignID, edit: SceneEdit):
-        from campaign_studio.compositions import acknowledgement
+        from campaign_studio.compositions import save_and_acknowledge
 
-        ws = services(request)
-        await asyncio.to_thread(ws.save_composition, campaign_id, edit)
-        return await asyncio.to_thread(acknowledgement, ws, campaign_id)
+        return await asyncio.to_thread(save_and_acknowledge, services(request), campaign_id, edit)
 
     @router.post("/api/campaigns/{campaign_id}/text/preview")
     async def text_preview(request: Request, campaign_id: CampaignID, edit: TextEdit):
@@ -952,11 +972,9 @@ def routes() -> APIRouter:
     @router.post("/api/campaigns/{campaign_id}/text/save")
     @router.post("/api/campaigns/{campaign_id}/text/apply")
     async def text_apply(request: Request, campaign_id: CampaignID, edit: TextEdit):
-        from campaign_studio.compositions import acknowledgement
+        from campaign_studio.compositions import save_and_acknowledge
 
-        ws = services(request)
-        await asyncio.to_thread(ws.save_composition, campaign_id, edit)
-        return await asyncio.to_thread(acknowledgement, ws, campaign_id)
+        return await asyncio.to_thread(save_and_acknowledge, services(request), campaign_id, edit)
 
     @router.post("/api/campaigns/{campaign_id}/framing/preview")
     async def frame_preview(request: Request, campaign_id: CampaignID, edit: FrameEdit):
@@ -990,11 +1008,9 @@ def routes() -> APIRouter:
     @router.post("/api/campaigns/{campaign_id}/framing/save")
     @router.post("/api/campaigns/{campaign_id}/framing/apply")
     async def frame_apply(request: Request, campaign_id: CampaignID, edit: FrameEdit):
-        from campaign_studio.compositions import acknowledgement
+        from campaign_studio.compositions import save_and_acknowledge
 
-        ws = services(request)
-        await asyncio.to_thread(ws.save_composition, campaign_id, edit)
-        return await asyncio.to_thread(acknowledgement, ws, campaign_id)
+        return await asyncio.to_thread(save_and_acknowledge, services(request), campaign_id, edit)
 
     @router.post("/api/campaigns/{campaign_id}/logo/preview")
     async def logo_preview(request: Request, campaign_id: CampaignID, edit: LogoEdit):
@@ -1025,11 +1041,9 @@ def routes() -> APIRouter:
     @router.post("/api/campaigns/{campaign_id}/logo/save")
     @router.post("/api/campaigns/{campaign_id}/logo/apply")
     async def logo_apply(request: Request, campaign_id: CampaignID, edit: LogoEdit):
-        from campaign_studio.compositions import acknowledgement
+        from campaign_studio.compositions import save_and_acknowledge
 
-        ws = services(request)
-        await asyncio.to_thread(ws.save_composition, campaign_id, edit)
-        return await asyncio.to_thread(acknowledgement, ws, campaign_id)
+        return await asyncio.to_thread(save_and_acknowledge, services(request), campaign_id, edit)
 
     @router.get("/api/campaigns/{campaign_id}/draft-images/{token}/{product}/{market}/{ratio}")
     async def draft_image(
@@ -1189,16 +1203,21 @@ def routes() -> APIRouter:
             prepared = source and source["role"] == "prepared_product"
         else:
             try:
-                current = workspace.preview_composition(campaign_id)
-            except ValidationError as error:
-                raise ActionError(
-                    "missing_source", "This product has no available source preview.", 404
-                ) from error
-            plan = current["plan"]
-            asset = current["sources"].get(product_id)
-            reference = asset.reference if asset else None
-            product = next((p for p in plan.brief.products if p.id == product_id), None)
-            prepared = product and product.source.role == "prepared_product"
+                current = await asyncio.to_thread(workspace.preview_composition, campaign_id)
+            except ValidationError:
+                # An incomplete draft can still show the original supplied photograph.
+                # Generated and prepared scenes still need a verified composition.
+                reference = await asyncio.to_thread(
+                    workspace.attached_image, campaign_id, product_id
+                )
+                prepared = False
+            else:
+                asset = current["sources"].get(product_id)
+                reference = asset.reference if asset else None
+                product = next(
+                    (p for p in current["plan"].brief.products if p.id == product_id), None
+                )
+                prepared = product and product.source.role == "prepared_product"
         if reference is None:
             raise ActionError(
                 "missing_source", "This product has no available source preview.", 404
@@ -1208,7 +1227,12 @@ def routes() -> APIRouter:
             raise ActionError("format", "Choose a supported format.", 404)
 
         def render():
-            image, _ = load_image(workspace.storage.path(reference))
+            try:
+                image, _ = load_image(workspace.storage.path(reference))
+            except (StorageError, OSError, ImageProblem) as error:
+                raise ActionError(
+                    "missing_source", "This product has no available source preview.", 404
+                ) from error
             if not prepared:
                 image = image.crop(crop_box(image.size, selected))
             image.thumbnail((480, 480))

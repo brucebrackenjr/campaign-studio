@@ -6,7 +6,7 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
 function harness(){
   const calls=[],updates=[],microtasks=[],saves=[];
   const context=vm.createContext({
-    AbortController,setTimeout,clearTimeout,
+    AbortController,setTimeout,clearTimeout,document:{querySelectorAll:()=>[]},
     draft:{campaign_id:'one',products:[{id:'product',source:{path:'old.png'},copy_overrides:{}}],name:'Original'},
     copy:structuredClone,projectBuffers:{form_drafts:{}},modalProduct:null,
     model:{version:'v1',unplanned_draft:true,plan:{digest:'old'},run:{id:'old',state:'complete'}},
@@ -140,8 +140,26 @@ test('a refused plan releases its own queue hold without starting or accepting a
   assert.equal(h.run('currentPreparation().status'),'error');
 });
 
+test('a reload during an estimate releases the save hold without starting another read',async()=>{
+  const h=harness();
+  let releases=0;
+  h.context.MotifVisuals={leaving:false};
+  h.context.projectQueue.release=()=>releases++;
+  const pending=h.run('prepareCurrentPlan()');
+  h.saves.shift().resolve();await flush();
+  h.context.MotifVisuals.leaving=true;
+  h.calls[0].reject(new TypeError("Cancelled by reload"));
+  await pending;
+  for(const fn of h.microtasks.splice(0))fn();
+  assert.equal(releases,1);
+  assert.equal(h.calls.length,1);
+  assert.equal(h.saves.length,0);
+  assert.equal(h.run('currentPreparation().status'),'error');
+});
+
 test('a lost plan response acknowledges only its unchanged source references before releasing newer work',async()=>{
   const h=harness();let applied=0;h.context.projectQueue.applied=()=>applied++;
+  h.context.MotifVisuals={leaving:false};
   const pending=h.run('prepareCurrentPlan()');h.saves.shift().resolve();await flush();
   h.calls[0].reject({status:503,message:'Lost plan response'});await flush();
   assert.equal(h.calls[1].url,'/api/motif/campaigns/one');assert.equal(h.calls[1].body,undefined);
@@ -162,4 +180,53 @@ test('uncertain-plan reconciliation refuses a competing authored version or acce
     h.calls[1].resolve({version:changed==='version'?'v2':'v1',project:{base:{run_id:'accepted',revision_id:changed==='revision'?'r2':'r1',metadata_snapshot_id:'m1'},authored:{brief}}});await pending;
     assert.equal(applied,0);assert.equal(h.context.draft.products[0].source.path,'old.png');assert.equal(h.run('currentPreparation().status'),'error');
   }
+});
+
+test('navigation waits for the active estimate and checks saves after release',async()=>{
+  const h=harness();
+  const actions=readFileSync('src/campaign_studio/static/motif/actions.js','utf8');
+  h.run(actions.slice(actions.indexOf('async function navigate('),actions.indexOf('const originalModalView')));
+  const events=[];
+  Object.assign(h.context,{studioWorkspace:null,closeModal(){},render(){},updateURL(){},scrollTo(){},
+    flushCurrentWork:async()=>{events.push('flush');return true},toast(){events.push('warning')}});
+  const pending=h.run('prepareCurrentPlan()');
+  h.saves.shift().resolve();await flush();
+  const nav=h.run('navigate("handoff")');await flush();
+  assert.deepEqual(events,[]);
+  h.calls[0].resolve({version:'v2',plan:{digest:'current'},unplanned_draft:false,project:{authored:{brief:structuredClone(h.context.draft)}}});
+  await pending;await nav;
+  assert.deepEqual(events,['flush']);
+  assert.equal(h.context.page,'handoff');
+});
+
+test('a later workflow click replaces the destination without bypassing the pending save',async()=>{
+  const h=harness();
+  const actions=readFileSync('src/campaign_studio/static/motif/actions.js','utf8');
+  h.run(actions.slice(actions.indexOf('async function navigate('),actions.indexOf('const originalModalView')));
+  const dispatch=actions.slice(actions.indexOf('async function dispatchAction('));
+  h.run(dispatch.slice(0,dispatch.indexOf('\n}')+2));
+  const events=[];
+  Object.assign(h.context,{studioWorkspace:null,localDialog:false,captureProject(){},storageView:null,
+    closeModal(){},render(){},updateURL(){},scrollTo(){},
+    flushCurrentWork:async()=>{events.push('flush');return true},toast(){events.push('warning')}});
+  const pending=h.run('prepareCurrentPlan()');
+  h.saves.shift().resolve();await flush();
+  h.context.busy=true;
+  const waiting = new Map();
+  h.context.document.querySelectorAll = selector => [{
+    setAttribute(name, value) { if (name === "aria-busy") waiting.set(selector, value); },
+    removeAttribute(name) { if (name === "aria-busy") waiting.delete(selector); },
+  }];
+  const nav=h.run('navigate("review")');await flush();
+  assert.match([...waiting.keys()][0], /nav:review.*data-pr-action="studio"/);
+  await h.run('dispatchAction({action:"nav:campaign"})');
+  assert.equal(waiting.size, 1);
+  assert.match([...waiting.keys()][0], /nav:campaign/);
+  assert.deepEqual(events,[]);
+  assert.equal(h.context.page,'production');
+  h.calls[0].resolve({version:'v2',plan:{digest:'current'},unplanned_draft:false,project:{authored:{brief:structuredClone(h.context.draft)}}});
+  await pending;await nav;
+  assert.equal(waiting.size, 0);
+  assert.deepEqual(events,['flush']);
+  assert.equal(h.context.page,'campaign');
 });

@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#ec4933">
   <meta name="campaign-token" content="{{ csrf }}">
   <meta name="campaign-workspace" content="{{ workspace_id }}">
+  <meta name="campaign-workspace-name" content="{{ workspace_name }}">
   <title>Motif – Campaign Studio</title>
   <link rel="stylesheet" href="/static/motif/styles.css">
   <link rel="stylesheet" href="/static/motif/refinement.css">
@@ -67,6 +68,7 @@
 <body class="mf-save-shell mf-producer-shell" data-campaign="{{ campaign_id or '' }}" data-page="{{ page }}" data-cap="{{ cap }}">
   <a class="skip" href="#main">Skip to workspace</a>
   <div id="app"></div>
+  <div id="preview-status" role="status" aria-atomic="true"></div>
   <div id="overlay"></div>
   <div id="toast" role="status" aria-live="polite"></div>
 </body>

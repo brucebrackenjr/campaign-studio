@@ -2,6 +2,16 @@
 
 // The reusable view has no persistence or request path. These bindings reuse
 // the campaign queue, product dialog, current-output editors, and plan actions.
+function productPhotoName(path) {
+  if (!path) return "";
+  const label = typeof model !== "undefined" && model?.photo_names?.[path];
+  // Legacy workspaces never recorded the source filename. Keep a readable
+  // label without presenting the storage token as part of the user's name.
+  if (label) return label;
+  const name = path.split("/").pop();
+  if (/^[a-f0-9]{32}\.(png|jpe?g)$/i.test(name)) return "Product photo";
+  return name.replace(/-(?:[a-f0-9]{4}){3,16}(?=\.(png|jpe?g)$)/i, "");
+}
 function productPhotoView(product) {
   const current = product.source.path ? product.source : null;
   const retained = current ? { source: current, url: assetURL(current.path, product.id) }
@@ -10,11 +20,11 @@ function productPhotoView(product) {
   return {
     ...product,
     mode: concept ? "concept" : "photo",
-    description: concept ? product.source.description || product.description : product.description,
+    description: concept ? product.source.description ?? product.description : product.description,
     image: concept ? null : product.localImage || (current ? product.image || retained?.url : null),
-    filename: product.localFile?.name || current?.path?.split("/").pop() || "",
+    filename: product.localFile?.name || productPhotoName(current?.path),
     previousImage: retained?.url || null,
-    previousFilename: retained?.source.path?.split("/").pop() || "",
+    previousFilename: productPhotoName(retained?.source.path),
   };
 }
 
@@ -31,23 +41,53 @@ function productEditorView() {
   }).replace('class="pr-button pr-close"', 'class="pr-button pr-close close"');
 }
 
+// A browser normalizes line breaks before showing a field. Keep the
+// original values so undoing an edit also restores the imported text.
+const initialProductFields = new WeakMap();
+function initialProductValue(input, initial) {
+  if (!initialProductFields.has(input)) initialProductFields.set(input, initial);
+  return initialProductFields.get(input);
+}
+
 function captureProductInputs() {
   if (modal !== "product" || !modalProduct || !$("#product-name")) return;
-  for (const field of ["name", "description", "origin", "rights"])
-    modalProduct[field] = $(`#product-${field}`).value;
+  for (const field of ["name", "origin", "rights"]) {
+    const input = $(`#product-${field}`);
+    const initial = initialProductValue(input, modalProduct[field]);
+    modalProduct[field] = input.value === input.defaultValue ? initial : input.value;
+  }
+  // A concept's image direction and its card description can differ.
+  // Only an edit to their shared control should write to both fields.
+  const description = $("#product-description");
+  const initial = initialProductValue(description, {
+    card: modalProduct.description,
+    direction: modalProduct.source.description,
+  });
+  const unchanged = description.value === description.defaultValue;
+  modalProduct.description = unchanged ? initial.card : description.value;
   if (modalProduct.source.role === "concept")
-    modalProduct.source.description = modalProduct.description;
+    modalProduct.source.description = unchanged ? initial.direction : description.value;
   const existing = draft.products.find(product => product.id === modalProduct.id);
   if (existing) {
     existing.name = modalProduct.name;
     existing.description = modalProduct.description;
     const role = { reuse: "finished_scene", prepared: "prepared_product", concept: "concept" }[modalProduct.treatment];
-    const provenance = { label: modalProduct.origin || "Not provided", rights: modalProduct.rights || "Not provided", synthetic: false };
+    const provenance = {
+      label: modalProduct.origin || "Not provided",
+      rights: modalProduct.rights || "Not provided",
+      synthetic: modalProduct.source.provenance?.synthetic ?? false,
+    };
     const photoSource = { ...copy(modalProduct.source) };
     delete photoSource.description;
     delete photoSource.imagery_absent;
+    // Capture the supplied source before replacing it with generation intent.
+    // A later autosave of the concept must not overwrite this reference.
+    if (role === "concept" && existing.source.path) {
+      projectBuffers.form_drafts.product_images ||= {};
+      projectBuffers.form_drafts.product_images[existing.id] = copy(existing.source);
+    }
     existing.source = role === "concept"
-      ? { role, imagery_absent: true, description: modalProduct.description, provenance }
+      ? { role, imagery_absent: true, description: modalProduct.source.description ?? modalProduct.description, provenance }
       : { ...photoSource, role, provenance };
   }
 }
@@ -106,6 +146,30 @@ function productionView(context, operationHtml = "", notices = "") {
   return notices ? html.replace('<aside class="pr-action-panel">', `<aside class="pr-action-panel">${notices}`) : html;
 }
 
+function productCardContent(card) {
+  const clone = card.cloneNode(true);
+  for (const image of $$("img[data-visual-url]", clone)) {
+    image.removeAttribute("src");
+    image.removeAttribute("data-visual-mounted");
+    image.removeAttribute("title");
+  }
+  // A pending action belongs to the live control, not the product data.
+  for (const button of $$("button[data-estimate-wait]", clone)) {
+    button.removeAttribute("data-estimate-wait");
+    button.removeAttribute("aria-busy");
+  }
+  return clone.outerHTML;
+}
+
+function focusProductionButton(button) {
+  if (!button) return;
+  const target = button.isConnected === false
+    ? $$("button[data-pr-action]").find(el =>
+        el.dataset.prAction === button.dataset.prAction && el.dataset.prId === button.dataset.prId)
+    : button;
+  target?.focus?.({ preventScroll: true });
+}
+
 function refreshProductionStatus() {
   if (page !== "production" || studioWorkspace || !$(".pr-workspace")) return;
   viewModel();
@@ -113,21 +177,18 @@ function refreshProductionStatus() {
   template.innerHTML = production();
   const panel = $(".pr-action-panel"), next = $(".pr-action-panel", template.content);
   if (!panel || !next) return;
+  // A new photo can replace its entire card after Done has returned focus.
+  // Track the current control so a later estimate never pulls focus back from another card.
+  const active = document.activeElement?.closest?.(".pr-product-card button[data-pr-action], .pr-key-access button[data-pr-action]");
   const focused = panel.contains(document.activeElement) ? document.activeElement : null;
   const focus = focused?.matches("button[data-action],button[data-pr-action]") ? { ...focused.dataset } : null;
   panel.replaceWith(next);
   // Keep unchanged product cards and the user's coverage expansion in place.
   const cards = $$(".pr-product-card"), updated = $$(".pr-product-card", template.content);
-  const content = card => {
-    const clone = card.cloneNode(true);
-    for (const image of $$("img[data-visual-url]", clone)) {
-      image.removeAttribute("src");
-      image.removeAttribute("data-visual-mounted");
-      image.removeAttribute("title");
-    }
-    return clone.outerHTML;
-  };
-  cards.forEach((card, index) => { if (updated[index] && content(card) !== content(updated[index])) card.replaceWith(updated[index]); });
+  cards.forEach((card, index) => {
+    if (updated[index] && productCardContent(card) !== productCardContent(updated[index]))
+      card.replaceWith(updated[index]);
+  });
   const add = $('.wf-product-management [data-pr-action="add"]'), nextAdd = $('.wf-product-management [data-pr-action="add"]', template.content);
   if (add && nextAdd) add.disabled = nextAdd.disabled;
   const keyAccess = $(".pr-key-access"), nextKeyAccess = $(".pr-key-access", template.content);
@@ -145,7 +206,10 @@ function refreshProductionStatus() {
     if (description) studio.setAttribute("aria-describedby", description);
     else studio.removeAttribute("aria-describedby");
   }
+  restoreEstimateWait();
+  if (active && !active.isConnected) focusProductionButton(active);
   if (focused) {
+    if (focus) delete focus.estimateWait;
     const target = focus && $$("button", next).find(button => Object.entries(focus).every(([key, value]) => button.dataset[key] === value));
     const heading = $("h2", next);
     if (!target && heading) heading.tabIndex = -1;
@@ -159,8 +223,7 @@ function studioView() {
     id: product.id, name: product.name,
     sourceAvailable: !!model.editable_products?.[product.id] || !!model.source_urls?.[product.id] ||
       (model.concept_preview_version === model.version && !!model.concept_previews?.[product.id]),
-    thumbnails: Object.fromEntries(C.markets.flatMap(language => FMT.map((format, f) =>
-      [`${MARKET[language]}|${format.ratio}`, outputFor(index, language, f)?.thumbnail_url || null]))),
+    // One gallery preview per layout serves the card, format strip, and All Images.
     outputs: Object.fromEntries(C.markets.flatMap(language => FMT.map((format, f) =>
       [`${MARKET[language]}|${format.ratio}`, outputFor(index, language, f)?.gallery_url || outputFor(index, language, f)?.url || null]))),
   }));
@@ -193,6 +256,27 @@ function studioView() {
 
 async function producerAction(button) {
   const action = button.dataset.prAction;
+  if (page === "production" && ["edit", "add", "choose", "choose-concept", "add-image"].includes(action)) {
+    const estimate = currentPreparation();
+    if (estimate?.status === "pending" && estimate.finished) {
+      // Opening before the plan releases its save lock gives the editor a
+      // stale source and prevents Done from committing the next edit.
+      const owner = draft;
+      if (estimate.destination) return;
+      estimate.productAction = button;
+      showEstimateWait(estimate, button);
+      await estimate.finished;
+      if (page !== "production" || draft !== owner || modal || busy ||
+          estimate.destination || estimate.productAction !== button) return;
+    }
+  }
+  // WebKit pointer clicks leave focus on the page. Give the dialog its
+  // return target, even if a pending estimate replaced the product card.
+  if (page === "production" && !modal && [
+    "edit", "add", "choose", "choose-concept", "source", "regenerate", "settings", "key", "update-key",
+  ].includes(action)) {
+    focusProductionButton(button);
+  }
   if (modal === "product" && ["dismiss", "cancel", "save"].includes(action) && draft.products.some(product => product.id === modalProduct.id)) {
     captureProductInputs(); projectChanged();
     if (!await saveProject()) return;
@@ -203,6 +287,9 @@ async function producerAction(button) {
   const f = FMT.findIndex(format => format.ratio === button.dataset.prFormat);
   if (action === "mode-photo" || action === "mode-concept" || action === "restore") {
     setProductMode(action === "mode-concept", action === "restore");
+    // The source switch replaces the controls. Restore the active choice
+    // before the dialog assigns default focus to its close button.
+    $('#overlay .pr-mode-choice [aria-pressed="true"]')?.focus();
     return;
   }
   if (action === "choose" || action === "choose-concept") {

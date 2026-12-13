@@ -103,7 +103,7 @@ function harness() {
   run(readFileSync("src/campaign_studio/static/motif/storage.js", "utf8"));
   run(readFileSync("src/campaign_studio/static/motif/actions.js", "utf8"));
   run("projectQueue={isDirty:()=>dirty};ensureProductionPlan=()=>{};");
-  run("realCloseModal = closeModal");
+  run("realCloseModal = closeModal; realToast = toast");
   context.pending = pending;
   context.notices = notices;
   run(
@@ -113,6 +113,31 @@ function harness() {
   use(campaign("old"));
   return { run, use, pending, timers, notices, get, handlers, context };
 }
+
+test("Escape leaves the layered Logo tool while nested and fallback dialogs own their keys", () => {
+  const h = harness();
+  h.run('modal = "logo"');
+  let dialog = null, exits = 0;
+  h.context.document.querySelector = selector => selector === "#overlay [role=dialog]" ? dialog : h.get(selector);
+  h.context.cancelStudioTool = () => { exits++; };
+  const escape = () => {
+    let prevented = false;
+    h.handlers.keydown({key: "Escape", preventDefault() { prevented = true; }});
+    return prevented;
+  };
+  assert.equal(escape(), false);
+  h.context.studioWorkspace = {scene: null};
+  assert.equal(escape(), false);
+  h.context.studioWorkspace.scene = {};
+  h.context.localDialog = {};
+  assert.equal(escape(), false);
+  h.context.localDialog = null;
+  dialog = {};
+  assert.equal(escape(), false);
+  dialog = null;
+  assert.equal(escape(), true);
+  assert.equal(exits, 1);
+});
 
 test("Compare editor actions bind their own pane without changing the language or other pane", async () => {
   const h = harness();
@@ -755,6 +780,180 @@ test("failed, stopped, and completed runs retain Production without forced navig
   }
 });
 
+test("opening a campaign rereads a changed composition once and uses the current result", async () => {
+  const h = harness();
+  const id = "292e9e84-eb00-5fdb-87e8-423f5e51fac4";
+  const opening = h.run(`openCampaign('${id}','campaign')`);
+  const first = h.pending.shift();
+  assert.equal(first.url, `/api/motif/campaigns/${id}`);
+  first.reject(Object.assign(Error("Changed"), { status: 409, code: "composition_conflict" }));
+  await flush();
+  const next = h.pending.shift();
+  assert.equal(next.url, first.url);
+  assert.equal(next.body, undefined);
+  const current = campaign(null, id);
+  current.value.name = "Latest saved campaign";
+  next.resolve(current);
+  await opening;
+  assert.equal(h.run("draft.name"), current.value.name);
+  assert.equal(h.pending.length, 0);
+});
+
+test("opening stops on a repeated conflict or any unrelated failure", async () => {
+  for (const [status, code, reads] of [
+    [409, "composition_conflict", 2],
+    [409, "different_conflict", 1],
+    [503, "composition_conflict", 1],
+  ]) {
+    const h = harness();
+    const opening = h.run("openCampaign('292e9e84-eb00-5fdb-87e8-423f5e51fac4','campaign')");
+    const expected = Object.assign(Error("Last failure"), { status, code });
+    const failure = assert.rejects(opening, error => error === expected);
+    if (reads === 2) {
+      h.pending.shift().reject(Object.assign(Error("Changed"), { status, code }));
+      await flush();
+    }
+    h.pending.shift().reject(expected);
+    await flush();
+    assert.equal(h.pending.length, 0);
+    await failure;
+  }
+});
+
+test("Studio messages leave the format controls clear and expire with the normal notice", () => {
+  const h = harness();
+  const inline = h.get(".ws-notice"), global = h.get("#toast");
+  h.context.studioWorkspace = { root: { querySelector: h.get } };
+  h.run("realToast('Try again')");
+  assert.equal(inline.textContent, "Try again");
+  assert.equal(global.textContent, "");
+  h.timers.at(-1)();
+  assert.equal(inline.textContent, "");
+  h.context.studioWorkspace = null;
+  h.run("realToast('Workbench message')");
+  assert.equal(global.textContent, "Workbench message");
+  h.run("clearToast()");
+  assert.equal(global.textContent, "");
+});
+
+test("campaign failures name the requested project outside Studio and clear as soon as retry starts", async () => {
+  const h = harness(), error = h.get("#campaign-open-notice");
+  let scroll;
+  const detail = h.get("#main .page-head p, #main .pr-page-head p, #main .bf-head p");
+  detail.append = n => { n.parentNode = detail; };
+  h.context.window.scrollTo = options => { scroll = options; };
+  const id = "62220994-1d32-5713-80d2-ac0b6ff0baf3";
+  h.run(`page="library"; saved=[{id:'${id}',name:"Winter"}]; toast=realToast`);
+  const open = () => h.run(`openCampaign('${id}', 'production')`);
+  const first = open();
+  h.pending.shift().reject(new Error("Try again."));
+  await first.catch(e => h.context.realToast(e.message, e.campaignOpen));
+  assert.equal(error.textContent, "Couldn’t open Winter. Try again.");
+  assert.equal(error.parentNode, detail);
+  assert.equal(scroll.top, 0);
+  assert.equal(scroll.behavior, "instant");
+  assert.equal(h.get("#toast").textContent, "");
+  const retry = open();
+  assert.equal(error.textContent, "");
+  h.pending.shift().resolve(campaign(null, id));
+  await retry;
+  assert.equal(error.textContent, "");
+});
+
+test("a failed campaign switch keeps the current Studio tool until a clean handoff", async () => {
+  const other = "62220994-1d32-5713-80d2-ac0b6ff0baf3";
+  for (const outcome of ["failed", "blocked", "success", "replaced"]) {
+    const h = harness(), editor = { root: { querySelector: h.get } }, original = h.run("model");
+    h.context.studioWorkspace = editor;
+    h.run(`saved = [{id:'${other}',name:'Autumn Winds'}]`);
+    let closed = 0, attempts = 0;
+    h.context.closeModal = () => { if (h.context.studioWorkspace) closed++; };
+    h.context.leaveStudioWorkspace = async () => {
+      attempts++;
+      if (outcome === "blocked") return false;
+      h.context.studioWorkspace = null;
+      return true;
+    };
+    h.get(".ws-notice").textContent = "Last attempt failed";
+    const opening = h.run(`openCampaign('${other}', 'production')`);
+    assert.equal(closed, 0);
+    assert.equal(attempts, 0);
+    const notice = h.get(".ws-notice");
+    assert.equal(notice.textContent, "");
+    h.timers.at(-1)();
+    assert.equal(notice.textContent, "Opening Autumn Winds…");
+    h.pending.shift().resolve(campaign("other", other));
+    await flush();
+    const pending = h.pending.shift();
+    if (outcome === "failed") {
+      pending.reject(Object.assign(Error("Unavailable"), {status:503}));
+      await assert.rejects(opening, /Couldn’t open Autumn Winds. Unavailable/);
+    } else {
+      if (outcome === "replaced") h.context.studioWorkspace = {};
+      pending.resolve({run_id:"other",active:false});
+      await opening;
+    }
+    assert.equal(notice.textContent, "");
+    assert.equal(attempts, ["success", "blocked"].includes(outcome) ? 1 : 0);
+    assert.equal(h.run("model") === original, outcome !== "success");
+    assert.equal(h.context.studioWorkspace === editor, ["failed", "blocked"].includes(outcome));
+    assert.equal(h.pending.length, 0);
+  }
+});
+
+test("an opening uses one matching campaign and status even when Production replaces its plan", async () => {
+  const id = "292e9e84-eb00-5fdb-87e8-423f5e51fac4";
+  for (const edge of ["read", "status", "different"]) {
+    const h = harness();
+    const original = h.run("model");
+    const opening = h.run(`openCampaign('${id}','production')`);
+    const missing = Object.assign(Error("Replaced"), {status: 409, code: "run_missing"});
+    if (edge === "read") h.pending.shift().reject(missing);
+    else {
+      h.pending.shift().resolve(campaign("old"));
+      await flush();
+      if (edge === "status") h.pending.shift().reject(missing);
+      else h.pending.shift().resolve({run_id:"new", active:false});
+    }
+    await flush();
+    assert.equal(h.run("model"), original);
+    const next = h.pending.shift();
+    assert.equal(next.url, `/api/motif/campaigns/${id}`);
+    assert.equal(next.body, undefined);
+    next.resolve(campaign("new"));
+    await flush();
+    const status = h.pending.shift();
+    assert.equal(status.body, undefined);
+    status.resolve({run_id:"new", active:false, notice:"New plan"});
+    await opening;
+    assert.equal(h.run("model.run.id"), "new");
+    assert.equal(h.run("operation.notice"), "New plan");
+    assert.equal(h.pending.length, 0);
+  }
+});
+
+test("repeated plan changes and status failures cannot install a partial campaign", async () => {
+  for (const kind of ["different", "unrelated", "missing"]) {
+    const h = harness();
+    const original = h.run("model");
+    const opening = h.run("openCampaign('292e9e84-eb00-5fdb-87e8-423f5e51fac4','production')");
+    const failed = assert.rejects(opening, kind === "unrelated" ? /Unavailable/ : /Production changed.*Try again/);
+    const reads = kind === "unrelated" ? 1 : 2;
+    for (let i=0; i<reads; i++) {
+      h.pending.shift().resolve(campaign("old"));
+      await flush();
+      const status = h.pending.shift();
+      if (kind === "different") status.resolve({run_id:"new"});
+      if (kind === "unrelated") status.reject(Object.assign(Error("Unavailable"), {status:409,code:"state"}));
+      if (kind === "missing") status.reject(Object.assign(Error("Replaced"), {status:409,code:"run_missing"}));
+      await flush();
+    }
+    assert.equal(h.pending.length, 0);
+    await failed;
+    assert.equal(h.run("model"), original);
+  }
+});
+
 test("late opening status cannot move a different campaign or overwrite its operation", async () => {
   const h = harness();
   const opening = h.run("openCampaign('292e9e84-eb00-5fdb-87e8-423f5e51fac4','production')");
@@ -1096,6 +1295,29 @@ test('Individual PNGs focuses the rendered download destination without queued t
     assert.equal(h.run('page'), 'handoff');
     assert.deepEqual(h.notices, []);
     assert.equal(h.pending.length, 0);
+  }
+});
+
+test("dialog Tab shows keyboard focus after a pointer open until the next pointer press", () => {
+  const h = harness(), overlay = h.get("#overlay"), { document } = h.context;
+  h.run('modal="product"');
+  const classes = new Set();
+  overlay.classList = { add: name => classes.add(name), remove: name => classes.delete(name) };
+  const controls = ["close", "photo", "generate", "done"].map(name => ({
+    name, tabIndex: 0, getClientRects: () => [{}], closest: () => null,
+    focus() {
+      assert.ok(classes.has("tab-navigation"));
+      document.activeElement = this;
+    },
+  }));
+  document.querySelector = selector => selector === "#overlay.tab-navigation" ? overlay : h.get(selector);
+  overlay.querySelectorAll = () => controls;
+  for (const shiftKey of [false, true]) {
+    document.activeElement = controls[0];
+    h.handlers.keydown({ key: "Tab", shiftKey, preventDefault() {} });
+    assert.equal(document.activeElement.name, shiftKey ? "done" : "photo");
+    h.handlers.pointerdown();
+    assert.equal(classes.has("tab-navigation"), false);
   }
 });
 
@@ -1483,4 +1705,127 @@ test("unreadable files can be reselected without asking for JSON repairs", async
   assert.match(h.get("#creation-feedback").textContent, /read this file.*again/);
   assert.deepEqual(h.notices, []);
   assert.equal(h.pending.length, 0);
+});
+
+test("a slow rename shows progress and leaves recovery to the save banner", async () => {
+  for (const conflict of [false, true]) {
+    const h = harness();
+    let finish;
+    const hold = new Promise(resolve => {finish=resolve});
+    h.context.MotifTextLimits = {guardFields:()=>true};
+    h.context.syncBriefField = () => {};
+    h.context.getSaveState = () => ({problem: conflict ? {phase:"conflict"} : null});
+    h.context.saveProject = async () => {
+      await hold;
+      if (conflict) throw Object.assign(new Error("This project changed"), {code:"authored_conflict"});
+      return true;
+    };
+    h.get("#rename-name").value = "Renamed";
+    const action = h.run('modal="rename";dispatchAction({action:"saveName"})');
+    await flush();
+    h.timers.forEach(run => run());
+    assert.equal(h.get("#toast").textContent,"Saving campaign name…");
+    finish();
+    await action;
+    assert.equal(h.get("#toast").classList.removed,true);
+    assert.equal(h.get("#toast").textContent, "");
+    assert.deepEqual(h.notices,[]);
+  }
+});
+
+test("broken JSON offers a corrected file without promising a prior campaign or named fields", async () => {
+  const h = harness(), source = {size: 2, text: async () => "{?"};
+  h.get("#json-file").files = [source];
+  h.run("page='library'; modal='import'; draft=null; openModal=name=>modal=name");
+  await h.run("dispatchAction({action:'doImport'})");
+  assert.equal(h.run("modal"), "invalid-import");
+  Object.assign(h.context, {
+    dialog: (title, body, buttons) => title + body + buttons,
+    notice: (message, detail) => message + detail,
+    btn: (label, action) => label + action,
+  });
+  const markup = h.run("modalView()");
+  assert.match(markup, /not valid JSON/);
+  assert.match(markup, /corrected JSON file/);
+  assert.doesNotMatch(markup, /named fields|existing campaign|replaced|Keep my work/);
+  await h.run("dispatchAction({action:'returnImport'})");
+  assert.equal(h.run("modal"), "import");
+});
+
+test("the first edit after import does not wait for a Workbench refresh", async () => {
+  const h = harness();
+  h.get("#json-file").files = [{size:2, text: async () => "{}"}];
+  h.run(`
+    page="library"; modal="import"; draft=null;
+    api=async()=>({campaign_id:"saved-import"});
+    openCampaign=async id=>{page="campaign";modal="";draft={campaign_id:id}};
+    refreshCatalog=()=>new Promise(resolve=>{finishCatalog=resolve});
+  `);
+  const action = h.run("dispatchAction({action:'doImport'})");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.run("page"), "campaign");
+  assert.equal(h.run("busy"), false);
+  h.run("finishCatalog()");
+  await action;
+});
+test("only the newest Workbench response sets name hints after opening a campaign", async () => {
+  const context = vm.createContext({pendingCleanup:[],document:{body:{dataset:{page:"campaign",cap:"5"}}},structuredClone});
+  const run = code => vm.runInContext(code, context);
+  run(readFileSync("src/campaign_studio/static/motif/api.js","utf8"));
+  run("draft={campaign_id:'a'};reads=[];api=()=>new Promise(resolve=>reads.push(resolve))");
+  const old = run("refreshCatalog()"), next = run("refreshCatalog()");
+  run("reads[1]({campaigns:[{id:'a',name:'Café'},{id:'b',name:'Autumn'}]})");
+  await next;
+  run("reads[0]({campaigns:[]})");
+  await old;
+  assert.equal(run("duplicateCampaignName('new-name','  CAFE\\u0301  ')"),true);
+  assert.equal(run("duplicateCampaignName('rename-name','Café')"),false);
+  assert.equal(run("duplicateCampaignName('rename-name','autumn')"),true);
+});
+
+test("Escape respects disabled Close on partial and retry dialogs until the download settles", () => {
+  for (const dialog of ["partial-export", "export-failure"]) {
+    const h = navigationHarness();
+    h.run(`modal="${dialog}";busy=true`);
+    const close = h.get("#overlay button.close");
+    let prevented = false;
+    const escape = () => h.handlers.keydown({ key:"Escape", preventDefault() { prevented = true; } });
+    close.disabled = true;
+    escape();
+    assert.equal(prevented, true);
+    assert.equal(h.run("modal"), dialog);
+    close.disabled = false;
+    escape();
+    assert.equal(h.run("modal"), "");
+  }
+});
+
+test("navigation reports an interrupted estimate at the destination only on failure", async () => {
+  for (const outcome of ["error","ready"]) {
+    const h = navigationHarness();
+    h.run('page="production"; estimate={status:"pending",finished:Promise.resolve()}; currentPreparation=()=>estimate; showEstimateWait=()=>{}');
+    const navigating = h.run("navigate('review')");
+    h.run('estimate.status="'+outcome+'"');
+    await navigating;
+    assert.equal(h.run("page"),"review");
+    assert.equal(h.notices.length, outcome === "error" ? 1 : 0);
+    if (outcome === "error") assert.match(h.notices[0],/estimate didn’t finish.*Production/);
+  }
+});
+
+test("a terminal poll respects Studio's rejected revision and the user's local edit", async () => {
+  const h = harness();
+  h.run(`page="review";model.version="original";calls=[];
+    studioWorkspace={campaign:draft.campaign_id,scene:{
+      acceptsProduction:r=>{calls.push(r.version);return false},
+      productionFinished:()=>calls.push("replaced")}};
+    updateURL=()=>calls.push("navigation");render=()=>calls.push("render");`);
+  const polling = h.run("poll()");
+  h.pending.shift().resolve({run_id:"old",active:false});
+  await flush();
+  h.pending.shift().resolve({...campaign("old"),version:"intervening"});
+  await polling;
+  assert.equal(h.run("model.version"), "original");
+  assert.equal(h.run("operation.active"), false);
+  assert.equal(h.run("calls.join()"), "intervening,render");
 });

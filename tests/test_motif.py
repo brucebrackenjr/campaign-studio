@@ -21,6 +21,36 @@ from campaign_studio.sample import write_sample
 from campaign_studio.workspace import Workspace
 
 
+def test_download_session_check_is_uncached_and_changes_after_a_restart(tmp_path):
+    def check(folder):
+        app = create_app(Settings(data_dir=folder), key_available=lambda: False)
+        with TestClient(app, base_url="http://127.0.0.1") as client:
+            path = "/api/motif/session"
+            assert client.head(path).status_code == 403
+            assert client.head(path, headers={"X-Campaign-Token": "old"}).status_code == 403
+            client.headers["X-Campaign-Token"] = app.state.csrf
+            response = client.head(path)
+            assert response.status_code == 204
+            assert not response.content
+            assert response.headers["cache-control"] == "no-store"
+            assert "x-campaign-token" not in response.headers
+            refused = client.head("/api/motif/session", headers={"Sec-Fetch-Site": "cross-site"})
+            assert refused.status_code == 403
+            assert "x-campaign-token" not in refused.headers
+            return app.state.csrf
+
+    assert len({check(tmp_path / "a"), check(tmp_path / "a"), check(tmp_path / "b")}) == 3
+
+
+def test_workspace_recovery_labels_only_the_escaped_folder_name(tmp_path):
+    folder = tmp_path / "private-parent" / "Example & Review"
+    app = create_app(Settings(data_dir=folder), key_available=lambda: False)
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        page = client.get("/").text
+        assert '<meta name="campaign-workspace-name" content="Example &amp; Review">' in page
+        assert "private-parent" not in page
+
+
 def test_campaignless_page_aliases_reach_supported_home_without_creating_work(tmp_path):
     app = create_app(
         Settings(data_dir=tmp_path / "data"),

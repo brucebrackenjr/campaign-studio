@@ -1,6 +1,12 @@
 "use strict";
 
-const PROJECT_PROJECTION_FIELDS = ["composition_version", "composition_issues", "source_urls", "output_brief", "manifest", "output_run_id", "editable_products", "logo_editable_products", "can_edit", "can_describe", "metadata", "wording_issue", "rule_withheld_outputs", "metrics", "file_integrity", "plan", "plan_brief", "run", "unplanned_draft", "retry_plan", "notice", "run_attempts", "concept_previews"];
+const PROJECT_PROJECTION_FIELDS = [
+  "composition_version", "composition_issues", "source_urls", "source_thumbnail_urls", "source_sizes",
+  "photo_names", "visual_sources", "visual_products", "visual_logo", "visual_fonts", "output_brief",
+  "manifest", "output_run_id", "editable_products", "logo_editable_products", "can_edit", "can_describe",
+  "metadata", "wording_issue", "rule_withheld_outputs", "metrics", "file_integrity", "plan", "plan_brief",
+  "run", "unplanned_draft", "retry_plan", "notice", "run_attempts", "concept_previews",
+];
 
 // Campaign forms save through one version-checked queue. Studio uses the same
 // current document through focused metadata patches.
@@ -147,6 +153,12 @@ function projectSaveQueue({ capture, restore, send, changed, autosave, acknowled
       base: structuredClone(owner.base),
       authored: structuredClone(capture()),
     };
+    // Identify this particular rename draft across a reload before its reply.
+    // Retries reuse the ID. A matching name alone could belong to another tab.
+    if (pending.authored.form_drafts?.fields?.rename && !pending.rename_id &&
+        globalThis.crypto?.randomUUID) {
+      pending.rename_id = crypto.randomUUID().replaceAll("-", "");
+    }
     const request = pending;
     let succeeded = false, rejected = false;
     publish("saving");
@@ -185,6 +197,9 @@ function projectSaveQueue({ capture, restore, send, changed, autosave, acknowled
         return !isDirty();
       } catch (error) {
         if (record !== owner) return false;
+        // A view callback after acknowledgement cannot turn a committed
+        // save into a network failure or offer to resend it.
+        if (succeeded) throw error;
         if (error.code === "authored_conflict") {
           pending = null;
           paused = true;
@@ -193,7 +208,11 @@ function projectSaveQueue({ capture, restore, send, changed, autosave, acknowled
           // A transport/lost-response failure retains the exact last request for
           // its bounded acknowledgement retry. Known refusals did not commit.
           if (error.status && error.status < 500) { pending = null; rejected = true; }
-          publish("error", error.status ? error.message : "");
+          const generic = !error.message || error.message === "The action could not finish.";
+          const detail = !error.status && ["TypeError", "NetworkError"].includes(error.name)
+            ? "Connection lost. Keep this tab open and check that Motif is running."
+            : error.status && !generic ? error.message : "Keep this tab open and try saving again.";
+          publish("error", detail);
         }
         throw error;
       } finally {
@@ -301,6 +320,9 @@ function projectSaveQueue({ capture, restore, send, changed, autosave, acknowled
     observe,
     authored: () => structuredClone(record?.authored),
     version: () => record?.version,
+    pendingRenameId: () => pending?.rename_id,
+    ownsRename: (id, previous) => !!id && record?.rename_receipt?.id === id &&
+      record.rename_receipt.previous === previous && record.rename_receipt.version === record.version,
     suspendAutosave() {
       autosaveSuspended = true;
       cancelTimer();
@@ -372,7 +394,7 @@ function restoreProjectControls({ preserveModal = false } = {}) {
   const contexts = [];
   if (page === "campaign") contexts.push([`brief/${tab}/${lang}`, $("#main")]);
   const key = projectFormKey();
-  if (key && !preserveModal) contexts.push([key, imageEditorRoot()]);
+  if (key && !preserveModal) contexts.push([key, key === "rename" ? $("#overlay") : imageEditorRoot()]);
   for (const [name, root] of contexts) {
     projectFieldDefaults[name] = projectFormValues(root);
     restoreProjectFormValues(root, projectBuffers.form_drafts.fields?.[name]);
@@ -387,7 +409,8 @@ function captureProject() {
     captureProjectFields(`brief/${tab}/${lang}`, $("#main"));
   }
   const formKey = projectFormKey();
-  if (formKey && modal !== "inspect" && !(typeof studioWorkspace !== 'undefined' && studioWorkspace?.scene)) captureProjectFields(formKey, imageEditorRoot());
+  if (formKey === "rename") captureProjectFields(formKey, $("#overlay"));
+  else if (formKey && modal !== "inspect" && !(typeof studioWorkspace !== 'undefined' && studioWorkspace?.scene)) captureProjectFields(formKey, imageEditorRoot());
   if (forms.fields && !Object.keys(forms.fields).length) delete forms.fields;
   const captured = {
     brief: copy(draft),
@@ -433,6 +456,9 @@ function getSaveState() {
     ? projectQueue.getSaveState() : null;
 }
 function publishProjectState() {
+  const phase = getSaveState()?.phase;
+  if (typeof window !== "undefined" && (phase === "saved" || phase === "error"))
+    window.MotifVisuals?.campaignSaveSettled?.();
   for (const listener of projectListeners) listener(getSaveState());
   if (page === "production" && typeof ensureProductionPlan === "function") queueMicrotask(ensureProductionPlan);
 }
@@ -492,8 +518,13 @@ function initializeProject(saved) {
       model.version = ack.version;
       Object.assign(model.project, ack.project || Object.fromEntries(
         ["version", "saved_at", "authored_hash", "base"].filter(key => key in ack).map(key => [key, ack[key]])));
-      for (const key of PROJECT_PROJECTION_FIELDS)
-        if (key in ack) model[key] = ack[key];
+      for (const key of PROJECT_PROJECTION_FIELDS) {
+        if (!(key in ack)) continue;
+        // A later upload in this campaign can finish before an earlier save.
+        // Each owned path is unique, so preserve its display name as well.
+        if (key === "photo_names") Object.assign(model.photo_names ??= {}, ack.photo_names);
+        else model[key] = ack[key];
+      }
       if ("concept_previews" in ack) model.concept_preview_version = ack.version;
       if (typeof viewModel === "function") viewModel();
       model.project.authored = copy(current?.authored || submitted);
@@ -629,7 +660,30 @@ function mountProjectViews() {
   const recovery = $("#project-save-recovery");
   if (recovery) projectViews.push(MotifSave.mountRecovery(recovery, {
     ...host,
-    onResolved() {
+    onProblem() {
+      const active = document.activeElement;
+      if (!active?.closest?.("#brief-root")) return;
+      // Keep the swatch and its value visible with the focused Default label.
+      const boundary = recovery.getBoundingClientRect().bottom + 8;
+      const cell = active.closest(".bf-palette-cell");
+      const target = cell && cell.offsetHeight <= innerHeight - boundary - 8 ? cell : active;
+      const bounds = target.getBoundingClientRect();
+      if (bounds.top < boundary || bounds.bottom > innerHeight - 8)
+        target.scrollIntoView({ block: "center", behavior: "instant" });
+    },
+    onResolved(id, action) {
+      // A preview can replace a palette control while the save is pending.
+      // Some buttons have only a brief action and no element ID.
+      let field = id ? document.getElementById(id) : null;
+      if (!field && action)
+        field = $$("#brief-root button[data-bf-action]").find(button => button.dataset.bfAction === action);
+      if (field?.closest("#brief-root") && !field.disabled) {
+        field.focus({ preventScroll: true });
+        const cell = field.closest(".bf-palette-cell");
+        const target = cell && cell.offsetHeight <= innerHeight - 24 ? cell : field;
+        target.scrollIntoView({ block: "nearest", behavior: "instant" });
+        return;
+      }
       const target = $("#main h1") || $("#main");
       target?.setAttribute("tabindex", "-1");
       target?.focus({ preventScroll: true });
@@ -666,6 +720,60 @@ async function withProjectApply(operation) {
   if (!owner) throw new Error(projectQueue?.getSaveState().validationMessage || "Keep this tab open and finish saving the current work before applying images.");
   try { return await operation(); }
   finally { projectQueue.release(owner); }
+}
+
+// Bridge only the interval before the normal rename draft save reaches
+// SQLite. A reload can restore the field once, never submit a rename.
+const renameRecoveryKey = "motif.pendingRename";
+function rememberPendingRename() {
+  try {
+    sessionStorage.removeItem(renameRecoveryKey);
+    const field = modal === "rename" && $("#rename-name");
+    const workspace = $('meta[name="campaign-workspace"]')?.content;
+    if (!draft || !workspace || !projectQueue?.isDirty() || window.MotifSave?.refreshing() ||
+        projectQueue.getSaveState().phase === "conflict") return;
+    // A closed proposal stays closed. An explicit discard must supersede the
+    // last saved proposal even if the user reloads before autosave fires.
+    const pending = projectBuffers.form_drafts.fields?.rename?.["rename-name"];
+    const inFlight = projectQueue.pendingRenameId?.();
+    if (!field && !inFlight && pending === undefined && !projectQueue.authored()?.form_drafts?.fields?.rename) return;
+    sessionStorage.setItem(renameRecoveryKey, JSON.stringify({
+      workspace, campaign: draft.campaign_id, page, version: projectQueue.version(),
+      inFlight, open: !!field, name: field ? field.value : pending ?? null,
+    }));
+  } catch { /* Private storage may be unavailable. The unload warning still applies. */ }
+}
+function restorePendingRename() {
+  let saved;
+  try {
+    saved = JSON.parse(sessionStorage.getItem(renameRecoveryKey));
+    sessionStorage.removeItem(renameRecoveryKey);
+  } catch { return; }
+  if (!saved || performance.getEntriesByType("navigation")[0]?.type !== "reload" ||
+      !draft || saved.workspace !== $('meta[name="campaign-workspace"]')?.content ||
+      saved.campaign !== draft.campaign_id || saved.page !== page ||
+      (saved.version !== projectQueue?.version() && !projectQueue?.ownsRename?.(saved.inFlight, saved.version)) ||
+      (modal && modal !== "rename")) return;
+  if (saved.open === false) {
+    if (saved.name !== null && typeof saved.name !== "string") return;
+    if (modal === "rename") closeModal({ retain: false });
+    const forms = projectBuffers.form_drafts;
+    if (saved.name === null) {
+      if (forms.fields) delete forms.fields.rename;
+    } else {
+      forms.fields ||= {};
+      forms.fields.rename = { "rename-name": saved.name };
+    }
+    projectQueue.retainContext();
+    return;
+  }
+  if (typeof saved.name !== "string") return;
+  if (!modal) openModal("rename");
+  const field = $("#rename-name");
+  if (!field || field.value === saved.name) return;
+  field.value = saved.name;
+  MotifTextLimits.update(field);
+  projectChanged();
 }
 
 async function reopenProjectEditor(context = {}) {

@@ -217,12 +217,22 @@ test("manual and autosave use one serialized request and preserve newer invalid 
   h.queue.stop();
 });
 
+test("a refusal without server details gives save guidance without claiming disconnection", async () => {
+  const h = harness();
+  h.current.brief.name = "Retain my edit";
+  h.reply = async () => { throw Object.assign(new Error("The action could not finish."), { status: 500 }); };
+  await assert.rejects(h.queue.save());
+  assert.equal(h.queue.getSaveState().problem.message, "Keep this tab open and try saving again.");
+  assert.equal(h.calls.length, 1);
+  h.queue.stop();
+});
+
 test("lost response retries only the exact submitted state before newer edits", async () => {
   const h = harness();
   h.current.brief.name = "Committed response lost";
   h.reply = async () => { throw new TypeError("Failed to fetch"); };
   await assert.rejects(h.queue.save());
-  assert.equal(h.queue.getSaveState().message, "");
+  assert.match(h.queue.getSaveState().message, /Connection lost.*Motif is running/);
   const original = structuredClone(h.calls[0].value);
   h.current.brief.name = "Newer words";
   h.reply = async () => ({ version: "v2", saved_at: "committed" });
@@ -1201,4 +1211,78 @@ test('exact regeneration receipt advances a lost-start source guard while preser
   if(!competing){await h.queue.saveCurrent();assert.equal(h.calls[0].value.version,'v2');}
   h.queue.stop();
  }
+});
+
+test("an unacknowledged rename can cross only its own committed version on reload", async () => {
+  const h = harness();
+  h.context.crypto = require("node:crypto");
+  h.current.form_drafts = { fields: { rename: { "rename-name": "Autumn" } } };
+  h.reply = async () => { throw new Error("connection lost"); };
+  await assert.rejects(h.queue.save(), /connection lost/);
+  const id = h.queue.pendingRenameId();
+  assert.match(id, /^[a-f0-9]{32}$/);
+  await assert.rejects(h.queue.save(), /connection lost/);
+  assert.equal(h.calls[1].value.rename_id, id);
+  const next = { ...h.saved, version: "v2", rename_receipt: { id, previous: "v1", version: "v2" } };
+  h.queue.open("campaign", next);
+  assert.equal(h.queue.ownsRename(id, "v1"), true);
+  assert.equal(h.queue.ownsRename(id, "older"), false);
+  assert.equal(h.queue.ownsRename("different", "v1"), false);
+  h.queue.open("campaign", { ...next, version: "v3" });
+  assert.equal(h.queue.ownsRename(id, "v1"), false);
+});
+
+test("save receipts advance the editor source preview and visual identity together", () => {
+  const draft = {campaign_id:"sample", name:"Sample"};
+  const context = vm.createContext({document:{addEventListener(){}}, copy:structuredClone, draft,
+    model:{project:{},source_thumbnail_urls:{p:"old"}}, logoSession:null, MotifTextLimits:{}, dirty:false,
+    refreshCampaignIdentity(){}});
+  vm.runInContext(readFileSync('src/campaign_studio/static/motif/project.js','utf8'),context);
+  let queue;
+  context.projectSaveQueue = options => {queue = options;return {open(){}}};
+  context.initializeProject({});
+  context.model.photo_names = {pending:"Newer.png"};
+  queue.acknowledged({version:"new",source_thumbnail_urls:{p:"new"},visual_sources:{p:"saved"},
+    photo_names:{saved:"Saved.png"}}, "sample",{brief:draft});
+  assert.deepEqual(context.model.photo_names, {pending:"Newer.png", saved:"Saved.png"});
+  assert.equal(context.model.source_thumbnail_urls.p,"new");
+  assert.equal(context.model.visual_sources.p,"saved");
+});
+
+test("successful recovery from an unnamed control restores the Campaign heading", () => {
+  const {context} = harness();
+  let recovery, focused = false;
+  const heading = {setAttribute() {}, focus() { focused = true; }};
+  Object.assign(context, {
+    modal: "", page: "editor",
+    document: {getElementById() { return null; }},
+    $: selector => selector === "#project-save-recovery" ? {} : selector === "#main h1" ? heading : null,
+    MotifSave: {mountRecovery(root, host) { recovery = host; return {}; }},
+  });
+  context.mountProjectViews();
+  recovery.onResolved("");
+  assert.equal(focused, true);
+  let returned = false;
+  const button = {
+    dataset: {bfAction: "make-default:1"},
+    closest: selector => selector === "#brief-root",
+    focus() { returned = true; }, scrollIntoView() {},
+  };
+  context.$$ = () => [button];
+  recovery.onResolved("", "make-default:1");
+  assert.equal(returned, true);
+});
+
+test("a failed view update after acknowledgement cannot report a lost connection", async () => {
+  const h = harness();
+  h.current.brief.name = "Saved";
+  h.queue.markChanged();
+  h.queue.subscribeSaveState(state => {
+    if (state.phase === "saved") throw new TypeError("View update failed");
+  });
+  await assert.rejects(h.queue.saveCurrent(), /View update failed/);
+  assert.equal(h.queue.version(), "v2");
+  assert.equal(h.queue.isDirty(), false);
+  assert.equal(h.queue.getSaveState().problem, null);
+  assert.equal(h.calls.length, 1);
 });

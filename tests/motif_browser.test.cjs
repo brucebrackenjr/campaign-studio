@@ -86,6 +86,8 @@ function harness() {
     useData(value) { if (value.output_run_id) context.model = value; },
   });
   context.apiResponse = context.api;
+  const session = readFileSync("src/campaign_studio/static/motif/api.js", "utf8");
+  vm.runInContext(session.slice(session.indexOf("async function withSessionRenewal("), session.indexOf("async function submitCreation(")), context);
   const originalAPI = context.api;
   context.api = (url,body) => url.includes("/progress/") ? Promise.reject(new Error("No temporary export job")) : originalAPI(url,body);
   context.window = context;
@@ -247,9 +249,16 @@ test("campaign names in page headings are escaped as text", () => {
   h.context.draft = null;
   const api = readFileSync("src/campaign_studio/static/motif/api.js", "utf8");
   vm.runInContext(api.slice(api.indexOf("function campaignIdentity("), api.indexOf("async function saveDraft(")), h.context);
-  const recovery = h.run('shell("Campaign could not be opened")');
-  assert.ok(recovery.includes("Untitled campaign"));
-  assert.ok(recovery.includes("Campaign could not be opened"));
+  h.context.btn = (label, action, kind, extra = "") => `<button data-action="${action}" ${extra}>${label}</button>`;
+  const recovery = h.run('openingError("Latest error <test>")');
+  assert.ok(recovery.includes("Latest error &lt;test&gt;"));
+  assert.ok(recovery.includes('data-action="reloadPage" aria-describedby="opening-reason"'));
+  assert.ok(recovery.includes('id="opening-reason"'));
+  assert.ok(!recovery.includes("Untitled campaign"));
+  assert.ok(!recovery.includes('data-action="campaigns"'));
+  assert.ok(!recovery.includes('aria-label="Campaign workflow"'));
+  assert.ok(recovery.includes('data-action="library"'));
+  assert.ok(recovery.includes("This campaign could not be opened"));
 });
 
 
@@ -421,7 +430,7 @@ test("Production recovery projects source counts and attempt outcomes", () => {
   h.context.currentBriefValue = () => h.context.model.plan_brief;
   const html = h.run("production()");
   assert.match(html, /Result not confirmed/);
-  assert.match(html, /This run: 1 of 1 requests used · 0 remaining/);
+  assert.match(html, /This run: 1 of 1 request used · 0 remaining/);
   assert.match(html, /The request result was not confirmed. A charge may still apply./);
   assert.match(html, /class="pr-operation-count">1 <small>\/ 2 source images/);
   assert.equal((html.match(/pr-product-card/g)||[]).length, 2);
@@ -479,6 +488,29 @@ test("source recovery guidance routes to Production instead of asserting source 
     /attach the intended source again/,
   );
   assert.deepEqual(actions, ["nav:production"]);
+});
+
+test("fallback text checks only the current, fully loaded preview after a decode race", async () => {
+  for (const state of ["current", "wrong", "empty", "broken"]) {
+    const h = harness();
+    const image = h.get("#text-image");
+    let decodes = 0;
+    Object.assign(image, {
+      currentSrc: state === "wrong" ? "/previous" : "/draft",
+      complete: true,
+      naturalWidth: state === "empty" ? 0 : 1080,
+      async decode() {
+        if (++decodes === 1 || state === "broken") throw new Error("Invalid image request.");
+      },
+    });
+    const preview = h.run("previewText()");
+    h.pending.shift().resolve(result);
+    await preview;
+    assert.equal(decodes, ["current", "broken"].includes(state) ? 2 : 1, state);
+    assert.equal(h.run("!!textEditor.preview?.displayed"), state === "current", state);
+    assert.equal(h.run("textEditor.recovery"), state === "current" ? null : "retry", state);
+    assert.equal(h.pending.length, 0);
+  }
 });
 
 test("wording Apply waits for PNG decode and failure preserves the saved image and typing", async () => {
@@ -674,6 +706,7 @@ test("failed export retries the same captured composition and temporary job", as
 
 test("an export retry refused after another tab saves offers Refresh without resending the stale version", async () => {
   const h = harness();
+  h.context.sameDeliverySession = async () => true;
   h.context.model.manifest.metrics = { completed_images: 6 };
   h.context.damagedFiles = () => false;
   h.context.dialog = (title, body, actions) => title + body + actions;
@@ -752,7 +785,8 @@ test("a font-unavailable ZIP response offers the reinstall remedy and Close with
   assert.match(html,/>Close<\/button>/);
   assert.doesNotMatch(html,/retryExport|Retry failed images|Retry ZIP download|2 of 6|We couldn’t create/);
   assert.equal(JSON.stringify(h.context.model),before);
-  const closing = h.run("cancelExport()");
+  h.context.sameDeliverySession = async () => true;
+  const closing = h.run("cancelExport()"); await flush();
   assert.match(h.pending[0].url,/\/delivery\/cancel$/);
   h.pending.shift().resolve({status:"cancelled"});
   await closing;
@@ -1167,6 +1201,7 @@ test('export progress uses verified counts and reports continuing or retrying wi
  h.context.document.createElement=()=>({setAttribute(){},remove(){this.removed=true}});
  let progress={stage:'Creating finished images',completed:14,total:30,message:'There was a problem creating Lantern · Story · English. Continuing with the other images, then trying this one again.'};
  h.context.api=async()=>progress;h.context.button=button;
+ h.context.sameDeliverySession = async () => true;
  h.run('stopProgress=watchDeliveryProgress(C.id,"operation",button)');
  await h.timers.shift()();
  assert.equal(button.textContent,'Creating images: 14 of 30.');
@@ -1178,6 +1213,7 @@ test('export progress uses verified counts and reports continuing or retrying wi
 });
 test('changed campaign cancels the retained export and starts a new composition snapshot',async()=>{
  const h=harness();h.context.calls=[];
+ h.context.sameDeliverySession = async () => true;
  h.run(`exportRecovery={target:deliveryPath(),snapshot:'older',kind:'zip',allowPartial:false,operationId:'old-job'};
    api=async(path,body)=>calls.push({path,body});downloadZIP=async(partial,id)=>calls.push({partial,id});`);
  await h.run('retryExport()');
@@ -1208,6 +1244,8 @@ test("export failure lists every remaining image and shrinks after successful re
   assert.match(retried,/Baker · Landscape · Spanish \(Mexico\)/);
   assert.doesNotMatch(retried,/Lantern|Chair|Sculpture/);
   assert.match(retried,/29 of 30 images/);
+  h.run('Object.assign(exportRecovery.progress, {total:1,completed:0})');
+  assert.match(h.run('exportFailureModal()'), /Retry failed image$/);
 });
 
 test('Handoff blocks invalid text layouts with an exact Studio repair path instead of offering a partial ZIP', () => {
@@ -1251,7 +1289,8 @@ test('a blocked text-fit diagnostic displays renderer layers and geometry withou
 
 test("Text font and palette appear before the first geometry response, and early choices retain measured placement",async()=>{
   const h=harness();
-  h.get('#text-output').getBoundingClientRect=()=>({width:540,height:540});
+  for (const selector of ['#text-output', '#text-stage', '.mf-direct-label'])
+    h.get(selector).getBoundingClientRect=()=>({width:540,height:540,left:0,top:0,right:540,bottom:540});
   h.context.MotifManipulation={selectionFrame:rect=>rect};
   const first=h.run("previewText()");
   assert.match(h.get('#text-style').innerHTML,/Noto Sans/);
@@ -1314,4 +1353,189 @@ test("a selected export receipt uses its captured count and singular grammar", (
   assert.match(h.run('exportReceiptSummary()'),/^1 selected image,/);
   h.context.model.manifest.metrics={completed_images:30};
   assert.match(h.run('exportReceiptSummary()'),/^1 selected image,/);
+});
+
+test("an interrupted ZIP transfer explains how to retry without hiding server errors", async () => {
+  const h = harness();
+  h.context.btn = text => text;
+  h.context.notice = text => text;
+  h.context.dialog = (...parts) => parts.join(" ");
+  for (const message of ["Failed to fetch", "Load failed", "NetworkError when attempting to fetch resource."]) {
+    h.context.interrupted = new TypeError(message);
+    await h.run('exportFailure(interrupted,deliveryPath(),deliveryVersion(),"zip",false)');
+    const html = h.run("exportFailureModal()");
+    assert.match(html,/ZIP download was interrupted/);
+    assert.doesNotMatch(html,/not ready yet/);
+    assert.match(html,/Check that Motif is running/);
+    assert.match(html,/Retry ZIP download/);
+    assert.ok(!html.includes(message));
+  }
+  await h.run('exportFailure(new Error("Select fewer images."),deliveryPath(),deliveryVersion(),"zip",false)');
+  assert.match(h.run("exportFailureModal()"), /Select fewer images/);
+});
+
+test("explicit ZIP retry can renew a rejected session only in the same workspace", async () => {
+  for (const same of [true, false]) {
+    const h = harness(), calls = [];
+    h.context.model.manifest.metrics = {completed_images: 6};
+    h.context.damagedFiles = () => false;
+    h.context.$ = (key, root) => root ? root.querySelector(key) : h.get(key);
+    h.get('meta[name="campaign-workspace"]').content = "orig";
+    h.get('meta[name="campaign-token"]').content = "stale";
+    h.context.DOMParser = class {
+      parseFromString() {
+        return {querySelector: key => ({content: key.includes("token") ? "new" : same ? "orig" : "other"})};
+      }
+    };
+    h.context.fetch = async () => ({ok: true, text: async () => ""});
+    h.context.apiResponse = async (path, body) => {
+      calls.push({path, body});
+      throw Object.assign(new Error("Rejected"), {status:403,code:"session"});
+    };
+    await h.run('downloadZIP(false,"retry-id")');
+    assert.equal(calls.length, same ? 2 : 1);
+    assert.equal(h.get('meta[name="campaign-token"]').content, same ? "new" : "stale");
+    if (same) assert.deepEqual(calls[0], calls[1]);
+    else assert.match(h.run('exportRecovery.message'), /workspace changed/);
+  }
+});
+
+test("a different workspace never receives progress or cancellation for the original ZIP", async () => {
+  const h = harness(), calls = [];
+  h.context.api = async path => calls.push(path);
+  h.context.changed = Object.assign(new Error("Workspace changed"), {code:"workspace_changed"});
+  await h.run('exportFailure(changed,deliveryPath(),deliveryVersion(),"zip",false,"original")');
+  assert.equal(h.run('exportRecovery.code'), "workspace_changed");
+  h.context.dialog = (title, body, actions) => title + body + actions;
+  h.context.notice = text => text;
+  h.context.btn = (text, action) => `<button data-action="${action}">${text}</button>`;
+  const html = h.run("exportFailureModal()");
+  assert.match(html, /The workspace changed/);
+  assert.match(html, /Reopen the original workspace/);
+  assert.match(html, /Restart Motif with the original data folder/);
+  assert.doesNotMatch(html, /retryExport/);
+  await h.run("cancelExport()");
+  assert.deepEqual(calls, []);
+  assert.equal(h.context.modal, "");
+  assert.equal(h.run("exportRecovery"), null);
+});
+
+test("Cancel export dismisses an interrupted transfer while the server is still offline", async () => {
+  const h = harness();
+  h.run('modal="export-failure";exportRecovery={operationId:"job",target:"/delivery",interrupted:true}');
+  h.context.api = async () => { throw new TypeError("Failed to fetch"); };
+  await h.run("cancelExport()");
+  assert.equal(h.context.modal, "");
+  assert.equal(h.run("exportRecovery"), null);
+  h.run('modal="export-failure";exportRecovery={operationId:"job",target:"/delivery",interrupted:true}');
+  h.context.sameDeliverySession = async () => true;
+  h.context.api = async () => { throw Object.assign(Error("Local error"), {status: 500}); };
+  await assert.rejects(h.run("cancelExport()"), /Local error/);
+  assert.equal(h.context.modal, "export-failure");
+});
+
+test("ZIP progress stops while a rejected session is being checked", async () => {
+  for (const same of [false, true]) {
+    const h = harness(), events = [];
+    const button = h.get("#overlay [data-action='confirmPartial'], #overlay [data-action='retryExport']");
+    button.textContent = "Retry ZIP download";
+    h.run('exportRecovery = {operationId:"job", progress:{completed:3}}');
+    h.context.model.manifest.metrics = {completed_images: 6};
+    h.context.damagedFiles = () => false;
+    h.context.$ = (key, root) => root ? root.querySelector(key) : h.get(key);
+    h.get('meta[name="campaign-workspace"]').content = "original";
+    h.context.DOMParser = class {
+      parseFromString() {
+        return {querySelector:key=>({content:key.includes("token")?"token":same?"original":"other"})};
+      }
+    };
+    h.context.api = async path => events.push(path);
+    h.context.watchDeliveryProgress = () => {events.push("watch");return () => events.push("stop")};
+    h.context.fetch = async () => {
+      events.push(button.textContent);
+      return {ok:true, text:async()=>""};
+    };
+    h.context.apiResponse = async () => {
+      events.push(button.textContent);
+      throw Object.assign(new Error("Denied"), {status:403, code:"session"});
+    };
+    await h.run('downloadZIP(false,"job")');
+    assert.deepEqual(events, ["watch","Requesting ZIP…","stop","Checking workspace…",...(same?["watch","Requesting ZIP…","stop"]:[])]);
+    assert.equal(button.textContent, "Retry ZIP download");
+  }
+});
+
+test("an interrupted workspace check after rejection never probes a ZIP job", async () => {
+  for (const mode of ["offline", "read", "unavailable"]) {
+    const h = harness(), calls = [];
+    h.context.model.manifest.metrics = {completed_images: 6};
+    h.context.damagedFiles = () => false;
+    h.context.api = async path => calls.push(path);
+    h.context.apiResponse = async () => {
+      throw Object.assign(new Error("Reopen the page"), {status:403, code:"session"});
+    };
+    h.context.fetch = async () => {
+      if (mode === "offline") throw new TypeError("offline");
+      return {ok: mode !== "unavailable", text: async () => { throw new TypeError("closed"); }};
+    };
+    await h.run('downloadZIP(false, "old-job")');
+    assert.equal(h.run('exportRecovery.code'), "session");
+    await h.run('cancelExport()');
+    assert.deepEqual(calls, []);
+  }
+});
+
+test("an interrupted estimate gives local connection guidance and preserves explicit cancellation", async () => {
+  const h = zipHarness();
+  for (const message of ["Failed to fetch", "Load failed", "NetworkError when attempting to fetch resource."]) {
+    h.context.fetch = async () => { throw new TypeError(message); };
+    await assert.rejects(h.run('apiResponse("/plan", {})'), error =>
+      error.name === "TypeError" && error.message.includes("Check that Motif is running") && error.cause.message === message);
+  }
+  const cancelled = Object.assign(new Error("Stopped"), {name: "AbortError"});
+  h.context.fetch = async () => { throw cancelled; };
+  await assert.rejects(h.run('apiResponse("/plan", {})'), error => error === cancelled);
+});
+
+test("ZIP progress waits for the same live session and ignores a late check after completion", async () => {
+  for (const mode of ["same", "other", "renewed", "late", "offline"]) {
+    const h = harness(), calls = [];
+    let finish;
+    h.get('meta[name="campaign-token"]').content = "original";
+    h.context.fetch = (url, options) => new Promise(resolve => {
+      assert.equal(url, "/api/motif/session");
+      assert.equal(options.method, "HEAD");
+      assert.equal(options.headers["X-Campaign-Token"], "original");
+      assert.equal(options.cache, "no-store");
+      assert.equal(options.redirect, "error");
+      finish = resolve;
+    });
+    h.context.api = async path => { calls.push(path); return {}; };
+    h.run('stopProgress=watchDeliveryProgress(C.id,"original-job",null)');
+    const pending = h.timers.shift()();
+    assert.deepEqual(calls, []);
+    if (mode === "late") h.run("stopProgress()");
+    if (mode === "renewed") h.get('meta[name="campaign-token"]').content = "new";
+    finish({status: mode === "offline" ? 503 : mode === "other" ? 403 : 204});
+    await pending;
+    assert.equal(calls.length, mode === "same" ? 1 : 0);
+    h.run("stopProgress()");
+  }
+});
+
+
+test("a workspace change after the first progress poll prevents further checks and cancellation there", async () => {
+  const h = harness(), calls = [];
+  h.context.api = async path => { calls.push(path); return {}; };
+  let original = true;
+  h.context.sameDeliverySession = async () => original;
+  h.run('stopProgress=watchDeliveryProgress(C.id,"old-job",null)');
+  await h.timers.shift()();
+  assert.equal(calls.length, 1);
+  original = false;
+  await h.timers.shift()();
+  h.run('stopProgress();modal="export-failure";exportRecovery={operationId:"old-job",target:"/delivery",interrupted:true}');
+  await h.run("cancelExport()");
+  assert.equal(calls.length, 1);
+  assert.equal(h.context.modal, "");
 });

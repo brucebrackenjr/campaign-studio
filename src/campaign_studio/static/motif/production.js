@@ -40,10 +40,47 @@ function acknowledgePlanSources(before, result) {
   reconcilePreparedSources(before, result.project.authored.brief);
   reconcileAppliedBrief(draft, before, result.project.authored.brief);
   model.project = copy(result.project);
+  // A newer local attachment can coexist with a just-prepared snapshot.
+  if (result.photo_names) Object.assign(model.photo_names ??= {}, result.photo_names);
   model.version = result.version;
   projectQueue.applied(result.project);
   dirty = true;
   model.unplanned_draft = true;
+}
+// A plan can hold the save queue for several seconds. Acknowledge the
+// requested action immediately without disabling a change of destination.
+function showEstimateWait(estimate, target) {
+  for (const button of estimate.waitButtons || []) {
+    button.removeAttribute("data-estimate-wait");
+    button.removeAttribute("aria-busy");
+  }
+  estimate.waitButtons = [];
+  if (!target) return;
+  if (typeof target === "string") {
+    const action = { review: "studio", copy: "previous-copy" }[target];
+    const selector = `button[data-action="nav:${target}"]` +
+      (action ? `,button[data-pr-action="${action}"]` : "");
+    estimate.waitButtons = [...document.querySelectorAll(selector)];
+  } else {
+    estimate.waitButtons = [target];
+  }
+  for (const button of estimate.waitButtons) {
+    button.setAttribute("data-estimate-wait", "");
+    button.setAttribute("aria-busy", "true");
+  }
+}
+// The sidebar or a genuinely changed card may have been replaced. Keep the
+// original action for the awaiting handler and move only its visual feedback.
+function restoreEstimateWait() {
+  const estimate = productionPreparation;
+  if (estimate?.status !== "pending" || estimate.campaign !== draft?.campaign_id ||
+      !estimate.waitButtons?.some(button => !button.isConnected)) return;
+  if (estimate.destination) return showEstimateWait(estimate, estimate.destination);
+  const choice = estimate.productAction?.dataset;
+  if (!choice) return;
+  const replacement = $$("button[data-pr-action]").find(button =>
+    button.dataset.prAction === choice.prAction && button.dataset.prId === choice.prId);
+  showEstimateWait(estimate, replacement);
 }
 function currentPreparation() {
   return productionPreparation?.campaign === draft?.campaign_id &&
@@ -137,7 +174,7 @@ function productionContext() {
     return { id: product.id, name: product.name,
       description: concept ? product.source.description : product.description,
       mode: concept ? "concept" : "photo", image, sourceLabel,
-      filename: product.source.path?.split("/").pop() || "", requested,
+      filename: productPhotoName(product.source.path), requested,
       regeneratable: !active && !pending && !!model.regeneratable_products?.includes(product.id),
       outputSummary: model.composition_version
         ? saved ? `${saved} ${saved === 1 ? "preview" : "previews"}` : "No preview available"
@@ -234,7 +271,9 @@ function showNewProductionFailure() {
     code,
   ]);
   if (!message || shownProductionFailures.has(identity)) return;
-  if (showProductionIssue(code, message)) shownProductionFailures.add(identity);
+  if (!showProductionIssue(code, message)) return false;
+  shownProductionFailures.add(identity);
+  return true;
 }
 
 function dataRow(label, value) {
@@ -276,6 +315,7 @@ function settingsModal() {
   );
 }
 function attemptsModal() {
+  const duration = value => `${value} second${value === 1 ? "" : "s"}`;
   const selected = ["review", "handoff"].includes(page) && model?.manifest;
   const attempts = selected ? model.attempts || [] : model.run_attempts || [];
   const campaign = campaignMetricDisplay();
@@ -309,7 +349,7 @@ function attemptsModal() {
     .join("");
   return dialog(
     "A useful record of the work.",
-    `${dataRow("Campaign", C.name)}${dataRow("This run", runCount)}${dataRow("Campaign total", requestCount(total))}${uncertain ? notice("The request result was not confirmed.", "A charge may still apply. Saved work is preserved; nothing is resent automatically.") : ""}${campaign.detail ? `<p class="small muted"><strong>Campaign estimate:</strong> ${campaign.has_known_portion ? esc(campaign.spend_helper) + " " : ""}${esc(campaign.detail)}</p>` : ""}${rows || "<p>No image requests were dispatched in this saved run.</p>"}${dataRow("Local processing", selected && model.manifest.metrics.elapsed_processing_seconds != null ? `${model.manifest.metrics.elapsed_processing_seconds} seconds for this saved operation` : operation?.elapsed_seconds != null ? `${operation.elapsed_seconds} seconds for this operation` : "Not recorded for this operation")}<p class="small muted">Receipt availability and attempt outcomes describe the selected run’s current retained record; later recovery can update them. Exact prompts, settings, and retained responses remain in the private local record. Only sanitized provenance travels in a handoff. Usage supports an estimate, not a provider bill.</p>`,
+    `${dataRow("Campaign", C.name)}${dataRow("This run", runCount)}${dataRow("Campaign total", requestCount(total))}${uncertain ? notice("The request result was not confirmed.", "A charge may still apply. Saved work is preserved; nothing is resent automatically.") : ""}${campaign.detail ? `<p class="small muted"><strong>Campaign estimate:</strong> ${campaign.has_known_portion ? esc(campaign.spend_helper) + " " : ""}${esc(campaign.detail)}</p>` : ""}${rows || "<p>No image requests were dispatched in this saved run.</p>"}${dataRow("Local processing", selected && model.manifest.metrics.elapsed_processing_seconds != null ? `${duration(model.manifest.metrics.elapsed_processing_seconds)} for this saved operation` : operation?.elapsed_seconds != null ? `${duration(operation.elapsed_seconds)} for this operation` : "Not recorded for this operation")}<p class="small muted">Receipt availability and attempt outcomes describe the selected run’s current retained record; later recovery can update them. Exact prompts, settings, and retained responses remain in the private local record. Only sanitized provenance travels in a handoff. Usage supports an estimate, not a provider bill.</p>`,
     btn("View prompt context", "settings") + btn("Done", "close", "primary"),
   );
 }

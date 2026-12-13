@@ -238,11 +238,77 @@ def create_app(
             response.headers["Cache-Control"] = "no-store"
         return response
 
+    def resource_request(request: Request) -> bool:
+        # Image requests also pass through campaign validation before their handler.
+        if request.url.path.startswith("/api/"):
+            return True
+        if getattr(request.scope.get("route"), "name", None) not in {
+            "logo_image",
+            "source_preview",
+        }:
+            return False
+        # Keep the recovery page when someone opens the URL directly.
+        if destination := request.headers.get("sec-fetch-dest"):
+            return destination == "image"
+        # Older browsers can advertise image support during document navigation.
+        media = {
+            item.split(";", 1)[0].strip()
+            for item in request.headers.get("accept", "").lower().split(",")
+        }
+        return "text/html" not in media and any(item.startswith("image/") for item in media)
+
     @app.exception_handler(ActionError)
     async def action_error(request, error):
-        if request.method == "GET" and not request.url.path.startswith("/api/"):
+        if request.method == "GET" and not resource_request(request):
             current_images = None
             campaign_id = request.path_params.get("campaign_id")
+            if campaign_id and error.status == 404 and error.code in {"logo", "missing_source"}:
+                from campaign_studio.motif import document_for
+
+                logo = error.code == "logo"
+                try:
+                    document, _ = await asyncio.to_thread(
+                        document_for, app.state.workspace, campaign_id
+                    )
+                except ValueError, OSError, sqlite3.Error:
+                    # An attachment link can outlive the campaign itself.
+                    document = {}
+                brief = document.get("authored", {}).get("brief", document.get("value", {}))
+                product_id = request.path_params.get("product_id")
+                products = brief.get("products")
+                product = (
+                    next(
+                        (p for p in products if isinstance(p, dict) and p.get("id") == product_id),
+                        None,
+                    )
+                    if product_id and isinstance(products, list)
+                    else None
+                )
+                page = "campaign#brand" if logo else "production"
+                if product and not logo:
+                    page += f"#product-{quote(product_id, safe='')}"
+                return templates.TemplateResponse(
+                    request=request,
+                    name="motif-error.html",
+                    context={
+                        "attachment": "Logo unavailable" if logo else "Photo unavailable",
+                        "campaign_name": brief.get("name")
+                        if isinstance(brief.get("name"), str)
+                        else None,
+                        "product_name": product.get("name")
+                        if product and isinstance(product.get("name"), str)
+                        else None,
+                        "message": error.message,
+                        "destination": f"/campaigns/{quote(campaign_id, safe='')}/{page}",
+                        "action": "Open Campaign" if logo else "Open Production",
+                        "hint": (
+                            "Choose a logo in Brand."
+                            if logo
+                            else "Check the product photos in Production."
+                        ),
+                    },
+                    status_code=404,
+                )
             if error.code == "retired_revision" and campaign_id:
                 try:
                     run = app.state.workspace.run_for(campaign_id)
@@ -288,11 +354,7 @@ def create_app(
                 require_campaign_registered(request.app.state.storage, pieces[2])
             except StateError as missing:
                 campaign_not_found = missing.code == "not_found"
-        if (
-            error.status_code == 404
-            and request.method == "GET"
-            and not request.url.path.startswith("/api/")
-        ):
+        if error.status_code == 404 and request.method == "GET" and not resource_request(request):
             return templates.TemplateResponse(
                 request=request,
                 name="motif-error.html",
@@ -339,7 +401,7 @@ def create_app(
     @app.exception_handler(StateError)
     @app.exception_handler(StorageError)
     async def state_error(request, error):
-        if error.code == "workspace_upgrade" and not request.url.path.startswith("/api/"):
+        if error.code == "workspace_upgrade" and not resource_request(request):
             return templates.TemplateResponse(
                 request=request,
                 name="motif-error.html",
@@ -365,7 +427,7 @@ def create_app(
                 status_code=404,
             )
         if error.code == "not_found":
-            if request.method == "GET" and not request.url.path.startswith("/api/"):
+            if request.method == "GET" and not resource_request(request):
                 return templates.TemplateResponse(
                     request=request,
                     name="motif-error.html",

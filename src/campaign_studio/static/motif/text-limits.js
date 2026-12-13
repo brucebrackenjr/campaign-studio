@@ -44,8 +44,9 @@
     return candidates.map(([purpose, value]) => purposeIssue(purpose, value)).find(Boolean) || null;
   }
   const ownedInvalid = new WeakMap();
-  let live = null;
-  function announce(message) {
+  let live = null, announcedField = null;
+  function announce(input, message) {
+    announcedField = input;
     if (!live) {
       live = document.createElement("span");
       live.className = "mf-text-limit-live";
@@ -100,9 +101,33 @@
     }
     const descriptions = new Set((input.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean));
     descriptions.add(id);
+    if ((purpose === "campaign_name" || purpose === "brand_name") && input.parentElement.after) {
+      const hintId = id + "-hint";
+      let hint = document.getElementById(hintId);
+      const shared = purpose === "campaign_name" && !over && scope.duplicateCampaignName?.(input.id, input.value);
+      const help = over ? `Use ${limit.toLocaleString()} characters or fewer.`
+        : shared ? "Another campaign has this name. Both will be saved separately." : "";
+      if (help && !hint) {
+        hint = document.createElement("small");
+        hint.id = hintId;
+        hint.className = "mf-campaign-limit";
+        hint.setAttribute("aria-hidden", "true");
+        input.parentElement.after(hint);
+      }
+      if (hint) {
+        hint.hidden = !help;
+        hint.className = shared ? "mf-campaign-shared" : "mf-campaign-limit";
+        if (help && hint.textContent !== help) {
+          hint.textContent = help;
+          if (spoken && shared) announce(input, help);
+        }
+      }
+      if (help) descriptions.add(hintId);
+      else descriptions.delete(hintId);
+    }
     input.setAttribute("aria-describedby", [...descriptions].join(" "));
     if (spoken && (over || wasInvalid))
-      announce(over ? `${contract.labels[purpose]}: ${length.toLocaleString()} of ${limit.toLocaleString()} characters. Shorten this field.` : `${contract.labels[purpose]} is within the limit.`);
+      announce(input, over ? `${contract.labels[purpose]}: ${length.toLocaleString()} of ${limit.toLocaleString()} characters. Shorten this field.` : `${contract.labels[purpose]} is within the limit.`);
   }
   function guardFields(ids) {
     for (const id of ids) {
@@ -111,12 +136,20 @@
       update(input);
       const purpose = input.dataset?.lengthPurpose || contract.fields[id];
       if (purposeIssue(purpose, input.value)) {
-        input.focus(); input.reportValidity(); return false;
+        input.focus();
+        // An inline name hint already explains how to fix this field.
+        const hint = document.getElementById(id + "-length-hint");
+        if (!hint || hint.hidden) input.reportValidity();
+        return false;
       }
     }
     return true;
   }
   function scan() {
+    if (announcedField && !announcedField.isConnected) {
+      announcedField = null;
+      live.textContent = "";
+    }
     document.querySelectorAll("input[id],textarea[id]").forEach(input => update(input));
   }
   document.addEventListener("input", event => update(event.target, true));

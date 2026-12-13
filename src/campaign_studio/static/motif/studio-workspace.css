@@ -13,6 +13,8 @@ body.ws-active #main{max-width:none;padding:0}
 .ws-workspace .mf-logo-context,.ws-workspace .mf-logo-dirty{display:none}
 .ws-workspace .ws-control-footer>.row{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
 .ws-workspace .ws-control-footer p{white-space:pre-line;font-size:11px}
+.ws-workspace .ws-control-footer>[data-scene-action="retry"]{margin-top:12px}
+.ws-workspace .ws-control-footer>[aria-busy="true"]{cursor:progress;color:#56654f;background:#edf0e2}
 .ws-workspace .mf-word-label{flex-wrap:wrap;gap:4px}
 .ws-workspace .mf-all-products{font-size:10px}
 .ws-workspace .mf-combined-wording textarea{min-height:64px;resize:vertical}
@@ -37,7 +39,6 @@ body.ws-active #main{max-width:none;padding:0}
 .ws-workspace .ws-text-actions{display:flex;flex-wrap:nowrap;gap:6px;align-items:center}
 .ws-workspace .ws-text-actions button{font-size:12px;min-height:38px;padding:6px}
 .ws-workspace .ws-text-actions [data-action="resetText"]{margin-right:auto;font-weight:400}
-.ws-workspace .ws-text-footer>[data-action="recoverText"]{margin-bottom:6px}
 @media(max-height:820px){.ws-workspace.mf-editor.is-direct .mf-editor-tools{gap:8px}.ws-workspace .ws-blocks{margin-bottom:4px}.ws-workspace .mf-word-field{margin-bottom:4px}}
 
 .ws-workspace .ws-control-footer>.ws-framing-actions{flex-wrap:nowrap;gap:6px;align-items:center}
@@ -45,14 +46,34 @@ body.ws-active #main{max-width:none;padding:0}
 .ws-workspace .ws-framing-actions [data-action="restoreFrame"]{margin-right:auto;font-weight:400}
 .ws-workspace #frame-status:empty{display:none}
 
+.ws-workspace .ws-control-footer:not([hidden]):has([data-action="recoverText"]:not([hidden])) {
+  display: flex; align-items: center; gap: 6px; padding: 6px 8px;
+}
+.ws-workspace .ws-control-footer #text-status.is-error {
+  padding: 4px; font-size: 12px; line-height: 1.3; overflow-wrap: anywhere;
+}
+.ws-workspace .ws-text-footer > [data-action="recoverText"] {
+  margin: 0; padding: 6px; font-size: 12px; min-height: 36px; white-space: nowrap;
+}
+#text-output > .ws-text-wait {
+  position: absolute; inset: 0; display: grid; place-items: center; z-index: 1;
+  background: #e4e8dc; color: #304631; font-size: 14px; font-weight: 600;
+}
+.ws-workspace #text-output:has(.ws-text-wait) { box-shadow: none; }
+#text-output:has(.ws-text-wait) .mf-direct-selection { visibility: hidden; }
+#text-output > .ws-text-placeholder { position: absolute; inset: 0; pointer-events: none; }
+
 /* One same-target visual survives a tool handover until verified layers decode. */
 .ws-preview-continuity { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; pointer-events:none; z-index:4; }
 
-/* Notices consume space inside the viewport, rather than pushing format buttons below it. */
-@media(min-width:1101px){body.ws-active #main{display:flex;flex-direction:column;height:calc(100dvh - var(--motif-header-height,64px))}body.ws-active #main>[data-wording-slot],body.ws-active #main>[data-layout-slot]{flex:none}body.ws-active #main>.ws-workspace{flex:1;min-height:0;height:auto}}
+/* Reserve the measured header and notices before sizing the editor. */
+@media(min-width:780px){body.ws-active #main{display:flex;flex-direction:column;height:calc(100dvh - var(--motif-header-height,64px))}body.ws-active #main>[data-wording-slot],body.ws-active #main>[data-layout-slot]{flex:none}body.ws-active #main>.ws-workspace{flex:1;min-height:0;height:auto}}
 
 /* One scene survives every tool selection. Controls and selection chrome change. */
-.ws-scene-stage{width:100%;height:100%;display:flex;align-items:center;justify-content:center;min-height:0}
+/* Let the measured stage shrink below the previous artwork width. */
+.ws-scene-stage{width:100%;height:100%;display:flex;align-items:center;justify-content:center;min-width:0;min-height:0}
+.ws-scene-stage.is-outdated .ws-scene-output{display:none}
+.ws-scene-stage.is-outdated::after{content:"Refresh to load the latest image.";padding:16px;text-align:center}
 .ws-scene-output{position:relative;flex:none;touch-action:none;outline:none}
 .ws-scene-canvas{width:100%;height:100%;display:block}
 .ws-scene-output[data-mode=framing]{cursor:grab}

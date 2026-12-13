@@ -184,6 +184,27 @@
   padding: 10px 12px;
   min-height: 42px;
 }
+/* Keep the count beside the label so the brand name gets the full input. */
+.bf-field:has(#bf-brandName[data-length-invalid]) {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.bf-field .mf-limited-input:has(> #bf-brandName[data-length-invalid]) {
+  display: contents;
+}
+.bf-field #bf-brandName[data-length-invalid] {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  padding-right: 12px;
+}
+.bf-field #bf-brandName-length {
+  position: static;
+  grid-column: 2;
+  grid-row: 1;
+  align-self: center;
+}
+.bf-field #bf-brandName-length-hint {
+  grid-column: 1 / -1;
+}
 .bf-field textarea {
   min-height: 105px;
   resize: vertical;
@@ -287,6 +308,17 @@
   align-items: center;
   gap: 18px;
   margin: 0 0 16px;
+}
+@media (max-width: 600px) {
+  .bf-products-top {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .hlb .bf-products-top .pr-add-group {
+    justify-content: space-between;
+    flex-wrap: wrap;
+  }
 }
 .bf-products-top p {
   font-size: 13px;
@@ -469,6 +501,15 @@
   border-radius: 4px;
   cursor: pointer;
 }
+.bf-color-control input[data-bf-empty] {
+  background: linear-gradient(135deg, white 47%, #b53822 48% 52%, white 53%);
+}
+.bf-color-control input[data-bf-empty]::-webkit-color-swatch {
+  background: transparent !important;
+}
+.bf-color-control input[data-bf-empty]::-moz-color-swatch {
+  background: transparent !important;
+}
 .bf-color-control input[type="text"] {
   width: 100%;
   min-width: 0;
@@ -489,6 +530,19 @@
   min-height: 38px;
   font-size: 11px;
   padding: 6px 10px;
+}
+/* Use the hint's two lines for palette actions without shifting the preview. */
+.bf-color-help {
+  min-height: 3.1em;
+}
+.bf-color-choice {
+  color: #79400e;
+}
+.bf-color-choice .bf-link {
+  min-height: 26px;
+  padding: 0 3px;
+  font-size: inherit;
+  white-space: normal;
 }
 .bf-palette-head {
   display: flex;
@@ -544,6 +598,16 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+.bf-palette-meta button:first-child:disabled {
+  cursor: default;
+  text-decoration: none;
+}
+.bf-palette-meta .bf-default:focus {
+  outline: 3px solid #1c6256;
+  outline-offset: 2px;
+  border-radius: 2px;
+  scroll-margin-block: 12px;
+}
 .bf-palette-meta .bf-default {
   font-size: 10px;
   font-weight: 700;
@@ -561,11 +625,24 @@
   font-size: 12px;
   font-weight: 650;
 }
+.bf-palette + [role="status"] {
+  scroll-margin-block-end: 8px;
+}
 .bf-palette-hint {
   font-size: 10px;
   color: var(--bf-muted);
   line-height: 1.5;
   margin: 9px 0 0;
+}
+@media (max-width: 480px) {
+  .bf-palette-hint {
+    /* Reserve the same two lines for color guidance and removal feedback. */
+    min-height: 2lh;
+  }
+}
+.bf-palette-hint.bf-palette-warning {
+  color: #863923;
+  font-weight: 650;
 }
 .bf-inline-message {
   border-left: 3px solid #bc3c27;
@@ -592,6 +669,7 @@
   display: none;
 }
 .bf-preview {
+  container: campaign-preview / inline-size;
   border: 1px solid var(--bf-line);
   background: #f0f2e9;
   border-radius: 6px;
@@ -645,9 +723,34 @@
   min-width: 32px;
   background: none;
 }
-.bf-formats button[aria-pressed="true"] {
+.bf-formats button:focus-visible {
+  position: relative;
+  z-index: 1;
+  outline-offset: 0;
+}
+.hlb .bf-formats button[aria-pressed="true"] {
   background: white;
+  filter: none;
   box-shadow: 0 1px 2px #20301e1c;
+}
+.bf-preview-label .pr-select-label,
+.bf-copy-title .pr-select-label {
+  max-width: 100%;
+}
+.bf-preview-label select,
+.bf-copy-title select {
+  min-width: 0;
+}
+@container campaign-preview (max-width: 310px) {
+  .bf-preview-label {
+    flex-wrap: wrap;
+  }
+  .bf-preview .bf-preview-target {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .bf-formats button {
+    flex: 1;
+  }
 }
 .bf-preview-stage {
   height: clamp(310px, calc(100dvh - 430px), 470px);
@@ -699,6 +802,33 @@
 .bf-preview-caption strong {
   font-weight: 650;
   color: #43553d;
+}
+/* Reserve exactly the height of the longest hint at this width and font size. */
+.bf-contrast-space {
+  display: grid;
+  font-weight: 650;
+  font-size: 13px;
+  line-height: 1.4;
+  margin-bottom: 8px;
+}
+.bf-contrast-space::before {
+  content: attr(data-measure);
+  grid-area: 1 / 1;
+  visibility: hidden;
+}
+.bf-contrast-hint:empty { display: none; }
+.bf-contrast-hint {
+  grid-area: 1 / 1;
+  color: #79400e;
+}
+/* On stacked layouts let the advice expand below the image. The photo
+   stays still without an empty three-line gap above it on small screens. */
+@media (max-width: 800px) {
+  .bf-preview { display: flex; flex-direction: column; }
+  .bf-contrast-space { order: 1; margin: 0; }
+  .bf-contrast-space::before { display: none; }
+  .bf-contrast-hint { margin-top: 8px; }
+  .bf-preview-caption, .bf-preview > .bf-hint { order: 2; }
 }
 .bf-preview-busy {
   position: absolute;
@@ -1052,14 +1182,40 @@
   margin: 0;
 }
 .bf-logo-card .bf-button {
+  grid-column: 2;
   white-space: normal;
+}
+.bf-logo-card:has(.bf-quiet) .bf-logo-art {
+  grid-row: 1 / 3;
+}
+.bf-logo-card {
+  container-type: inline-size;
+}
+@container (max-width: 224px) {
+  .bf-logo-card .bf-logo-art,
+  .bf-logo-card .bf-button {
+    grid-column: 1 / -1;
+  }
+  .bf-logo-card:has(.bf-quiet) .bf-logo-art {
+    grid-row: auto;
+  }
 }
 .bf-palette-meta {
   margin-top: 2px;
+  /* Reserve the same two lines plus padding for either label. */
+  font-size: 10px;
+  line-height: 1.5;
+  min-height: calc(3em + 4px);
 }
 .bf-palette-meta button {
-  min-height: 22px;
-  padding: 2px;
+  min-height: 24px;
+  padding: 2px 1px;
+}
+.bf-palette-meta button:last-child {
+  flex: 0 0 24px;
+}
+@media (min-width: 1101px) {
+  .bf-palette-meta { margin-inline: -2px; gap: 2px; }
 }
 .bf-palette-cell {
   padding: 6px;
@@ -1132,7 +1288,7 @@
   border-top: 1px solid var(--bf-line);
   padding-top: 11px;
 }
-@media (min-width: 1200px) {
+@media (min-width: 1360px) {
   .bf-palette {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
@@ -1152,7 +1308,7 @@
   }
 }
 .bf-preview-stage {
-  height: clamp(300px, calc(100dvh - 512px), 388px);
+  height: clamp(272px, calc(100dvh - 556px), 388px);
 }
 .bf-override {
   padding: 0;
@@ -1187,7 +1343,18 @@
 .bf-palette-head {
   min-height: 30px;
 }
+@media (max-width: 380px) {
+  .bf-palette-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px 8px;
+  }
+  .bf-palette-head .bf-row { display: contents; }
+  .bf-palette-head .bf-row span { grid-column: 1; grid-row: 2; }
+  .bf-palette-head .bf-button { grid-column: 2; grid-row: 1 / 3; }
+}
 .bf-palette-cell {
+  scroll-margin-block: 12px;
   padding: 5px;
 }
 .bf-palette-cell input[type="text"] {

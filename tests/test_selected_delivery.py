@@ -215,3 +215,22 @@ def test_changed_photo_keeps_private_draft_out_of_download_until_reviewed(case, 
         delivery.delivery_manifest(snapshot)["outputs"][0]["accessible_description"]
         == draft["description"]
     )
+
+
+def test_saved_report_names_a_single_market_and_multiple_markets(case, monkeypatch):
+    state, snapshot = case
+    snapshot = thirty_image_case(state, snapshot)
+    handoff = Handoff(state)
+    monkeypatch.setattr(handoff, "current_snapshot", lambda *_: snapshot)
+    outputs = snapshot["plan"].outputs
+    a, b = dict((item.market, item.id) for item in outputs).values()
+    for ids, heading in [([a], "1</strong>market<"), ([a, b], "2</strong>markets<")]:
+        with handoff.create_current_zip(
+            snapshot["plan"].brief.campaign_id,
+            DeliveryAction(version=snapshot["version"], output_ids=ids),
+        ) as download:
+            manifest, files = unpack(download)
+        report = files[f"{manifest['package_name']}/index.html"].decode()
+        assert heading in report
+        assert ("1 of 1 image<" if len(ids) == 1 else "2 of 2 images<") in report
+        assert ("Selected image package" if len(ids) == 1 else "Selected images package") in report
