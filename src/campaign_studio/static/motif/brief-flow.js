@@ -78,6 +78,8 @@
       return `<img${p.kind === "typography" ? ' class="bf-typography-preview"' : ""} src="${esc(p.url)}" alt="${esc(p.alt || "Representative composition using the current Brief")}">`;
     if (p?.phase === "pending")
       return '<div class="bf-preview-busy" role="status"><i aria-hidden="true"></i>Updating preview…</div>';
+    if (p?.staleVersion !== undefined)
+      return '<div class="bf-preview-empty" role="status"><strong>Preview out of date</strong><p>This tab has an older version of the campaign.</p></div>';
     const messages = {
       empty: [
         "Choose a product to preview.",
@@ -432,9 +434,9 @@
         root.querySelector("[data-bf-preview-caption]").innerHTML =
           previewCaption(value);
         if (hint) hint.textContent = previewContrast(value.preview);
-      } catch {
+      } catch (error) {
         if (dead || mine !== sequence) return;
-        value.preview = { phase: "failed" };
+        value.preview = { phase: "failed", staleVersion: error?.staleVersion };
         if (hint) hint.textContent = "";
         stage.innerHTML = previewStage(value.preview);
       }

@@ -281,9 +281,7 @@ class StudioScene {
           if (needsLayout()) {
             if (["workspace_changed", "session"].includes(scene.previewError?.code))
               throw scene.previewError;
-            const error = new Error(
-              "The text preview could not be prepared. Retry the preview to keep your layout and style choices.",
-            );
+            const error = new Error(scene.previewFailure(scene.previewError, true));
             scene.status(error.message, true);
             throw error;
           }
@@ -482,11 +480,7 @@ class StudioScene {
         if (!saveConflict && !sameSaveError) {
           const updating = error.code === "composition_conflict" &&
             typeof operation !== "undefined" && operation?.active && operation.run_id === model.run?.id;
-          const detail = error.name === "TypeError" || error.status >= 500 ||
-            error.message === "The action could not finish."
-            ? "The preview could not update. Check that Motif is running, then retry the preview."
-            : error.message;
-          this.status(updating ? "Preview out of date. Checking production…" : detail, true);
+          this.status(updating ? "Preview out of date. Checking production…" : this.previewFailure(error), true);
         }
       }
     } finally {
@@ -516,6 +510,17 @@ class StudioScene {
     if (raster || this.rasterDirty) this.schedulePreview();
     if (!this.gesture) this.publishThumbnail({ provisional });
   }
+  previewFailure(error, needsLayout = this.state.pendingTextReset || Object.keys(this.pendingStyles).length) {
+    if (["session", "workspace_changed"].includes(error?.code)) return error.message;
+    if (error?.name === "TypeError" && !error.status)
+      return "The preview could not update. Check that Motif is running. Retry the preview.";
+    if (error?.message && (error.status ?? 0) < 500 && error.message !== "The action could not finish." &&
+        (!needsLayout || error.status))
+      return error.message;
+    if (needsLayout)
+      return "The text preview could not be prepared. Retry the preview to keep your layout and style choices.";
+    return "The preview could not update. Retry the preview.";
+  }
   status(message, retry = false) {
     if (!this.current()) return;
     const foot = $('[data-ws-slot="commit"]', this.owner.root);
@@ -525,8 +530,22 @@ class StudioScene {
     const reset = controls?.querySelector('[data-scene-action="reset-text"]');
     const keepReset = message && reset &&
       reset.getBoundingClientRect().bottom <= controls.getBoundingClientRect().bottom + 1;
+    // Keep the focused control through repeated failures. On success,
+    // return keyboard users to the selected tool without stealing focus
+    // from a field they moved to while the request was in flight.
+    const retryButton = foot.querySelector?.('[data-scene-action="retry"]');
+    const returnFocus = retryButton && retryButton === document.activeElement;
     foot.hidden = !message;
-    foot.innerHTML = `<p role="status" data-ws-slot="status">${esc(message)}</p>${retry ? '<button type="button" class="btn small" data-scene-action="retry">Retry preview</button>' : ""}`;
+    if (retry && retryButton) {
+      const text = foot.querySelector('[data-ws-slot="status"]');
+      if (text.textContent !== message) text.textContent = message;
+    } else {
+      foot.innerHTML = `<p role="status" data-ws-slot="status">${esc(message)}</p>${retry ? '<button type="button" class="btn small" data-scene-action="retry">Retry preview</button>' : ""}`;
+      if (returnFocus) {
+        const active = this.owner.root.querySelector('[data-ws-mode][aria-pressed="true"]');
+        (reset || active)?.focus();
+      }
+    }
     if (keepReset && (reset === document.activeElement || !controls.contains(document.activeElement)))
       controls.scrollTop = controls.scrollHeight;
   }

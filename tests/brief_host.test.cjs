@@ -1282,3 +1282,41 @@ test('preview refreshes stop after two local advances and never retry unrelated 
     assert.match(view.stage(), /Retry preview/);
   }
 });
+
+test('a stale Campaign preview waits for the matching save receipt without offering a dead retry', async () => {
+  const h = harness(), view = previewView(h);
+  h.publishSaveState({phase:'dirty'});
+  h.c.saveProject = () => assert.fail('preview must not start a write');
+  h.run('flushBriefPreview(briefHost)');
+  await h.waitForRequests(1);
+  h.pending[0].reject(Object.assign(Error('Changed'), {status:409,code:'stale_brief'}));
+  await h.run('briefHost.flight');
+  assert.match(view.stage(), /out of date/);
+  assert.doesNotMatch(view.stage(), /Retry preview/);
+  h.run('refreshBriefFlow()');
+  assert.equal(h.timers.size, 0);
+  h.run("model.version='v2';refreshBriefFlow()");
+  assert.equal(h.timers.size, 1);
+  h.run('flushBriefPreview(briefHost)');
+  await h.waitForRequests(2);
+  assert.equal(h.pending[1].body.version, 'v2');
+  await respondPreview(h,h.pending[1]);
+  await h.run('briefHost.flight');
+  assert.equal(h.run('briefHost.vm.preview.phase'),'ready');
+  assert.equal(h.pending.length,2);
+});
+
+test('a genuine conflicting save never asks the user to retry the same stale preview', async () => {
+  const h = harness(), view = previewView(h);
+  h.publishSaveState({phase:'saving'});
+  h.run('flushBriefPreview(briefHost)');
+  await h.waitForRequests(1);
+  const flight=h.run('briefHost.flight');
+  h.pending[0].reject(Object.assign(Error('Changed'), {status:409,code:'stale_brief'}));
+  h.publishSaveState({phase:'conflict',problem:{phase:'conflict'}});
+  await flight;
+  assert.match(view.stage(), /out of date/);
+  assert.doesNotMatch(view.stage(), /Retry preview/);
+  assert.equal(h.pending.length,1);
+  assert.equal(h.run('model.version'),'v1');
+});

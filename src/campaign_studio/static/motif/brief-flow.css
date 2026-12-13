@@ -718,6 +718,15 @@
   grid-area: 1 / 1;
   color: #79400e;
 }
+/* On stacked layouts let the advice expand below the image. The photo
+   stays still without an empty three-line gap above it on small screens. */
+@media (max-width: 800px) {
+  .bf-preview { display: flex; flex-direction: column; }
+  .bf-contrast-space { order: 1; margin: 0; }
+  .bf-contrast-space::before { display: none; }
+  .bf-contrast-hint { margin-top: 8px; }
+  .bf-preview-caption, .bf-preview > .bf-hint { order: 2; }
+}
 .bf-preview-busy {
   position: absolute;
   inset: 0;
@@ -1090,6 +1099,10 @@
 }
 .bf-palette-meta {
   margin-top: 2px;
+  /* Reserve the same two lines plus padding for either label. */
+  font-size: 10px;
+  line-height: 1.5;
+  min-height: calc(3em + 4px);
 }
 .bf-palette-meta button {
   min-height: 22px;

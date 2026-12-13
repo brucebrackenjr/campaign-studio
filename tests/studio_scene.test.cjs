@@ -1010,3 +1010,22 @@ test("an expanded retry footer keeps a previously visible Reset in view", t => {
   scene.status("Still unavailable",true);
   assert.equal(panel.scrollTop,27);
 });
+
+test("a refused Reset and a dropped connection each keep their own recovery advice", async t => {
+  for (const network of [false, true]) {
+    const {scene, requests, messages} = harness(t);
+    scene.state.pendingTextReset = true;
+    const error = network ? new TypeError("Offline") : Object.assign(new Error("Failed"), {status:500});
+    const pending = scene.queue.flush();
+    requests[0].reject(error);
+    await assert.rejects(pending, /Retry the preview/);
+    const first = messages.at(-1).message;
+    assert.equal(/Motif is running/.test(first), network);
+    const retry = scene.refresh();
+    requests[1].reject(error);
+    await retry;
+    assert.equal(messages.at(-1).message,first);
+    assert.ok(scene.state.pendingTextReset);
+    assert.equal(requests.length,2);
+  }
+});

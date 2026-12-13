@@ -100,7 +100,8 @@ test('a source-ready current campaign opens Production without a historical run'
       ['en-US','es-MX'].flatMap(m=>['1:1','9:16','16:9'].map(r=>({product_id:p.id,market:m,ratio:r,url:'/preview.png'}))))};
     wordingNotice=()=>'';`);
   const html=h.run('production()');
-  assert.match(html,/Your source images are available/);
+  assert.match(html,/Your source images are saved/);
+  assert.match(html,/Reopen this view to retry/);
   assert.match(html,/18 campaign previews/);
   assert.match(html,/6 previews/);
   assert.match(html,/finished images are created when you download/i);

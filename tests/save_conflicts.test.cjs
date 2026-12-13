@@ -60,6 +60,14 @@ test("Campaign stale notice has only Refresh and suppresses old service wording"
   assert.equal(root.querySelector('p').textContent,message);
   assert.equal(root.querySelector('strong').hidden,true);
   const button=root.querySelector('[data-save-recover]');
+  // WebKit tracks the pressed text node. Rewriting an identical label
+  // during palette blur can suppress the click even on the same button.
+  let label=button.textContent;
+  Object.defineProperty(button,'textContent',{
+    get:()=>label,
+    set:value=>{assert.notEqual(value,label,'do not detach the pressed label');label=value;},
+  });
+  notify({phase:'conflict',problem:{phase:'conflict'}});
   assert.equal(button.textContent,'Refresh');
   assert.equal((root.innerHTML.match(/<button/g)||[]).length,1);
   assert.doesNotMatch(root.innerHTML,/Review|Use saved|Keep editing|Save my/);

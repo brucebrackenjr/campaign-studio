@@ -16,7 +16,7 @@
     return `<label class="pr-select-label"><span>${esc(label)}</span><select aria-label="${esc(label)}" data-pr-select="${esc(action)}">${all?`<option value="all" ${selected==='all'?'selected':''}>All markets</option>`:''}${markets.map(m=>`<option value="${esc(m.id)}" ${selected===m.id?'selected':''}>${esc(m.label)}</option>`).join('')}</select></label>`;
   }
   function heading(title,eyebrow,detail,actions='') {
-    return `<header class="pr-page-head wf-stage-header"><div>${eyebrow?`<div class="pr-eyebrow">${esc(eyebrow)}</div>`:""}<h1>${esc(title)}</h1>${detail?`<p>${esc(detail)}</p>`:''}</div><div class="pr-head-actions">${actions}</div></header>`;
+    return `<header class="pr-page-head wf-stage-header"><div>${eyebrow?`<div class="pr-eyebrow">${esc(eyebrow)}</div>`:""}<h1>${esc(title)}</h1>${detail?`<p><span class="pr-stage-detail">${esc(detail)}</span><span class="pr-preview-advice" role="status">Some previews couldn’t load. Reopen this view to retry.</span></p>`:''}</div><div class="pr-head-actions">${actions}</div></header>`;
   }
   function capDialog() {
     return `<div class="pr-overlay"><section class="pr-cap-dialog" role="dialog" aria-modal="true" aria-labelledby="pr-cap-title"><div class="pr-cap-symbol" aria-hidden="true">5</div><h2 id="pr-cap-title">You’ve reached the five-product limit.</h2><p>Campaigns can have up to five products. This campaign already has five. Remove a product to add another, or edit one to change its image and description.</p>${button('Back to products','close-cap','pr-primary')}</section></div>`;
@@ -67,7 +67,7 @@
     let content=credentialPanel(v);
     if(content) {} // A current credential problem owns the next action.
     else if(missing.length) content=`<h2>Add product images.</h2><p>Select a photo, or choose to generate one.</p><ul class="pr-needed-products">${missing.map(p=>`<li><strong>${esc(p.name)}</strong>${button('Choose image','choose','pr-small',byId(p.id))}</li>`).join('')}</ul>`;
-    else if(v.planState==='complete') content=`<h2>Your source images are available.</h2><p>${v.savedCount} campaign preview${v.savedCount===1?'':'s'}.</p>${button('Open Studio →','studio','pr-primary pr-wide')}<p class="pr-operation-detail">The finished images are created when you download.</p>`;
+    else if(v.planState==='complete') content=`<h2>Your source images are saved.</h2><p>${v.savedCount} campaign preview${v.savedCount===1?'':'s'}.</p>${button('Open Studio →','studio','pr-primary pr-wide')}<p class="pr-operation-detail">The finished images are created when you download.</p>`;
     else if(v.planState==='error'&&v.planError?.proposal) content='';
     else if(v.planState==='error') content=`<h2>${v.planError?.proposal||v.planError?.fields?.length?'Check the campaign details.':'Couldn’t prepare the estimate.'}</h2>${!v.planError?.proposal?`<p>${esc(v.planError?.message||'Finish saving your changes before preparing this estimate.')}</p>`:''}${v.planError?.fields?.length?button('Edit these details','plan-input','pr-primary pr-wide'):v.planError?.proposal?'':button('Try again','review-plan','pr-primary pr-wide')}`;
     else if(v.planState==='pending') content=`<h2>Waiting for changes to save.</h2><p class="pr-source-summary">${esc(v.sourceSummary)}</p>${button(req?'Generate missing images':'Prepare source images','start','pr-primary pr-wide','disabled')}`;

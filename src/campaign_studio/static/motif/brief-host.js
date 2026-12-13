@@ -214,7 +214,11 @@ function refreshBriefFlow(context = briefHost, { factsOnly = false } = {}) {
   const signature = JSON.stringify({ body, tab, preview: next.preview,
     source: next.products.find(product => product.id === context.productId)?.image,
     run: model.run?.id });
-  if (signature === context.previewSignature) {
+  // An identical edit in two tabs can receive the original save receipt
+  // after this tab's preview was refused. Only retry that stale read when
+  // this tab acknowledges a newer version. Ordinary read failures stay manual.
+  const stale = context.vm?.preview?.staleVersion;
+  if (signature === context.previewSignature && (stale === undefined || stale === model.version)) {
     next.preview = context.vm.preview;
     if (JSON.stringify(next) === JSON.stringify(context.vm)) return;
     // Source facts and logo metadata may arrive during the image decode. Keep
@@ -355,7 +359,12 @@ async function requestBriefPreview(context, request) {
   async function advance(version, error) {
     if (refreshes >= 2 || !current()) throw error;
     if (version === model.version) await waitForBriefSaveReceipt(context);
-    if (!current() || version === model.version) throw error;
+    if (!current()) throw error;
+    if (version === model.version) {
+      if (error.code === "stale_brief" || getSaveState()?.problem?.phase === "conflict")
+        error.staleVersion = version;
+      throw error;
+    }
     refreshes++;
   }
   if (request.expiredVersion !== undefined)

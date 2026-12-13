@@ -76,7 +76,10 @@
    root.querySelector('strong').textContent=conflict?'':'Your latest changes couldn’t be saved.';
    root.querySelector('p').textContent=conflict?conflictMessage:state.problem.message||'Keep this window open and try again.';
    const button=root.querySelector('[data-save-recover]');button.disabled=!conflict&&trying;
-   button.textContent=conflict?'Refresh':trying?'Trying again…':'Try again';
+   // A field can publish the same conflict on blur between pointerdown
+   // and click. Replacing the pressed text node cancels that click in WebKit.
+   const label=conflict?'Refresh':trying?'Trying again…':'Try again';
+   if(button.textContent!==label)button.textContent=label;
   }
   root.addEventListener('click',click);document.addEventListener('focusin',focus);
   render(host.getSaveState());const unsubscribe=host.subscribeSaveState(render);

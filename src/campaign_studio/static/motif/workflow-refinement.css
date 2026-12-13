@@ -100,3 +100,51 @@ button[data-estimate-wait]::before {
 .modal-foot .delivery-progress-detail { flex-basis:100%; margin:0 }
 .modal-foot > button.primary:only-child { margin-inline-start:auto }
 .modal-body .notice .grow { min-width:0; overflow-wrap:anywhere }
+
+/* Format cards are narrower than their product's main preview. */
+.pr-mini-formats span:has(> img[data-visual-url]:not([src])[title])::after {
+  content:"No preview"; font-size:11px; line-height:1.25;
+}
+@media (max-width:900px) {
+  .mf-producer-shell main .wf-stage-header:has(+ .pr-studio-toolbar) {
+    flex-direction:column; align-items:flex-start; gap:14px;
+  }
+  .pr-studio-toolbar, .pr-toolbar-right, .pr-image-pagination, .pr-compare-head {
+    flex-wrap:wrap; gap:8px 16px;
+  }
+  .pr-studio-products { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .pr-contact-sheet { grid-template-columns:repeat(3,minmax(0,1fr)) }
+}
+@media (max-width:700px) {
+  .pr-studio-toolbar .pr-tabs { gap:16px; flex-wrap:wrap; row-gap:0 }
+  .pr-compare-grid { grid-template-columns:minmax(0,1fr) }
+  .pr-contact-sheet { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .pr-image-caption { overflow-wrap:anywhere }
+}
+@media (max-width:520px) {
+  .pr-studio-products { grid-template-columns:minmax(0,1fr) }
+  .pr-studio-info h2 { min-height:0 }
+}
+
+/* Keep the recovery advice readable without hover or a label on each tile. */
+.pr-preview-advice { display:none }
+main:has(img[data-visual-url]:not([src])[title]) .pr-page-head .pr-stage-detail { display:none }
+main:has(img[data-visual-url]:not([src])[title]) .pr-page-head .pr-preview-advice {
+  display:inline; font-weight:650; color:#79400e;
+}
+
+@media (max-width:800px) {
+  .mf-producer-shell .hlb .bf-tab-row { flex-wrap:wrap; gap:6px }
+  .mf-producer-shell .hlb .bf-tab-row .bf-tabs {
+    flex:1 0 100%; gap:0 14px; justify-content:space-between; flex-wrap:wrap; overflow:visible;
+  }
+  .bf-tab-row .wf-sequence-actions { width:100%; gap:4px; flex-wrap:wrap }
+  .bf-tab-row .wf-sequence-actions .wf-previous { margin-right:auto }
+  .bf-tab-row .wf-sequence-actions button { padding-inline:3px }
+}
+@media (max-width:430px) {
+  .mf-producer-shell .hlb .bf-tab-row .bf-tabs { gap:0 8px }
+  .bf-tab-row .bf-tabs button { font-size:12px }
+  .bf-tab-row .wf-sequence-actions button { font-size:12px }
+  .bf-palette { grid-template-columns:repeat(2,minmax(0,1fr)) }
+}
