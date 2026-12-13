@@ -332,6 +332,16 @@ p > #campaign-open-notice { padding-inline: 8px; line-height: inherit; font-size
 /* The dialog button layout must respect the description queue's hidden state. */
 .modal-foot [data-action="retryDescription"][hidden] { display: none; }
 
+.ws-workspace:has([data-ws-format="16:9"][aria-pressed="true"]) #text-output .mf-direct-selection.is-expanded {
+  /* Paint inside the measured frame, clear of the photo's logo and copy. */
+  outline-offset: -2px;
+  box-shadow: 0 0 0 1px #fff9;
+}
+.ws-workspace:has([data-ws-format="16:9"][aria-pressed="true"]) #text-output .mf-direct-selection.is-expanded:focus-visible {
+  outline-color: #285b49;
+  box-shadow: 0 0 0 1px #fff, inset 0 0 0 3px #fff;
+}
+
 /* Preserve two separate 26px targets on short text frames. */
 :is(.ws-scene-output, #text-output) .mf-direct-handle:is(.nw,.ne) { margin-top: calc(-1 * var(--handle-outset, 0px)); }
 :is(.ws-scene-output, #text-output) .mf-direct-handle:is(.sw,.se) { margin-top: var(--handle-outset, 0px); }

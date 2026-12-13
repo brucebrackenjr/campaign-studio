@@ -246,8 +246,12 @@ function resizeTextGesture(start, corner, dx, dy, keyboard = false) {
   const placement = {
     ...start.placement, font_size: fontSize,
     width: Math.min(1, start.placement.width * scale),
-    left: Math.max(0, (x + (start.placement.left * editor.width - x) * scale) / editor.width),
-    top: Math.max(0, (y + (start.placement.top * editor.height - y) * scale) / editor.height),
+    // Keep a fixed origin exact. Scaling its fractional distance from the
+    // rounded glyph edge can otherwise move the saved line by one pixel.
+    left: directionX > 0 ? start.placement.left
+      : Math.max(0, (x + (start.placement.left * editor.width - x) * scale) / editor.width),
+    top: directionY > 0 ? start.placement.top
+      : Math.max(0, (y + (start.placement.top * editor.height - y) * scale) / editor.height),
   };
   if (placement.font_size === start.placement.font_size) return start;
   return { ...start, placement, bounds: [x + (left - x) * scale, y + (top - y) * scale, x + (right - x) * scale, y + (bottom - y) * scale], patch: { ...start.patch, [start.id]: placement }, anchor: {

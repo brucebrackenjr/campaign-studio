@@ -355,3 +355,16 @@ test('a late resize measurement saves the fixed corner once and respects a faile
     assert.deepEqual(scheduled,failed ? [] : [true]);
   }
 });
+
+test('resizing from the right or bottom preserves fractional fixed edges', () => {
+  const f=keyboardFixture();
+  f.context.start={id:'cta',placement:{left:0.0920733104238259,top:0.32609494320351284,width:.88,font_size:36,font_id:'noto_sans',color:null},bounds:[99,626,469,662],patch:{},anchor:null};
+  f.run('textEditor.height=1920');
+  for (const corner of ['se','ne','sw']) {
+    const east=corner.endsWith('e'),south=corner.startsWith('s');
+    const value=f.run(`resizeTextGesture(start,'${corner}',${east?50:-50},${south?20:-20})`);
+    assert.equal(value.placement.font_size,41);
+    if (east) assert.equal(value.placement.left,f.context.start.placement.left);
+    if (south) assert.equal(value.placement.top,f.context.start.placement.top);
+  }
+});
