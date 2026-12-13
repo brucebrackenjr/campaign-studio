@@ -519,3 +519,15 @@ def test_brief_preview_layers_recolor_inherited_text_without_changing_custom_blo
     saved = client.post(f"/api/motif/campaigns/{cid}/authored", json=action(client, cid))
     assert saved.status_code == 200
     assert all(client.get(url).status_code == 404 for url in urls)
+
+
+def test_preview_contrast_samples_only_the_letters():
+    from campaign_studio.brief_preview import _low_contrast
+
+    with Image.new("RGBA", (200, 100), "white") as base, Image.new("RGBA", base.size) as mask:
+        bounds = (10, 5, 180, 80)
+        assert not _low_contrast(base, mask, bounds, "#ffffff")
+        mask.paste("white", (14, 12, 40, 50))
+        base.paste("#243942", (14, 12, 40, 50))
+        assert _low_contrast(base, mask, bounds, "#263B30")
+        assert not _low_contrast(base, mask, bounds, "#F4F2EC")

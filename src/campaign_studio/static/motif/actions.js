@@ -65,6 +65,15 @@ async function savePendingNavigation() {
   if (pendingNav && modal === "unsaved") openModal("unsaved");
 }
 
+function refreshAfterCreation(message) {
+  // The editor is interactive as soon as it opens. A slower Workbench read
+  // must not hold the action lock or consume the first click in the editor.
+  const owner = draft;
+  refreshCatalog().catch(() => {
+    if (draft === owner) toast(message + " Reopen the Workbench to refresh its list.");
+  });
+}
+
 async function openCreatedCampaign() {
   // Keep the returned identity through read failures; never create it again.
   try {
@@ -74,11 +83,7 @@ async function openCreatedCampaign() {
     openModal("creation-open-failed");
     return;
   }
-  try {
-    await refreshCatalog();
-  } catch {
-    toast("Your campaign was created. The Workbench could not refresh; try opening it again later.");
-  }
+  refreshAfterCreation("Your campaign was created.");
 }
 
 async function openImportedCampaign() {
@@ -91,11 +96,7 @@ async function openImportedCampaign() {
     openModal("import-open-failed");
     return;
   }
-  try {
-    await refreshCatalog();
-  } catch {
-    toast("Your brief was imported. The Workbench could not refresh; try opening it again later.");
-  }
+  refreshAfterCreation("Your brief was imported.");
 }
 
 async function confirmStop() {
@@ -173,10 +174,33 @@ function chooseEditorFormat({ product, format, replacement = false, canApply, is
     $('[data-editor-choice="keep"]', host).focus();
   });
 }
+let toastTimer;
 function toast(message) {
+  clearTimeout(toastTimer);
   $("#toast").textContent = message;
   $("#toast").classList.add("show");
-  setTimeout(() => $("#toast").classList.remove("show"), 7000);
+  toastTimer = setTimeout(clearToast, 7000);
+}
+async function saveCampaignName() {
+  const status = $("#toast");
+  const message = "Saving campaign name…";
+  const timer = setTimeout(() => {
+    clearTimeout(toastTimer);
+    status.textContent = message;
+    status.classList.add("show");
+  }, 250);
+  try {
+    await saveDraft();
+  } catch (error) {
+    // The persistent recovery banner already explains a failed save and
+    // offers the appropriate next action. Avoid a second, conflicting toast.
+    if (!getSaveState()?.problem || !$("#project-save-recovery")) throw error;
+    return;
+  } finally {
+    clearTimeout(timer);
+    if (status.textContent === message) clearToast();
+  }
+  render();
 }
 function creationFeedback(message) {
   const feedback = $("#creation-feedback");
@@ -186,6 +210,7 @@ function creationFeedback(message) {
   feedback.classList.add("creation-error");
 }
 function clearToast() {
+  clearTimeout(toastTimer);
   $("#toast").classList.remove("show");
 }
 function render({ preserveModal = false } = {}) {
@@ -216,6 +241,7 @@ function render({ preserveModal = false } = {}) {
   mountBriefFlow();
   restoreProjectControls({ preserveModal });
   mountProjectViews();
+  if (page === "handoff" && typeof retainHandoffView === "function") retainHandoffView();
   if (page === "review" && reviewTab !== "product" && typeof retainNavigationView === "function")
     retainNavigationView();
   if (page === "review" && reviewTab === "product" && $(".ws-workspace")) mountStudioVisit();
@@ -369,7 +395,7 @@ async function finishPendingNavigation() {
 
 async function navigate(target) {
   if (typeof retainNavigationView === "function") retainNavigationView();
-  if (studioWorkspace && !await leaveStudioWorkspace()) return;
+  if (studioWorkspace && !await leaveStudioWorkspace({ keepEntry: target !== "review" })) return;
   if (target !== "campaign" && typeof guardBrandNavigation === "function" &&
       guardBrandNavigation({ kind: "page", target })) return;
   if (draft && page === "production") {
@@ -454,8 +480,8 @@ modalView = function () {
   if (modal === "invalid-import")
     return dialog(
       "This brief needs a small repair.",
-      `${notice(importErrorMessage, "Nothing has been replaced, and no image request was made.", "block")}<p class="muted">Correct the named fields in your JSON brief, then return to import and choose the updated file.</p>`,
-      btn("Keep my work", "close") +
+      `${notice(importErrorMessage, "Choose a corrected JSON file or download the example brief.", "block")}`,
+      btn("Close", "close") +
         btn("Return to import", "returnImport", "primary"),
     );
   if (modal === "campaigns")
@@ -791,6 +817,16 @@ async function upload(file, owner = draft, target = modalProduct) {
       throw Object.assign(new Error("This image has transparent areas. Select a product image without transparency."), {
         input_image: { kind: "transparent_scene" },
       });
+    }
+    // Earlier example briefs put attachment instructions in the credit fields.
+    // Clear only those exact defaults, leaving the producer’s own notes intact.
+    if (target.origin === "Placeholder filename. Attach your product photo after import.") {
+      target.origin = "Not provided";
+      if (modal === "product") $("#product-origin").value = target.origin;
+    }
+    if (target.rights === "Not provided. Replace with your image usage rights.") {
+      target.rights = "Not provided";
+      if (modal === "product") $("#product-rights").value = target.rights;
     }
     if (localOnly) {
       discardLocalProductPhoto(target);
@@ -1306,9 +1342,7 @@ async function dispatchAction(data) {
         try {
           value = JSON.parse(text);
         } catch {
-          throw new Error(
-            "This file is not valid JSON. Your existing campaign is unchanged.",
-          );
+          throw new Error("This file is not valid JSON.");
         }
         creationSubmitting = true;
         $('[data-action="doImport"]').textContent = "Importing JSON…";
@@ -1328,8 +1362,7 @@ async function dispatchAction(data) {
         clearProjectTarget("rename");
         closeModal({ retain: false });
         markDirty();
-        await saveDraft();
-        render();
+        await saveCampaignName();
         break;
       case "planInput": {
         const findings = activeBlockedProposal()?.findings || model.plan?.findings || [];
@@ -1745,6 +1778,7 @@ document.addEventListener("keydown", event => {
         document.body.dataset.campaign,
         document.body.dataset.page,
         typeof history === "undefined" ? null : studioLocation?.gallery || history.state?.view?.gallery,
+        true,
       );
       await restoreStudioNavigation(studioLocation);
       restorePendingRename();

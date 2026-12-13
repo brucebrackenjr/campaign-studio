@@ -374,7 +374,7 @@ async function requestBriefPreview(context, request) {
       result.target.product_id !== request.body.product_id || result.target.market !== request.body.market || result.target.ratio !== request.body.ratio)
     throw Error("Preview target mismatch");
   if (result.logo) {
-    briefFacts.logos.set(result.logo.reference, { ...result.logo, filename: briefFacts.logos.get(result.logo.reference)?.filename || "Campaign logo" });
+    briefFacts.logos.set(result.logo.reference, { ...result.logo, filename: model.photo_names?.[result.logo.reference] || briefFacts.logos.get(result.logo.reference)?.filename || "Campaign logo" });
     context.metadataChanged = true;
   }
   const local = briefViewModel(context);
@@ -392,6 +392,7 @@ async function requestBriefPreview(context, request) {
   context.fitted = result.fitted_outputs.length ? `Resized to fit · ${result.fitted_outputs.length} ${result.fitted_outputs.length === 1 ? "image" : "images"}` : "";
   return { identity: request.identity, url: result.image.url, kind: result.kind, layers: result.layers,
     layerKey: briefPreviewLayerKey(context), version: body.version,
+    lowContrast: result.low_contrast,
     alt: `Current Brief · ${briefTargetLabel({ name: request.body.brief.products.find(p => p.id === request.body.product_id)?.name, market: request.body.market, ratio: request.body.ratio })}`,
     note: context.fitted || undefined };
 }
@@ -658,7 +659,7 @@ async function briefAction(context, action) {
     draft.brand.logo_path = "";
     draft.brand.logo_provenance = { label: "Not provided", rights: "Not provided", synthetic: false };
     context.logoStatus = "accepted"; context.logoMessage = "";
-    markDirty(); refreshBriefFlow(context); return;
+    saveBriefLogo(context); return;
   }
   if (verb === "cancel-logo-upload") { cancelBriefLogoUpload(context); return; }
   if (verb === "open-studio" && briefLogoUploadPending()) {
@@ -730,6 +731,14 @@ async function briefAction(context, action) {
   markDirty(); refreshBriefFlow(context);
   if (verb === "add-color") $(`#bf-palette-${draft.brand.palette.length - 1}`)?.focus();
 }
+function saveBriefLogo(context) {
+  markDirty();
+  // An attachment is a completed action. Flush it without waiting for the
+  // typing delay, unless the user still needs to decide about shared copy.
+  if (typeof saveProject === "function" && !pendingCampaignCopy().length)
+    void saveProject({ deferTyping: true }).catch(() => {});
+  refreshBriefFlow(context);
+}
 async function attachBriefLogo(context, file) {
   if (!ownsBrief(context)) return;
   if (typeof brandUpdating !== "undefined" && brandUpdating) return;
@@ -743,15 +752,16 @@ async function attachBriefLogo(context, file) {
     const asset = await withBriefPreviewPaused(() => api("/api/uploads", undefined, { method: "POST", headers: {
       "Content-Type": file.type || "application/octet-stream", "X-Campaign-Token": $('meta[name="campaign-token"]').content,
       "X-Campaign-Id": owner, "X-Image-Role": "logo",
+      "X-Original-Filename": encodeURIComponent(file.name),
       "X-Asset-Name": encodeURIComponent((draft.brand?.name || "Brand") + " logo"),
     }, body: file, signal: upload.controller.signal }), () => ownsBrief(context) && generation === context.upload && !upload.controller.signal.aborted);
     if (!asset || !ownsBrief(context) || generation !== context.upload) return;
     draft.brand.logo_path = asset.reference;
     draft.brand.logo_provenance = copy(asset.provenance);
-    briefFacts.logos.set(asset.reference, { ...asset, filename: file.name });
+    briefFacts.logos.set(asset.reference, { ...asset, filename: asset.display_name || file.name });
     context.logoStatus = "accepted";
     context.logoMessage = "";
-    markDirty(); refreshBriefFlow(context);
+    saveBriefLogo(context);
   } catch (error) {
     if (!ownsBrief(context) || generation !== context.upload) return;
     context.logoStatus = "";

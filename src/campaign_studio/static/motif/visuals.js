@@ -109,6 +109,13 @@ const MotifVisuals = (() => {
   }
   for (const type of ["input", "click"])
     window.addEventListener?.(type, resumeAfterPrompt, { capture: true, passive: true });
+  function productionPreviewChanging() {
+    if (typeof page === "undefined" || page !== "production") return false;
+    const phase = typeof getSaveState === "function" && getSaveState()?.phase;
+    return (typeof modal !== "undefined" && modal === "product") ||
+      phase === "dirty" || phase === "saving" || model?.unplanned_draft ||
+      currentPreparation()?.status === "pending";
+  }
   function pump() {
     // Visit mounted cards in reading order. Promote queued prefetch work
     // when it becomes visible without starting another decode for the same key.
@@ -142,7 +149,8 @@ const MotifVisuals = (() => {
           const versioned = url.match(
             /\/api\/campaigns\/([^/]+)\/composition\/[^/]+\//,
           );
-          if (versioned && (versioned[1] !== C.id || key(url) !== id))
+          if (versioned && (versioned[1] !== C.id || key(url) !== id ||
+              (url.includes("/thumbnails/") && productionPreviewChanging())))
             throw new Error("Preview was superseded");
           const currentVersion = model?.composition_version || model?.version;
           const requestURL =
@@ -258,8 +266,7 @@ const MotifVisuals = (() => {
           studioWorkspace ||
           // Planning can retire every preview URL. The updated Production
           // cards mount again when it finishes, including after a retry.
-          (page === "production" && (model?.unplanned_draft ||
-            currentPreparation()?.status === "pending"))
+          productionPreviewChanging()
         )
           return;
         for (const output of model?.manifest?.outputs || [])

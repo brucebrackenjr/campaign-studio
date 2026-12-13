@@ -4,7 +4,7 @@ import copy
 import hashlib
 import io
 
-from PIL import Image
+from PIL import Image, ImageColor
 from pydantic import Field, TypeAdapter, ValidationError
 
 from campaign_studio.authored import AuthoredProjects
@@ -69,6 +69,22 @@ class BriefPreview(Contract):
     product_id: Identifier
     market: Market
     ratio: Ratio
+
+
+def _low_contrast(base, layer, bounds, color):
+    """Advisory only. Sample behind solid letter strokes, excluding empty space."""
+    with (
+        layer.crop(bounds) as letters,
+        letters.getchannel("A") as alpha,
+        alpha.point(lambda value: 255 if value >= 128 else 0) as strokes,
+        base.crop(bounds) as photo,
+        photo.convert("L") as brightness,
+    ):
+        counts = brightness.histogram(mask=strokes)
+    # Flag obvious blending only, without changing the producer’s chosen colors.
+    ink = ImageColor.getcolor(color, "L")
+    close = sum(counts[max(0, ink - 40) : ink + 41])
+    return close * 2 > sum(counts)
 
 
 def representative_preview(state, campaign_id, action, *, with_layers=False):
@@ -352,6 +368,10 @@ def representative_preview(state, campaign_id, action, *, with_layers=False):
             for block in text_blocks(text, action.ratio, framing):
                 layer = text_block_overlay(block["lines"], base.size, "#FFFFFF")
                 try:
+                    if scene is not None and _low_contrast(
+                        base, layer, block["bounds"], block["color"] or brand.text_color
+                    ):
+                        result.setdefault("low_contrast", []).append(block["id"])
                     with io.BytesIO() as buffer:
                         save_srgb(layer, buffer, compress_level=3)
                         layers[block["id"]] = buffer.getvalue()

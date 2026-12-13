@@ -117,8 +117,17 @@ function paintStudioSave(state) {
   if (!owner) return;
   const controls = $('[data-ws-slot="controls"]', owner.root);
   const failed = ["error", "conflict"].includes(state.phase);
-  clearTimeout(owner.savedTimer);
-  // Ordinary Studio autosaves are silent; only a real failure needs attention.
+  const progress = $("[data-save-wait]", owner.root);
+  // Fast edits stay silent. A slow save must remain visible across tool switches.
+  if (progress && state.phase === "saving") {
+    clearTimeout(owner.savedTimer);
+    owner.savedTimer = setTimeout(() => {
+      if (studioWorkspace === owner) progress.textContent = "Saving changes…";
+    }, 650);
+  } else if (progress && (state.phase !== "dirty" || !studioSave?.busy())) {
+    clearTimeout(owner.savedTimer);
+    progress.textContent = "";
+  }
   let node = $('[data-studio-recovery]', owner.root);
   if (!failed) {
     node?.remove();
@@ -130,6 +139,7 @@ function paintStudioSave(state) {
     node.className = "ws-save-recovery";
     node.setAttribute("role", "alert");
     controls.prepend(node);
+    controls.scrollTop = 0;
   }
   if (state.phase === "conflict") {
     owner.scene?.status("");

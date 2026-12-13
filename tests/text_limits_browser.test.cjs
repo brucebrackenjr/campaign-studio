@@ -17,7 +17,7 @@ function control(){
  const document={body:{append:node=>live.push(node)},getElementById:id=>elements.get(id),querySelectorAll:()=>[...elements.values()].filter(n=>n.id&&n.attributes),addEventListener:(event,fn)=>{listener=fn;},createElement:()=>({textContent:'',style:{setProperty(){}},setAttribute(){},getBoundingClientRect(){return{width:this.textContent.length*7}},append(...nodes){this.children=nodes;for(const node of nodes){node.parentElement=this;elements.set(node.id,node)}}})};
  const context=vm.createContext({scheduleStudioSave(){},document,window:{},MutationObserver:class{observe(){}}});
  vm.runInContext(readFileSync('src/campaign_studio/static/motif/text-limits.js','utf8'),context);
- return{api:context.window.MotifTextLimits,document,input,elements,attributes:input.attributes,make,live,type:(value,field=input)=>{field.value=value;listener({target:field});}};
+ return{window:context.window,api:context.window.MotifTextLimits,document,input,elements,attributes:input.attributes,make,live,type:(value,field=input)=>{field.value=value;listener({target:field});}};
 }
 
 test('counter mounts once around the same control and preserves an existing focus selection',()=>{
@@ -145,4 +145,21 @@ test('an inline campaign name hint replaces the popup and still blocks submit',(
   h.type('W'.repeat(25),field);
   assert.equal(hint.hidden,true);assert.equal(h.api.guardFields([id]),true);
  }
+});
+
+test('a shared name is a hint and never prevents a save or masks the length limit',()=>{
+ const h=control(), field=h.make('new-name');
+ h.window.duplicateCampaignName=(_id,name)=>name.startsWith("Winter");
+ h.api.update(field);
+ field.parentElement.after=hint=>h.elements.set(hint.id,hint);
+ h.type('Winter',field);
+ const hint=h.elements.get('new-name-length-hint');
+ assert.match(hint.textContent,/saved separately/);
+ assert.equal(h.api.guardFields(['new-name']),true);
+ assert.equal(field.validityMessage,'');
+ h.type('Winter'.repeat(5),field);
+ assert.match(hint.textContent,/25 characters/);
+ assert.equal(h.api.guardFields(['new-name']),false);
+ h.type('Summer',field);
+ assert.equal(hint.hidden,true);
 });

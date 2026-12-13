@@ -8,11 +8,12 @@
 <title>{{ campaign.campaign_name }} – Motif campaign report</title>
 <style>body{margin:0;background:#f5f3eb;color:#26372a;font:15px/1.5 Arial,sans-serif}header{background:#263b2d;color:#f6f2df;padding:48px 6%}h1{font-size:56px;line-height:1.05;max-width:900px;margin:16px 0}h2{font-size:30px;margin-top:0}nav{padding:20px 6%;border-bottom:1px solid #cad2bd;display:flex;gap:25px;flex-wrap:wrap}a{color:inherit}main{padding:30px 6%}section{margin-bottom:42px}.stats{display:flex;gap:40px;flex-wrap:wrap}.stats strong{font-size:32px;display:block}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px}.card{background:#fffdf7;border:1px solid #cbd2c0;border-radius:5px;overflow:hidden}.image{height:330px;background:#e2e5d9;padding:18px;display:flex;align-items:center;justify-content:center}.image{overflow:hidden}.image a{display:flex;align-items:center;justify-content:center;width:100%;height:100%;min-width:0;min-height:0}.image img{width:100%;height:100%;object-fit:contain;max-width:100%;max-height:100%}.info{padding:20px}.info h3{margin:0 0 8px}.tag{background:#e1e9d4;padding:4px 7px;border-radius:4px;font-size:11px;display:inline-block}.missing{height:330px;background:#e7e8dd;display:grid;place-content:center;padding:18px;text-align:center}.muted{color:#68745e;font-size:13px}.details{padding:20px;background:#e6ecd9}.desc{font-size:13px}.row{display:flex;justify-content:space-between;gap:20px;border-bottom:1px solid #d4dcc6;padding:14px 0}footer{border-top:1px solid #cbd2bd;padding:25px 6%;font-size:12px}a:focus-visible{outline:3px solid #c43826;outline-offset:5px}@media(max-width:850px){.grid{grid-template-columns:1fr 1fr}h1{font-size:42px}}@media(max-width:550px){.grid{grid-template-columns:1fr}.image{height:360px}}@media print{.card{break-inside:avoid}nav{display:none}}</style>
 </head><body>
+{% set single = campaign.metrics.requested_images == 1 %}
 {% set selected = campaign.export_scope is defined and campaign.export_scope.kind == "selection" %}
 <header>
 <div style="letter-spacing:3px;font-size:12px">{{ brand_name }} / CAMPAIGN REVIEW</div>
 <h1>{{ campaign.campaign_name }}</h1>
-<p>{% if campaign.composition_version %}{{ 'Saved campaign preview' if campaign.preview else 'Saved campaign export' }} · {% else %}Revision {{ revision_number }} · {% endif %}{{ ('Complete preview' if campaign.complete else 'Partial preview') if campaign.preview else ('Selected images package' if selected else ('Complete campaign package' if campaign.complete else 'Partial campaign package')) }} · {{ campaign.metrics.completed_images }} of {{ campaign.metrics.requested_images }} images</p>
+<p>{% if campaign.composition_version %}{{ 'Saved campaign preview' if campaign.preview else 'Saved campaign export' }} · {% else %}Revision {{ revision_number }} · {% endif %}{{ ('Complete preview' if campaign.complete else 'Partial preview') if campaign.preview else (('Selected image package' if single else 'Selected images package') if selected else ('Complete campaign package' if campaign.complete else 'Partial campaign package')) }} · {{ campaign.metrics.completed_images }} of {{ campaign.metrics.requested_images }} {{ 'image' if single else 'images' }}</p>
 <p style="font-size:13px">{% if campaign.preview %}Preview the current saved campaign. Full-size PNGs and the offline report are created when you download the ZIP. Keep Motif running to view this preview.{% else %}Open, inspect, and retrieve every available full-size PNG. This report works offline.{% endif %}{% if report_created_label %}<br>Report snapshot · {{ report_created_label }}. Later work is not included.{% endif %}</p>
 </header>
 {% if selected %}<p class="details">This package contains {{ campaign.metrics.completed_images }} selected {{ "image" if campaign.metrics.completed_images == 1 else "images" }} from {{ campaign.export_scope.campaign_image_count }} campaign images. Generation attempts and spend below describe the whole campaign.</p>{% endif %}
@@ -20,12 +21,13 @@
 <main>
 <section class="stats" aria-label="Package summary">
 <div><strong>{{ campaign.product_names|length }}</strong>{{ 'product' if campaign.product_names|length==1 else 'products' }}</div>
-<div><strong>{{ campaign.outputs|map(attribute='market')|unique|list|length }}</strong>markets</div>
+{% set market_count = campaign.outputs|map(attribute='market')|unique|list|length %}
+<div><strong>{{ market_count }}</strong>{{ 'market' if market_count == 1 else 'markets' }}</div>
 <div><strong>{{ campaign_display.spend }}</strong>Campaign spend estimate{% if campaign_display.spend_helper %}<p class="muted">{{ campaign_display.spend_helper }}</p>{% endif %}</div>
 </section>
 {% set logo_omitted = campaign.findings|default([])|selectattr('rule', 'equalto', 'logo_presence')|selectattr('severity', 'equalto', 'warning')|list %}
-<section id="images"><h2>{{ "Your selected images." if selected else "The complete picture." }}</h2>
-{% if logo_omitted %}<p><strong>These images have no logo.</strong></p>{% endif %}
+<section id="images"><h2>{{ ('Your selected image.' if campaign.metrics.completed_images == 1 else 'Your selected images.') if selected else ('The complete picture.' if campaign.complete else 'Available and missing images.') }}</h2>
+{% if logo_omitted %}<p><strong>{{ 'This image has no logo.' if campaign.metrics.completed_images == 1 else 'These images have no logo.' }}</strong></p>{% endif %}
 <p class="muted">{{ 'These previews show the saved composition. Download the ZIP from Handoff for full-size PNGs.' if campaign.preview else 'Click an image for its full-size PNG.' }}</p>
 <div class="grid">
 {% for market,language in languages.items() %}{% for ratio,size in sizes.items() %}
@@ -35,7 +37,7 @@
 <article class="card">
 {% if output.file %}
 <div class="image"><a href="{{ output.file }}"><img src="{{ output.file }}" alt="{{ output.accessible_description or ('Image description not supplied. ' ~ name ~ ', ' ~ language ~ ', ' ~ size ~ '.') }}" aria-describedby="description-{{ output.product_id }}-{{ market }}-{{ ratio|replace(':','x') }}"></a></div>
-{% else %}<div class="missing"><strong>Image not available</strong><p>Not available: {{ output.omission }}</p></div>{% endif %}
+{% else %}<div class="missing"><strong>Image unavailable</strong><p>{{ output.omission }}</p></div>{% endif %}
 <div class="info">
 <h3>{{ name }}</h3><p class="muted">{{ language }} · {{ size }} {{ ratio }}<br>{{ output.width }} × {{ output.height }} PNG</p>
 
@@ -51,24 +53,24 @@
 <section id="production">
 <h2>The work behind the work.</h2>
 <div class="row"><span>Campaign</span><b>{{ campaign.campaign_name }}{% if not campaign.composition_version %} / revision {{ revision_number }}{% endif %}</b></div>
-<div class="row"><span>{{ "Selected images · included / selected" if selected else "Current images · available / expected" }}</span><b>{{ campaign.metrics.completed_images }} / {{ campaign.metrics.requested_images }}</b></div>
+<div class="row"><span>{{ ("Selected image · included / selected" if single else "Selected images · included / selected") if selected else "Current images · available / expected" }}</span><b>{{ campaign.metrics.completed_images }} / {{ campaign.metrics.requested_images }}</b></div>
 <div class="row"><span>Campaign generation attempts</span><b>{{ campaign_display.attempts }}{% if campaign_display.attempts_helper %}<br><small class="muted">{{ campaign_display.attempts_helper }}</small>{% endif %}</b></div>
-<div class="row"><span>This operation · processing</span><b>{{ (campaign.metrics.elapsed_processing_seconds|string ~ ' seconds') if campaign.metrics.elapsed_processing_seconds is not none else 'Not recorded' }}</b></div>
+<div class="row"><span>This operation · processing</span><b>{{ (campaign.metrics.elapsed_processing_seconds|string ~ (' second' if campaign.metrics.elapsed_processing_seconds == 1 else ' seconds')) if campaign.metrics.elapsed_processing_seconds is not none else 'Not recorded' }}</b></div>
 <div class="row"><span>Campaign spend estimate</span><b>{{ campaign_display.spend }}{% if campaign_display.spend_helper %}<br><small class="muted">{{ campaign_display.spend_helper }}</small>{% endif %}</b></div>
 <div class="row"><span>Time comparison</span><b>Not estimated – complete baseline not supplied</b></div>
 <details><summary>Full production details and estimates</summary>
 {% if campaign.composition_version %}
 <p>Image generation prepares source photography. This export composes saved sources, wording, and logos locally; it does not send an image-generation request.</p>
-<p>{{ campaign_display.attempts }} recorded campaign generation attempts. {{ campaign_display.attempts_helper }}</p>
+<p>{{ campaign_display.attempts }} recorded campaign generation {{ 'attempt' if campaign_display.attempts == '1' else 'attempts' }}. {{ campaign_display.attempts_helper }}</p>
 {% if campaign.campaign_metrics.attempted_requests %}
-<ul><li>{{ campaign.campaign_metrics.successful_requests }} decoded source responses</li><li>{{ campaign.campaign_metrics.failed_requests }} failed {{ 'request' if campaign.campaign_metrics.failed_requests==1 else 'requests' }}</li><li>{{ campaign.campaign_metrics.unknown_requests }} {{ 'request without a confirmed result' if campaign.campaign_metrics.unknown_requests==1 else 'requests without confirmed results' }}</li></ul>
+<ul><li>{{ campaign.campaign_metrics.successful_requests }} decoded source {{ 'response' if campaign.campaign_metrics.successful_requests == 1 else 'responses' }}</li><li>{{ campaign.campaign_metrics.failed_requests }} failed {{ 'request' if campaign.campaign_metrics.failed_requests==1 else 'requests' }}</li><li>{{ campaign.campaign_metrics.unknown_requests }} {{ 'request without a confirmed result' if campaign.campaign_metrics.unknown_requests==1 else 'requests without confirmed results' }}</li></ul>
 <p>Estimates are not provider bills. Failed or interrupted requests may still incur charges.</p>
 {% endif %}
 {% if campaign_display.detail and campaign_display.detail != campaign_display.attempts_helper %}<p>{{ campaign_display.detail }}</p>{% endif %}
-<p>Local rendering for this download: {{ (campaign.metrics.local_render_seconds|string ~ ' seconds') if campaign.metrics.local_render_seconds is not none else 'Not performed for this preview' }}.</p>
+<p>Local rendering for this download: {{ (campaign.metrics.local_render_seconds|string ~ (' second' if campaign.metrics.local_render_seconds == 1 else ' seconds')) if campaign.metrics.local_render_seconds is not none else 'Not performed for this preview' }}.</p>
 <p class="muted">Saved composition: <code>{{ campaign.composition_version }}</code>. This report includes the wording, layout, and image descriptions saved at the time it was opened or exported.</p>
 {% else %}
-<p>{{ campaign.metrics.completed_images }} of {{ campaign.metrics.requested_images }} requested images saved.</p>
+<p>{{ campaign.metrics.completed_images }} of {{ campaign.metrics.requested_images }} requested {{ 'image' if single else 'images' }} saved.</p>
 <p>{{ campaign.metrics.reused_sources }} {{ 'product uses' if campaign.metrics.reused_sources==1 else 'products use' }} supplied or replayed imagery.</p>
 <p>{{ campaign.metrics.attempted_requests }} image {{ 'request' if campaign.metrics.attempted_requests==1 else 'requests' }} for this saved run through this revision, with an allowance of {{ campaign.metrics.request_allowance }}.</p>
 <ul><li>{{ campaign.metrics.successful_requests }} image {{ 'response' if campaign.metrics.successful_requests==1 else 'responses' }} decoded</li><li>{{ campaign.metrics.failed_requests }} failed {{ 'request' if campaign.metrics.failed_requests==1 else 'requests' }}</li><li>{{ campaign.metrics.unknown_requests }} {{ 'request without a confirmed result' if campaign.metrics.unknown_requests==1 else 'requests without confirmed results' }}</li><li>{{ campaign.metrics.received_pending_local }} received {{ 'response' if campaign.metrics.received_pending_local==1 else 'responses' }} awaiting local processing</li></ul>
@@ -84,7 +86,7 @@
 {% if estimate and estimate.pricing_source and estimate.pricing_date %}<p class="muted">Pricing reference: {{ estimate.pricing_source }} · {{ estimate.pricing_date }}. Estimates are not invoices or spending caps.</p>{% endif %}
 {% if campaign_display.detail %}<p><strong>Campaign estimate:</strong> {% if campaign_display.has_known_portion %}{{ campaign_display.spend_helper }} {% endif %}{{ campaign_display.detail }}</p>{% endif %}
 <p class="muted">{% if campaign.campaign_metrics.usage_cost_estimate.pricing_source and campaign.campaign_metrics.usage_cost_estimate.pricing_date %}Campaign usage pricing reference: {{ campaign.campaign_metrics.usage_cost_estimate.pricing_source }} · {{ campaign.campaign_metrics.usage_cost_estimate.pricing_date }}. {% endif %}Each request uses its saved model and verified pricing where available. An incomplete estimate is not a total.</p>
-<p>Measured processing for this saved revision operation: {{ (campaign.metrics.elapsed_processing_seconds|string ~ ' seconds') if campaign.metrics.elapsed_processing_seconds is not none else 'Not recorded' }}. Local rendering: {{ (campaign.metrics.local_render_seconds|string ~ ' seconds') if campaign.metrics.local_render_seconds is not none else 'Not recorded' }}. This is not total campaign working time. Time saved has not been measured.</p>
+<p>Measured processing for this saved revision operation: {{ (campaign.metrics.elapsed_processing_seconds|string ~ (' second' if campaign.metrics.elapsed_processing_seconds == 1 else ' seconds')) if campaign.metrics.elapsed_processing_seconds is not none else 'Not recorded' }}. Local rendering: {{ (campaign.metrics.local_render_seconds|string ~ (' second' if campaign.metrics.local_render_seconds == 1 else ' seconds')) if campaign.metrics.local_render_seconds is not none else 'Not recorded' }}. This is not total campaign working time. Time saved has not been measured.</p>
 <p class="muted">Saved version: <code>{{ campaign.revision_id }}</code><br>Image descriptions snapshot: <code>{{ campaign.producer_metadata_snapshot.snapshot_id }}</code>. Updating these details does not change image pixels.</p>
 
 {% endif %}
@@ -94,7 +96,7 @@
 <section id="provenance"><h2>Origins stay with the images.</h2><div class="details">
 {% for source in campaign.sources %}<h3>{{ campaign.product_names[source.product_id] }}</h3><p>{% if source.imagery_origin %}{{ source.imagery_origin }} · {% endif %}{{ {'finished_scene':'Supplied finished scene','prepared_product':'Prepared product','concept':'Description-only concept'}.get(source.role,'Saved source') }} · {{ sentence(source.provenance.label) }} {{ sentence(source.provenance.rights) }}</p>{% endfor %}
 {% if not logo_omitted and campaign.logo_provenance %}<h3>Logo origin</h3><p>{{ sentence(campaign.logo_provenance.label) }} {{ sentence(campaign.logo_provenance.rights) }}</p>{% endif %}
-{% if campaign.replay %}<p>{% if campaign.replay.historical_requests is number %}Example imagery was prepared earlier: {{ campaign.replay.historical_requests }} historical requests. Excluded from this campaign’s totals.{% else %}Example imagery was prepared earlier; its request count was not recorded.{% endif %}</p>{% endif %}
+{% if campaign.replay %}<p>{% if campaign.replay.historical_requests is number %}Example imagery was prepared earlier: {{ campaign.replay.historical_requests }} historical {{ 'request' if campaign.replay.historical_requests == 1 else 'requests' }}. Excluded from this campaign’s totals.{% else %}Example imagery was prepared earlier; its request count was not recorded.{% endif %}</p>{% endif %}
 <p>Supplied descriptions belong to the saved campaign shown in this report.</p>
 </div></section>
 </main><footer><span style="display:inline-flex;align-items:center;gap:8px"><svg width="18" height="18" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><path fill="#e34530" d="M0 26V0H6L13 11L20 0H26V26H20V10L13 20L6 10V26Z" transform="translate(3 5.53) skewY(-11)"/></svg><strong>Motif</strong><span>– Campaign Studio</span></span><span style="margin-left:16px">A complete visual handoff.</span></footer>

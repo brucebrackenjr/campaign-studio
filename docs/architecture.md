@@ -60,7 +60,9 @@ One `Workspace` folder holds the saved work for this installation. It contains o
 
 Folders are created when needed. A campaign created from scratch has no imported brief to preserve, so Motif does not invent an `original.json` file for it. Current editing creates no permanent `Outputs/`, `Exports/`, or ZIP archive. It also creates no separate working `draft.json`, `plan.json`, or `manifest.json` files beside the images.
 
-The optional `uploads.display_name` column stores the basename of a newly attached product photo for display. Existing records keep a null value. When a production plan copies a photo into its run folder, the campaign document keeps the corresponding display label outside the creative brief and export. Motif uses the owned reference for every file read, write, and export.
+The optional `uploads.display_name` column stores the basename of a newly attached product photo or brand logo for display. Existing records keep a null value. When a production plan copies a photo into its run folder, the campaign document keeps the corresponding display label outside the creative brief and export. Motif uses the owned reference for every file read, write, and export.
+
+When an estimate changes, Motif checks the bytes of its campaign-owned input files and reuses existing snapshots. A restored photo can still point to a previous run’s input folder. A changed plan receives a new confirmation ID. SQLite records the new estimate, updates the campaign, and retires the superseded unused estimate in one transaction. Input files, confirmed requests, attempts, and regeneration receipts are preserved. Reopening the same estimate does not create another run.
 
 Uploaded files have readable names followed by unique identifiers, such as `leaflight-lantern-<identifier>.png`. The name helps a person recognize the file; the identifier distinguishes separate uploads with the same name. Moving text or changing the crop does not rename the photograph.
 
@@ -93,7 +95,7 @@ Each New campaign dialog gets a random identifier. For manual entry and JSON imp
 
 Campaign text fields save after a short pause in typing. Studio saves after a typing pause or a completed gesture, such as releasing a dragged logo. Existing product fields also autosave. **Done** finishes pending saves and closes the product editor. A new product is added only after **Add product** validates the form. Canceling that unfinished form does not add a product or store its selected image.
 
-Normal page navigation and export wait for pending saves. Routine saves are silent. A failed save displays an error and an appropriate retry or refresh action.
+Normal page navigation and export wait for pending saves. A Studio save or preview that lasts over 650 ms gets a status in the tool panel. A failed save displays an error and an appropriate retry or refresh action. A browser online event can retry a disconnected local scene save through the same queue. Its existing receipt check recognizes an acknowledged edit even if the response never arrived. Conflicts, rejected writes, exports, and paid generation stay outside this reconnect handler.
 
 Motif gives the current saved document a version marker to prevent one window from overwriting newer work from another. This is a randomly generated 32-character value inside the JSON document, separate from the permanent campaign ID.
 
@@ -111,7 +113,9 @@ Dragging, framing, and color changes redraw locally. Wording and font changes ob
 
 The scene owns one save queue across all tools. Its request combines changed wording, layout, artwork, and description under the existing campaign version check. Acknowledgements update the saved baseline without replacing newer local input. An uncertain retry retains the exact original request. Changing format, market, or page waits for pending saves; merely selecting another tool does not.
 
-The Studio gallery records the tab, language, market, availability filter, page number, comparison product IDs, and formats in browser history. On reload, Studio checks them against the current campaign and clamps the page to the available results. Product cards and All Images reuse the same decoded preview for each product, market, and format. Mounted previews take priority over idle prefetch work in the three-request queue.
+Campaign checks contrast behind the solid strokes of rendered text. After an edit settles, Studio checks a smaller, offscreen drawing of the same layers without reading pixels during a drag. Both flag text when more than half the sampled strokes are within 40 grayscale levels of the background. This visual hint leaves the selected color and exported pixels unchanged.
+
+The Studio gallery records the tab, language, market, availability filter, page number, comparison product IDs, and formats in browser history. An editor opened from that gallery occupies a separate history entry. Tool and format changes update the entry in place. On reload, Studio checks them against the current campaign and clamps the page to the available results. Product cards and All Images reuse the same decoded preview for each product, market, and format. Mounted previews take priority over idle prefetch work in the three-request queue.
 
 On page exit, the browser can hold one pending rename in session storage for a reload. Recovery checks the workspace, campaign, page, and saved version before reopening the field. Only an explicit save applies the name.
 
@@ -153,7 +157,7 @@ A successful request does not create every final ad. The photograph stays separa
 
 ## What happens during Download ZIP
 
-Handoff shows previews based on the current saved settings. A campaign-scoped browser selection stores stable product/market/format output IDs, initially selecting every available image. While automatic selection is active, newly eligible images join the set. Changing a checkbox, clearing the set, or removing unavailable images switches to a fixed selection. **Select all available** restores automatic selection. An intentionally empty selection disables ZIP delivery. Pagination, filters, and Studio round trips retain the selection; switching campaigns or reloading initializes it again. Removed or unavailable selected IDs remain visible in the count until explicitly removed.
+Handoff shows previews based on the current saved settings. A campaign-scoped browser selection stores stable product/market/format output IDs, initially selecting every available image. While automatic selection is active, newly eligible images join the set. Changing a checkbox, clearing the set, or removing unavailable images switches to a fixed selection. **Select all available** restores automatic selection. An intentionally empty selection disables ZIP delivery. Pagination, filters, and Studio round trips retain the selection. A fixed selection, including an empty one, also survives a reload of the Handoff history entry in the same workspace and campaign. Changing campaigns starts a fresh selection. Removed or unavailable selected IDs remain visible in the count until explicitly removed.
 
 Download ZIP freezes the selected IDs before waiting for saves. A nonempty selection matching all available outputs resolves to campaign scope, retaining partial-campaign confirmation for missing imagery. A smaller selection sends `output_ids` to the existing delivery service. Empty, duplicate, unknown, or unavailable selections are refused. The selection changes the output inventory, never campaign-wide validation. Download ZIP then performs these steps:
 

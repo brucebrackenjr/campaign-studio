@@ -56,7 +56,16 @@ def _photo_display_name(filename):
     if not isinstance(filename, str):
         return None
     name = filename.replace("\\", "/").rsplit("/", 1)[-1]
-    name = "".join(ch for ch in name if unicodedata.category(ch) not in {"Cc", "Cf", "Cs"}).strip()
+    # Joiners are meaningful within words and multi-codepoint emoji.
+    joiners = "\u200c\u200d"
+    name = (
+        "".join(
+            ch for ch in name if ch in joiners or unicodedata.category(ch) not in {"Cc", "Cf", "Cs"}
+        )
+        .strip()
+        .strip(joiners)
+        .strip()
+    )
     return name if name not in {"", ".", ".."} and len(name) <= 255 else None
 
 
@@ -192,7 +201,9 @@ class Intake:
         source_role=None,
         original_filename=None,
     ):
-        display_name = _photo_display_name(original_filename) if role == "product" else None
+        display_name = (
+            _photo_display_name(original_filename) if role in {"product", "logo"} else None
+        )
         details = self.validate_upload(payload, role, source_role)
         kind = details["type"]
         self.storage.require_capacity(len(payload) * 2)
@@ -372,7 +383,7 @@ class Intake:
         return path
 
     def photo_names(self, campaign_id, document, references):
-        """Look up only the current campaign's attached or retained photos."""
+        """Look up only the current campaign's attached logo and attached or retained photos."""
         frozen = document.get("frozen_photo_names", {})
         if not references:
             return {}
@@ -847,7 +858,7 @@ class Intake:
             raise ActionError(
                 "import_brief",
                 "This JSON brief is incomplete or invalid. Check its campaign, brand palette, "
-                "products, and language wording. Your current draft is unchanged.",
+                "products, and language wording. No campaign was created.",
                 422,
                 field_errors=validation_issues(error, imported_fields=True),
             ) from error
@@ -884,7 +895,6 @@ class Intake:
         return hints
 
     def prepare(self, campaign_id, expected, workspace):
-        from campaign_studio.authored import AuthoredProjects
         from campaign_studio.planning import canonical_hash
 
         document = self.read(campaign_id)
@@ -938,13 +948,21 @@ class Intake:
                 )
             old = workspace.run_for(campaign_id)
             frozen = None
+            superseded = None
             if old and old["state"] == "planned":
                 existing = workspace.state.plan(old["id"], current=False)
-                if self.same_source_plan(existing, plan):
-                    frozen = existing
-            if frozen is None:
-                run_id = workspace.state.create(plan, len(plan.generation_products))
-                frozen = workspace.state.plan(run_id, current=False)
+                if existing.replacement is None:
+                    if self.same_source_plan(existing, plan):
+                        frozen = existing
+                    elif (
+                        document.get("planned_run") == old["id"]
+                        and receipt.get("run_id") == old["id"]
+                    ):
+                        superseded = old["id"]
+            new_estimate = frozen is None
+            allowance = len(plan.generation_products)
+            if new_estimate:
+                run_id, frozen = workspace.state.freeze_inputs(plan, allowance, reuse_inputs=True)
             else:
                 run_id = old["id"]
                 # The current brief may have returned to an earlier plan after
@@ -955,12 +973,12 @@ class Intake:
                 ) == canonical_hash(document["authored"]["brief"]):
                     return frozen
             authored = document["authored"]["brief"]
+            # Preserve display labels separately from plans, render inputs, and exports.
+            copies = {}
             if "logo" in frozen.assets:
+                copies[frozen.brief.brand.logo_path] = authored["brand"].get("logo_path")
                 authored["brand"]["logo_path"] = frozen.brief.brand.logo_path
             products = {p.id: p for p in frozen.brief.products}
-            # The frozen input takes over from the upload. Preserve only its
-            # display label, outside the plan, rendering inputs, and export.
-            copies = {}
             for product in authored["products"]:
                 if products[product["id"]].source.role != "concept":
                     target = products[product["id"]].source.path
@@ -986,14 +1004,31 @@ class Intake:
                     source["path"] = frozen.brief.replay.sources[pid].path
             document["planned_run"] = run_id
             document["planned_authored_hash"] = canonical_hash(authored)
-            document["authored_base"] = AuthoredProjects(workspace).base(campaign_id)
+            document["authored_base"] = {
+                "run_id": run_id,
+                "revision_id": None,
+                "metadata_snapshot_id": None,
+            }
+            if (
+                superseded
+                and document.get("base_run") == superseded
+                and not document.get("base_revision")
+            ):
+                document["base_run"] = run_id
             document["version"] = uuid4().hex
             document["production_receipt"] = {
                 "request_version": expected,
                 "version": document["version"],
                 "run_id": run_id,
             }
-            write_draft(self.storage, campaign_id, document)
+            # A failed save must leave the prior estimate and its receipt together.
+            with self.storage.connect() as db:
+                db.execute("BEGIN IMMEDIATE")
+                if new_estimate:
+                    workspace.state.record_plan(db, run_id, frozen, allowance)
+                write_draft(self.storage, campaign_id, document, db=db)
+                if superseded:
+                    workspace.state.retire_estimate(db, campaign_id, superseded)
             return frozen
 
     @staticmethod

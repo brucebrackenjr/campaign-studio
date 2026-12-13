@@ -8,10 +8,12 @@ let studioGalleryReturn = null;
 // The server still supplies every editable value after a reload.
 function retainStudioNavigation() {
   if (typeof history === "undefined" || page !== "review" || !studioWorkspace) return;
+  if (typeof navigationBusy !== "undefined" && navigationBusy) return;
   history.replaceState({ ...history.state, studio: {
     campaign: C.id, product: studioWorkspace.product, language: lang,
     format: currentFormat, mode: studioWorkspace.mode,
     block: studioWorkspace.scene?.selected || "message",
+    ...(history.state?.fromGallery ? { fromGallery: true } : {}),
     ...(studioGalleryReturn?.campaign === C.id ? { gallery: studioGalleryReturn } : {}),
   } }, "", location.href);
 }
@@ -26,7 +28,9 @@ async function restoreStudioNavigation(context) {
   if (!output || !(output.url || canEditProduct(product))) return false;
   if (studioWorkspace) finishStudioVisit();
   currentProduct = product; currentFormat = context.format; lang = context.language;
-  await openStudioWorkspace(context.mode);
+  if (context.fromGallery && typeof history !== "undefined" && !navigationBusy)
+    history.replaceState({ ...history.state, fromGallery: true }, "", location.href);
+  await openStudioWorkspace(context.mode, { restoring: true });
   if (studioWorkspace?.campaign !== context.campaign || studioWorkspace.product !== context.product) return false;
   studioGalleryReturn = validatedStudioGallery(context.gallery) || studioGalleryReturn;
   studioWorkspace?.scene?.setMode(context.mode, context.block);
@@ -58,7 +62,8 @@ function currentStudioGallery() {
     products: selected.map(index => C.products?.[index]?.id), imageMarket, pageNum, filter, lang,
   };
 }
-function retainStudioGallery() {
+function retainStudioGallery(restoring = false) {
+  if (!restoring && typeof enterStudioEditor === "function") enterStudioEditor();
   studioGalleryReturn = currentStudioGallery();
 }
 function restoreStudioGallery(gallery = studioGalleryReturn) {
@@ -226,9 +231,9 @@ function studioShellView(mode) {
     format: FMT[currentFormat].ratio, formatLabel: FMT[currentFormat].name,
   };
 }
-async function openStudioWorkspace(mode = "text") {
+async function openStudioWorkspace(mode = "text", { restoring = false } = {}) {
   if (studioWorkspace) return switchStudioTarget({ mode });
-  retainStudioGallery();
+  retainStudioGallery(restoring);
   selected[0] = currentProduct;
   formats[0] = currentFormat;
   reviewTab = "product";
@@ -255,8 +260,9 @@ function mountStudioVisit(mode = "inspect") {
     try {
       if (control.dataset.wsMode) await switchStudioTarget({ mode: control.dataset.wsMode });
       else if (control.dataset.wsTarget === "format") await switchStudioTarget({ format: FMT.findIndex(f => f.ratio === control.dataset.wsFormat) });
-      else if (control.dataset.wsAction === "all-products" && await leaveStudioWorkspace()) {
-        restoreStudioGallery(); render();
+      else if (control.dataset.wsAction === "all-products") {
+        if (history.state?.fromGallery && history.length > 1) history.back();
+        else if (await leaveStudioWorkspace()) { restoreStudioGallery(); render(); }
       }
     } catch (error) { toast(error.message); }
   });
@@ -528,7 +534,7 @@ async function studioApplied(data, accept) {
   refreshStudioTargets();
   return true;
 }
-async function leaveStudioWorkspace() {
+async function leaveStudioWorkspace({ keepEntry = false } = {}) {
   const owner = studioWorkspace;
   if (!owner) return true;
   if (!await resolveStudioChanges()) return false;
@@ -545,17 +551,17 @@ async function leaveStudioWorkspace() {
     }
     useData(latest);
   }
-  finishStudioVisit();
+  finishStudioVisit(keepEntry);
   wordingReturn = null;
   return true;
 }
-function finishStudioVisit() {
+function finishStudioVisit(keepEntry = false) {
   if (!studioWorkspace) return;
   teardownStudioTool();
   studioWorkspace.sequence++;
   studioWorkspace = null;
-  if (typeof history !== "undefined") {
-    const { studio, ...state } = history.state || {};
+  if (!keepEntry && typeof history !== "undefined" && !(typeof navigationBusy !== "undefined" && navigationBusy)) {
+    const { studio, fromGallery, ...state } = history.state || {};
     history.replaceState(state, "", location.href);
   }
   document.body.classList.remove("ws-active");

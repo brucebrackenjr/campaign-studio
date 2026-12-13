@@ -423,7 +423,7 @@ test("Production recovery projects source counts and attempt outcomes", () => {
   h.context.currentBriefValue = () => h.context.model.plan_brief;
   const html = h.run("production()");
   assert.match(html, /Result not confirmed/);
-  assert.match(html, /This run: 1 of 1 requests used · 0 remaining/);
+  assert.match(html, /This run: 1 of 1 request used · 0 remaining/);
   assert.match(html, /The request result was not confirmed. A charge may still apply./);
   assert.match(html, /class="pr-operation-count">1 <small>\/ 2 source images/);
   assert.equal((html.match(/pr-product-card/g)||[]).length, 2);
@@ -1210,6 +1210,8 @@ test("export failure lists every remaining image and shrinks after successful re
   assert.match(retried,/Baker · Landscape · Spanish \(Mexico\)/);
   assert.doesNotMatch(retried,/Lantern|Chair|Sculpture/);
   assert.match(retried,/29 of 30 images/);
+  h.run('Object.assign(exportRecovery.progress, {total:1,completed:0})');
+  assert.match(h.run('exportFailureModal()'), /Retry failed image$/);
 });
 
 test('Handoff blocks invalid text layouts with an exact Studio repair path instead of offering a partial ZIP', () => {
@@ -1369,6 +1371,13 @@ test("a different workspace never receives progress or cancellation for the orig
   h.context.changed = Object.assign(new Error("Workspace changed"), {code:"workspace_changed"});
   await h.run('exportFailure(changed,deliveryPath(),deliveryVersion(),"zip",false,"original")');
   assert.equal(h.run('exportRecovery.code'), "workspace_changed");
+  h.context.dialog = (title, body, actions) => title + body + actions;
+  h.context.notice = text => text;
+  h.context.btn = (text, action) => `<button data-action="${action}">${text}</button>`;
+  const html = h.run("exportFailureModal()");
+  assert.match(html, /The workspace changed/);
+  assert.match(html, /Reopen the original workspace/);
+  assert.doesNotMatch(html, /retryExport/);
   await h.run("cancelExport()");
   assert.deepEqual(calls, []);
   assert.equal(h.context.modal, "");
@@ -1386,4 +1395,51 @@ test("Cancel export dismisses an interrupted transfer while the server is still 
   h.context.api = async () => { throw Object.assign(Error("Local error"), {status: 500}); };
   await assert.rejects(h.run("cancelExport()"), /Local error/);
   assert.equal(h.context.modal, "export-failure");
+});
+
+test("ZIP progress stops while a rejected session is being checked", async () => {
+  for (const same of [false, true]) {
+    const h = harness(), events = [];
+    h.context.model.manifest.metrics = {completed_images: 6};
+    h.context.damagedFiles = () => false;
+    h.context.$ = (key, root) => root ? root.querySelector(key) : h.get(key);
+    h.get('meta[name="campaign-workspace"]').content = "original";
+    h.context.DOMParser = class {
+      parseFromString() {
+        return {querySelector:key=>({content:key.includes("token")?"token":same?"original":"other"})};
+      }
+    };
+    h.context.api = async path => events.push(path);
+    h.context.watchDeliveryProgress = () => {events.push("watch");return () => events.push("stop")};
+    h.context.fetch = async () => {
+      events.push("check");
+      return {ok:true, text:async()=>""};
+    };
+    h.context.apiResponse = async () => {
+      events.push("submit");
+      throw Object.assign(new Error("Denied"), {status:403, code:"session"});
+    };
+    await h.run('downloadZIP(false,"job")');
+    assert.deepEqual(events, ["watch","submit","stop","check",...(same?["watch","submit","stop"]:[])]);
+  }
+});
+
+test("an interrupted workspace check after rejection never probes a ZIP job", async () => {
+  for (const mode of ["offline", "read", "unavailable"]) {
+    const h = harness(), calls = [];
+    h.context.model.manifest.metrics = {completed_images: 6};
+    h.context.damagedFiles = () => false;
+    h.context.api = async path => calls.push(path);
+    h.context.apiResponse = async () => {
+      throw Object.assign(new Error("Reopen the page"), {status:403, code:"session"});
+    };
+    h.context.fetch = async () => {
+      if (mode === "offline") throw new TypeError("offline");
+      return {ok: mode !== "unavailable", text: async () => { throw new TypeError("closed"); }};
+    };
+    await h.run('downloadZIP(false, "old-job")');
+    assert.equal(h.run('exportRecovery.code'), "session");
+    await h.run('cancelExport()');
+    assert.deepEqual(calls, []);
+  }
 });

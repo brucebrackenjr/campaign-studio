@@ -477,6 +477,7 @@ def test_authored_concept_plan_and_replan_keep_only_real_attachment_paths(
     request["authored"]["form_drafts"] = pending
     expected_outputs = len(brief["products"]) * len(brief["markets"]) * 3
     previous_run = None
+    first_inputs = None
     for audience in ("First authored plan", "Changed audience for the next plan"):
         request["authored"]["brief"]["audience"] = audience
         invalid = copy.deepcopy(request)
@@ -516,9 +517,21 @@ def test_authored_concept_plan_and_replan_keep_only_real_attachment_paths(
         }
         assert reopened["authored"]["brief"]["products"][0]["source"] == concept["source"]
         assert reopened["authored"]["form_drafts"] == pending
+        inputs = {k: a.reference for k, a in ws.state.plan(run_id).assets.items()}
+        if first_inputs is None:
+            first_inputs = inputs
+            assert all(
+                ref.startswith(ws.storage.project(cid).run(run_id) + "/Inputs/")
+                for ref in inputs.values()
+            )
+        else:
+            assert inputs == first_inputs
+            assert not ws.storage.path(ws.storage.project(cid).run(run_id)).exists()
+            with pytest.raises(StateError):
+                ws.state.confirm(previous_run, ws.state.plan(run_id).digest)
         if with_supplied_scene:
             source = reopened["authored"]["brief"]["products"][1]["source"]
-            assert source["path"].startswith(ws.storage.project(cid).run(run_id) + "/Inputs/")
+            assert source["path"] in first_inputs.values()
             assert source == model["plan_brief"]["products"][1]["source"]
         repeated = client.post(f"/api/motif/campaigns/{cid}/plan", json=body)
         assert repeated.status_code == 200, repeated.text
@@ -531,7 +544,7 @@ def test_authored_concept_plan_and_replan_keep_only_real_attachment_paths(
     saved = client.post(f"/api/motif/campaigns/{cid}/authored", json=request)
     assert saved.status_code == 200, saved.text
     assert action(client, cid)["authored"] == request["authored"]
-    assert len(ws.runs(cid)) == 2
+    assert [run["id"] for run in ws.runs(cid)] == [previous_run]
     assert all(ws.storage.path(path).read_bytes() == data for path, data in uploaded.items())
 
 

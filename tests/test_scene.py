@@ -327,3 +327,36 @@ def test_reset_prefers_clear_space_for_copy_over_moderately_readable_detail():
         assert 241 < moved[0]["bounds"][1] < moved[1]["bounds"][3] < 768
         photo.paste(108, (0, 30, 135, 96))
         assert _reset_layout(output, logo, blocks, photo, "#FFFFFF") == (output.framing, blocks)
+
+
+def test_reset_uses_a_compact_group_if_fence_and_horizon_cut_across_the_words():
+    from types import SimpleNamespace
+
+    from campaign_studio.brief import Copy, Framing
+    from campaign_studio.imaging import text_blocks
+    from campaign_studio.scene import _reset_layout
+
+    for headline in ("Let winter run wild.", "Vive el invierno a lo grande."):
+        output = SimpleNamespace(
+            text=Copy(message=headline, cta="Explore the collection."),
+            ratio="16:9",
+            width=1920,
+            height=1080,
+            framing=Framing(),
+        )
+        blocks = text_blocks(output.text, output.ratio, output.framing)
+        logo = [106, 32, 432, 250]
+        with Image.new("L", (240, 135), 112) as photo:
+            photo.paste(240, (0, 31, 240, 50))
+            frame, moved = _reset_layout(output, logo, blocks, photo, "#312820")
+            first, second = [b["bounds"] for b in moved]
+            assert logo[3] + 25 <= first[1] < first[3] <= second[1] - 25
+            assert second[3] <= 405
+            # A dark edge should not obscure the opening letters.
+            photo.paste(45, (0, 31, 20, 50))
+            _, inset = _reset_layout(output, logo, blocks, photo, "#312820")
+            assert all(block["bounds"][0] >= 160 for block in inset)
+            assert [b["bounds"] for b in text_blocks(output.text, output.ratio, frame)] == [
+                first,
+                second,
+            ]

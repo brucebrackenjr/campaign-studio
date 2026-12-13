@@ -58,16 +58,18 @@ def _reset_layout(output, logo_bounds, blocks, background=None, color=None):
 
     if background is None or framing.copy_placement != "bottom" or not blocks:
         return framing, blocks
-    # Score just the two regions on a small, already cropped grayscale preview.
+    # Score the candidate regions on a small, already cropped grayscale preview.
     # Compare the weakest line using its lower fifth of tonal differences.
     ink = ImageColor.getcolor(color, "L")
 
-    def separation(layout):
+    def separation(layout, *, leading_edge=False):
         scores = []
         for block in layout:
             x, y, r, b = block["bounds"]
             if not (0 <= x < r <= output.width and 0 <= y < b <= output.height):
                 return 0
+            if leading_edge:
+                r = min(r, x + 2 * gap)
             sx, sy = background.width / output.width, background.height / output.height
             with background.resize((32, 8), box=(x * sx, y * sy, r * sx, b * sy)) as region:
                 values = sorted(abs(pixel - ink) for pixel in region.tobytes())
@@ -76,25 +78,61 @@ def _reset_layout(output, logo_bounds, blocks, background=None, color=None):
 
     # Even a readable bottom line can run across a detailed subject. Move it
     # only for a clear improvement, with a higher bar for a readable default.
+    gap = round(min(output.width, output.height) * 0.05)
     current = separation(blocks)
     gain = 32 if current < 64 else 64
     if current + gain > 255:
         return framing, blocks
-    gap = round(min(output.width, output.height) * 0.05)
-    offset = bottom + gap - blocks[0]["bounds"][1]
-    if offset >= 0 or blocks[-1]["bounds"][3] + offset > output.height - gap:
-        return framing, blocks
-    placements = {}
-    for block in blocks:
-        position = dict(block["placement"])
-        position["top"] += offset / output.height
-        if not 0 <= position["top"] <= 1:
-            return framing, blocks
-        placements[block["id"]] = TextPlacement(**position)
-    below = framing.model_copy(update={"text_placements": placements})
-    shifted = text_blocks(output.text, output.ratio, below, validate=False)
-    if not overlaps(shifted) and separation(shifted) >= max(80, current + gain):
-        return below, shifted
+
+    def below_logo(compact):
+        cursor = bottom + (gap // 2 if compact else gap)
+        offset = cursor - blocks[0]["bounds"][1]
+        if offset >= 0:
+            return None
+        placements = {}
+        for block in blocks:
+            _, y, _, end = block["bounds"]
+            shift = cursor - y if compact else offset
+            position = dict(block["placement"])
+            position["top"] += shift / output.height
+            if not 0 <= position["top"] <= 1 or end + shift > output.height - gap:
+                return None
+            placements[block["id"]] = TextPlacement(**position)
+            cursor = end + shift + gap // 2
+        return framing.model_copy(update={"text_placements": placements})
+
+    # Preserve normal spacing when possible. A narrow band of clear sky
+    # may only fit both lines with smaller logo and line gaps.
+    required = max(80, current + gain)
+    for compact in (False, True):
+        below = below_logo(compact)
+        if below is None:
+            continue
+        shifted = text_blocks(output.text, output.ratio, below, validate=False)
+        if overlaps(shifted):
+            continue
+        score = separation(shifted)
+        # Check the first letters separately. A busy edge can obscure them
+        # even if the rest of the line sits on clear sky.
+        edge = separation(shifted, leading_edge=True)
+        inset = 2 * gap
+        if edge + 32 < max(required, score) and all(
+            b["bounds"][2] + inset <= output.width - gap for b in shifted
+        ):
+            aligned = {
+                key: pos.model_copy(update={"left": pos.left + inset / output.width})
+                for key, pos in below.text_placements.items()
+            }
+            candidate = framing.model_copy(update={"text_placements": aligned})
+            layout = text_blocks(output.text, output.ratio, candidate, validate=False)
+            if (
+                separation(layout) >= max(score, required)
+                and separation(layout, leading_edge=True) >= edge + 32
+                and not overlaps(layout)
+            ):
+                return candidate, layout
+        if score >= required:
+            return below, shifted
     return framing, blocks
 
 

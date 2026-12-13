@@ -13,7 +13,7 @@ function harness(t) {
   const requests = [], phases = [], messages = [], timers = new Map();
   let timerId = 0;
   const globals = {
-    structuredClone,
+    structuredClone, AbortController,
     copy: structuredClone,
     console,
     setTimeout(callback) { timers.set(++timerId, callback); return timerId; },
@@ -306,8 +306,12 @@ test("Story reset keeps both neighboring text blocks individually selectable", t
   for (const height of [466, 568]) {
     scene.output = { getBoundingClientRect: () => ({ width: height * 9 / 16, height }) };
     const headline = scene.selectionFrame("message"), cta = scene.selectionFrame("cta");
-    assert.equal(cta.height, 64);
-    assert.equal(headline.height, 64);
+    assert.equal(scene.selectionFrame("cta", false).height, 64);
+    assert.equal(scene.selectionFrame("message", false).height, 64);
+    for (const [frame, center] of [[headline, 1484], [cta, 1577]]) {
+      assert.ok(frame.height >= 18 && frame.height < 64);
+      assert.ok(Math.abs(frame.top + frame.height / 2 - center * height / 1920) < 5.5);
+    }
     assert.ok(cta.top - 13 > 1484 * height / 1920);
     assert.ok(headline.top + headline.height + 13 < 1577 * height / 1920);
     assert.ok(cta.top + cta.height <= height);
@@ -462,7 +466,7 @@ test("persistent resize handles announce the selected logo, headline, or CTA", (
   const handles = ["nw", "ne", "sw", "se"].map(corner => ({
     dataset: { mfCorner: corner }, setAttribute(name, value) { this[name] = value; },
   }));
-  scene.selection = { style: {}, classList: { toggle() {} }, setAttribute(name, value) { this[name] = value; } };
+  scene.selection = { style: { setProperty(name, value) { this[name] = value; } }, classList: { toggle() {} }, setAttribute(name, value) { this[name] = value; } };
   scene.selectionFrame = () => ({ left: 20, top: 30, width: 100, height: 80 });
   globals.$ = () => label;
   globals.$$ = () => handles;
@@ -751,8 +755,68 @@ test("a tight Story outline clears the adjacent artwork and keeps separate handl
     assert.ok(title.left + title.width - 6 > logo[2] * scale);
     assert.ok(title.top + title.height + 1 < cta[1] * scale);
     assert.ok(title.top < headline[1] * scale && title.top + title.height > headline[3] * scale);
-    assert.ok(brand.height >= 26 && title.height >= 26);
+    assert.ok(brand.height >= 26 && title.height >= 18);
   }
   assert.deepEqual(logo,[65,67,475,243]);
   assert.deepEqual(headline,[65,297,590,357]);
+});
+
+test("a selection label prefers its own side over crowding the other line", () => {
+  const frame = { left: 284, top: 102, width: 225, height: 49 };
+  const badge = { width: 64, height: 20 }, canvas = { width: 790, height: 440 };
+  const logo = { left: 275, top: 56, width: 261, height: 39 };
+  const cta = { left: 284, top: 152, width: 158, height: 64 };
+  assert.deepEqual(geometry.labelPosition(frame, badge, canvas, [logo, cta]), { left: 232, top: 0 });
+});
+
+test("stage resize updates coalesce outside observer delivery and stop on exit", t => {
+  const {scene,context} = harness(t);
+  let draws = 0;
+  const frames = new Map();
+  let nextId = 0;
+  context.requestAnimationFrame = callback => { frames.set(++nextId, callback); return nextId; };
+  context.cancelAnimationFrame = id => frames.delete(id);
+  scene.sizeSurface = () => {draws++};
+  scene.resizeObserver = {disconnect(){}};
+  scene.events = {abort(){}};
+  scene.scheduleSurfaceResize();
+  scene.scheduleSurfaceResize();
+  assert.equal(draws, 0);
+  assert.equal(frames.size, 1);
+  frames.get(1)();
+  frames.clear();
+  assert.equal(draws, 1);
+  scene.scheduleSurfaceResize();
+  scene.dispose();
+  assert.equal(frames.size, 0);
+});
+
+test("reconnection only resends an interrupted local scene request, once and unchanged", async t => {
+  const {scene,requests,acknowledge} = harness(t);
+  scene.state.values.message = "A change";
+  const sent = scene.queue.flush();
+  await tick();
+  requests[0].reject(new TypeError("Failed to fetch"));
+  await assert.rejects(sent, /Lost connection/);
+  scene.resumeLocalSave();
+  scene.resumeLocalSave();
+  await tick();
+  assert.equal(requests.length, 2);
+  assert.deepEqual(requests[1].request, requests[0].request);
+  acknowledge(1, "v2"); await tick();
+  scene.resumeLocalSave(); await tick();
+  assert.equal(requests.length, 2);
+  scene.state.values.message = "Next";
+  const conflict = scene.queue.flush(); await tick();
+  requests[2].reject(Object.assign(new Error("Changed"),{status:409}));
+  await assert.rejects(conflict, /Changed/);
+  scene.resumeLocalSave(); await tick();
+  assert.equal(requests.length, 3);
+});
+test("contrast advice ignores padding and considers only the solid text strokes", () => {
+  const dark = [24,30,40,255], clear = [24,30,40,0], light = [230,225,218,255];
+  assert.equal(geometry.lowContrast([...dark,...dark], [...dark,...clear]),true);
+  assert.equal(geometry.lowContrast([...dark,...dark], [...light,...clear]),false);
+  assert.equal(geometry.lowContrast([...dark,...dark], [...light,...dark]),false);
+  assert.equal(geometry.lowContrast(dark,clear),false);
 });

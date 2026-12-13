@@ -41,6 +41,7 @@
 .mf-limited-input > :is(input, textarea) { display: block; }
 .mf-limited-input > :is(input, textarea)[data-length-invalid][id] { padding-right: calc(var(--mf-limit-width) + 28px); }
 .mf-limited-input > .mf-text-limit { position: absolute; right: 18px; bottom: 6px; color: #a83222; text-align: right; font: 12px/1.4 Noto, Arial, sans-serif; margin: 0; pointer-events: none; }
+.mf-campaign-shared:not([hidden]) { display: block; margin-top: 4px; color: #45593e; font: 14px/1.4 Noto, Arial, sans-serif; }
 .mf-campaign-limit:not([hidden]) { display: block; margin-top: 4px; color: #a83222; font: 14px/1.4 Noto, Arial, sans-serif; }
 .mf-campaign-limit[hidden], .mf-text-limit[hidden] { display: none; }
 .mf-text-limit-live { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

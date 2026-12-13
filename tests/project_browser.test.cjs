@@ -1221,3 +1221,20 @@ test("an unacknowledged rename can cross only its own committed version on reloa
   h.queue.open("campaign", { ...next, version: "v3" });
   assert.equal(h.queue.ownsRename(id, "v1"), false);
 });
+
+test("save receipts advance the editor source preview and visual identity together", () => {
+  const draft = {campaign_id:"sample", name:"Sample"};
+  const context = vm.createContext({document:{addEventListener(){}}, copy:structuredClone, draft,
+    model:{project:{},source_thumbnail_urls:{p:"old"}}, logoSession:null, MotifTextLimits:{}, dirty:false,
+    refreshCampaignIdentity(){}});
+  vm.runInContext(readFileSync('src/campaign_studio/static/motif/project.js','utf8'),context);
+  let queue;
+  context.projectSaveQueue = options => {queue = options;return {open(){}}};
+  context.initializeProject({});
+  context.model.photo_names = {pending:"Newer.png"};
+  queue.acknowledged({version:"new",source_thumbnail_urls:{p:"new"},visual_sources:{p:"saved"},
+    photo_names:{saved:"Saved.png"}}, "sample",{brief:draft});
+  assert.deepEqual(context.model.photo_names, {pending:"Newer.png", saved:"Saved.png"});
+  assert.equal(context.model.source_thumbnail_urls.p,"new");
+  assert.equal(context.model.visual_sources.p,"saved");
+});

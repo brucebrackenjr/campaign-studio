@@ -108,6 +108,10 @@ def test_complete_and_partial_report_preserves_content_and_safe_origins(
     text = " ".join(report.text)
     assert len([name for name in payloads if name.endswith(".png")]) == (6 if partial else 12)
     assert ("Partial campaign package" if partial else "Complete campaign package") in text
+    assert html.count("<strong>Image unavailable</strong>") == (6 if partial else 0)
+    for item in public["outputs"]:
+        if not item.get("file"):
+            assert item["omission"] and item["omission"] in text
     assert "Human review:" not in text and "Reviewed" not in text
     assert description in report.alts and description in text
     assert "Image description:" in text and "Not supplied." in text
@@ -150,7 +154,8 @@ def test_complete_and_partial_report_preserves_content_and_safe_origins(
         for link in report.links
     )
     assert all(f'href="#{section}"' in html for section in ("images", "production", "provenance"))
-    assert "The complete picture." in text and "Origins stay with the images." in text
+    assert ("Available and missing images." if partial else "The complete picture.") in text
+    assert "Origins stay with the images." in text
     serialized = html + payloads["manifest.json"].decode()
     for private in (
         "PRIVATE_PROMPT_CANARY",
@@ -188,7 +193,7 @@ def test_report_distinguishes_failed_unknown_and_unreported_charges(tmp_path, un
     assert counts["attempted_requests"] == 1
     assert counts["unknown_requests" if unknown else "failed_requests"] == 1
     assert counts["usage_cost_estimate"]["estimated_usd"] is None
-    assert "1 recorded campaign generation attempts" in text
+    assert "1 recorded campaign generation attempt." in text
     assert ("1 request without a confirmed result" if unknown else "1 failed request") in text
     assert "Incomplete" in text and "could not be estimated" in text
     assert "Estimates are not provider bills." in text
@@ -213,6 +218,7 @@ def test_generated_and_supplied_synthetic_sources_keep_actual_origins(tmp_path):
     public = json.loads(payloads["manifest.json"])
     assert "geometric test fixtures for engineering verification" not in text
     assert "Description-only concept" in text and "Supplied finished scene" in text
+    assert "1 decoded source response" in text and "1 decoded source responses" not in text
     assert len(public["sources"]) == 2
     assert all(s["sha256"] for s in public["sources"])
     assert public["campaign_metrics"] == state.campaign_metrics(state.run(run_id)["campaign_id"])

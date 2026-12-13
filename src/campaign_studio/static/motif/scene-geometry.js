@@ -18,10 +18,14 @@
   }
   function move(start, dx, dy, size) {
     const [left, top, right, bottom] = start.bounds;
-    dx = clamp(dx, -left, size.width - right);
-    dy = clamp(dy, -top, size.height - bottom);
+    const mx = clamp(dx, -left, size.width - right);
+    const my = clamp(dy, -top, size.height - bottom);
+    const limited = Math.abs(mx - dx) > 0.01 || Math.abs(my - dy) > 0.01;
+    dx = mx;
+    dy = my;
     return {
       ...start,
+      limited,
       bounds: [left + dx, top + dy, right + dx, bottom + dy],
       placement: {
         ...start.placement,
@@ -79,6 +83,7 @@
     return {
       ...start,
       placement,
+      limited: requested > max + 0.0001,
       bounds: [
         x + (left - x) * scale,
         y + (top - y) * scale,
@@ -99,13 +104,24 @@
       [frame.left + frame.width + gap, y], [frame.left - gap - width, y],
     ]) {
       if (left < 0 || top < 0 || left + width > canvas.width || top + height > canvas.height) continue;
-      if (obstacles.some(box => box && left < box.left + box.width + 2 &&
-          left + width + 2 > box.left && top < box.top + box.height + 2 &&
-          top + height + 2 > box.top)) continue;
+      if (obstacles.some(box => box && left < box.left + box.width + gap &&
+          left + width + gap > box.left && top < box.top + box.height + gap &&
+          top + height + gap > box.top)) continue;
       return { left: left - frame.left, top: top - frame.top };
     }
     return null;
   }
-  scope.MotifSceneGeometry = { hitTest, move, resize, labelPosition };
+  // Match the Campaign hint. Only count opaque strokes, never the padding.
+  function lowContrast(photo, ink) {
+    const brightness = (p, i) => Math.round(.299 * p[i] + .587 * p[i + 1] + .114 * p[i + 2]);
+    let close = 0, count = 0;
+    for (let i = 0; i < ink.length; i += 4) {
+      if (ink[i + 3] < 128 || photo[i + 3] < 128) continue;
+      if (Math.abs(brightness(photo, i) - brightness(ink, i)) <= 40) close++;
+      count++;
+    }
+    return close * 2 > count;
+  }
+  scope.MotifSceneGeometry = { hitTest, move, resize, labelPosition, lowContrast };
   if (typeof module !== "undefined") module.exports = scope.MotifSceneGeometry;
 })(typeof window === "undefined" ? globalThis : window);

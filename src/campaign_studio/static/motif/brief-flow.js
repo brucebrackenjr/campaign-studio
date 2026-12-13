@@ -100,7 +100,11 @@
     const p = v.products.find((p) => p.id === v.productId),
       pv = v.preview || {};
     if (pv.kind === "source") return `<strong>Product photo</strong><br>${esc(pv.note)}`;
-    return `${pv.kind === "typography" ? "No image exists for this product yet." : p ? `${esc(languages[v.language])} · ${esc(v.ratio)}` : "Select a product, language, and format."}${pv.note ? `<br>${esc(pv.note)}` : ""}`;
+    const low = pv.phase === "ready" && pv.kind === "composition" && pv.lowContrast;
+    const hint = low?.length
+      ? `<strong class="bf-contrast-hint" role="status">${low.length > 1 ? "The headline and call to action blend" : low[0] === "cta" ? "The call to action blends" : "The headline blends"} into the photo. Try another text color or move the text in Studio.</strong>`
+      : "";
+    return `${pv.kind === "typography" ? "No image exists for this product yet." : p ? `${esc(languages[v.language])} · ${esc(v.ratio)}` : "Select a product, language, and format."}${pv.note ? `<br>${esc(pv.note)}` : ""}${hint}`;
   }
   function inlineMessage(message, kind = "error", action) {
     return message

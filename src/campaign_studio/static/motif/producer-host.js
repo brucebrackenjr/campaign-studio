@@ -208,6 +208,18 @@ function studioView() {
 
 async function producerAction(button) {
   const action = button.dataset.prAction;
+  if (page === "production" && ["edit", "add", "choose", "choose-concept", "add-image"].includes(action)) {
+    const estimate = currentPreparation();
+    if (estimate?.status === "pending" && estimate.finished) {
+      // Opening before the plan releases its save lock gives the editor a
+      // stale source and prevents Done from committing the next edit.
+      const owner = draft;
+      estimate.productAction = button;
+      await estimate.finished;
+      if (page !== "production" || draft !== owner || modal || busy ||
+          estimate.destination || estimate.productAction !== button) return;
+    }
+  }
   if (modal === "product" && ["dismiss", "cancel", "save"].includes(action) && draft.products.some(product => product.id === modalProduct.id)) {
     captureProductInputs(); projectChanged();
     if (!await saveProject()) return;

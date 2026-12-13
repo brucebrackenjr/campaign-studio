@@ -75,9 +75,15 @@ async function withSessionRenewal(submit) {
     return await submit();
   } catch (error) {
     if (error.status !== 403 || error.code !== "session") throw error;
-    const response = await fetch("/", { mode: "same-origin", redirect: "error", cache: "no-store" });
-    if (!response.ok) throw error;
-    const shell = new DOMParser().parseFromString(await response.text(), "text/html");
+    // The rejected request never started a job. A failed shell read must
+    // retain that rejection so callers cannot poll or cancel an unknown job.
+    let html;
+    try {
+      const response = await fetch("/", { mode: "same-origin", redirect: "error", cache: "no-store" });
+      if (response.ok) html = await response.text();
+    } catch { throw error; }
+    if (html === undefined) throw error;
+    const shell = new DOMParser().parseFromString(html, "text/html");
     const workspace = $('meta[name="campaign-workspace"]')?.content;
     const token = $('meta[name="campaign-token"]', shell)?.content;
     const currentWorkspace = $('meta[name="campaign-workspace"]', shell)?.content;
@@ -300,8 +306,11 @@ function useData(data, projectOptions = {}) {
 function isCurrentRun(campaignId, runId) {
   return draft?.campaign_id === campaignId && model?.run?.id === runId;
 }
+let catalogRequest = 0;
 async function refreshCatalog() {
+  const request = ++catalogRequest;
   const result = await api("/api/motif/workspace");
+  if (request !== catalogRequest) return;
   saved = result.campaigns;
   setupNotice = result.setup_notice || null;
   pendingCleanup = result.pending_cleanup || [];
@@ -310,13 +319,19 @@ async function refreshCatalog() {
   keySavedAt = result.key_saved_at || null;
   keyLoadedAt = result.key_loaded_at || null;
 }
+function duplicateCampaignName(fieldId, value) {
+  const key = name => String(name || "").trim().normalize().toLowerCase();
+  const name = key(value);
+  const current = fieldId === "new-name" ? null : draft?.campaign_id;
+  return !!name && saved.some(item => item.id !== current && key(item.name) === name);
+}
 function campaignNeedsImage() {
   return (model?.value?.products || draft?.products || []).some(product => model?.editable_products
     ? !model.editable_products[product.id]
     : !model?.source_urls?.[product.id] && !model?.concept_previews?.[product.id] &&
       (product.source?.role === "concept" || !product.source?.path));
 }
-async function openCampaign(id, target = null, gallery = null) {
+async function openCampaign(id, target = null, gallery = null, restoring = false) {
   if (typeof retainNavigationView === "function") retainNavigationView();
   closeModal();
   try {
@@ -346,6 +361,7 @@ async function openCampaign(id, target = null, gallery = null) {
   if (page === "review" && model.project?.authored.ui_context?.page !== "review") {
     reviewTab = "products";
   }
+  if (restoring && page === "handoff" && typeof restoreHandoffView === "function") restoreHandoffView(id);
   const savedGallery = page === "review" && gallery ? validatedStudioGallery(gallery) : null;
   if (savedGallery) restoreStudioGallery(savedGallery);
   if (!model.project?.authored.ui_context?.tab) tab = "campaign";

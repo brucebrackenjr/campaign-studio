@@ -103,16 +103,25 @@
     if (purpose === "campaign_name" && input.parentElement.after) {
       const hintId = id + "-hint";
       let hint = document.getElementById(hintId);
-      if (over && !hint) {
+      const shared = !over && scope.duplicateCampaignName?.(input.id, input.value);
+      const help = over ? `Use ${limit.toLocaleString()} characters or fewer.`
+        : shared ? "Another campaign has this name. Both will be saved separately." : "";
+      if (help && !hint) {
         hint = document.createElement("small");
         hint.id = hintId;
         hint.className = "mf-campaign-limit";
         hint.setAttribute("aria-hidden", "true");
-        hint.textContent = `Use ${limit.toLocaleString()} characters or fewer.`;
         input.parentElement.after(hint);
       }
-      if (hint) hint.hidden = !over;
-      if (over) descriptions.add(hintId);
+      if (hint) {
+        hint.hidden = !help;
+        hint.className = shared ? "mf-campaign-shared" : "mf-campaign-limit";
+        if (help && hint.textContent !== help) {
+          hint.textContent = help;
+          if (spoken && shared) announce(help);
+        }
+      }
+      if (help) descriptions.add(hintId);
       else descriptions.delete(hintId);
     }
     input.setAttribute("aria-describedby", [...descriptions].join(" "));

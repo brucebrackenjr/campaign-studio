@@ -142,7 +142,7 @@ async function logoContext(data, target, signal) {
     ? {
         ...result.logo_asset,
         url: layer.logo_url,
-        filename: "Campaign logo",
+        filename: data.photo_names?.[data.output_brief.brand.logo_path] || "Campaign logo",
         provenance: copy(data.output_brief.brand.logo_provenance),
       }
     : null;
@@ -174,6 +174,7 @@ async function selectLogoFile(file, target) {
       "X-Campaign-Token": $('meta[name="campaign-token"]').content,
       "X-Campaign-ID": target.campaignId,
       "X-Image-Role": "logo",
+      "X-Original-Filename": encodeURIComponent(file.name),
       "X-Asset-Name": encodeURIComponent((draft.brand?.name || "Brand") + " logo"),
     },
     body: file,

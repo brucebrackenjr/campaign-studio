@@ -338,3 +338,38 @@ test("Production waits for a current estimate before fetching Studio previews", 
   timer();
   assert.deepEqual(requests, [visual("v2")]);
 });
+
+test("Production does not prefetch old formats during a product edit or save", async () => {
+  const { visuals, context, requests } = cache();
+  let timer, phase = "saved";
+  Object.assign(context, {
+    $$: () => [], page: "production", studioWorkspace: null, modal: "product",
+    MARKET: { en: "en-US" }, lang: "en", getSaveState: () => ({phase}),
+    currentPreparation: () => null, setTimeout: fn => { timer = fn; },
+  });
+  context.model.manifest.outputs[0].gallery_url = visual();
+  visuals.mount({});
+  timer();
+  assert.deepEqual(requests, []);
+  context.modal = "";
+  phase = "saving";
+  visuals.mount({});
+  timer();
+  assert.deepEqual(requests, []);
+  phase = "saved";
+  visuals.mount({});
+  timer();
+  assert.deepEqual(requests, [visual()]);
+});
+
+test("queued gallery images lose priority when Production replaces the gallery", async () => {
+  const { visuals, context, requests } = cache();
+  context.page = "review";
+  context.window.beforeunload();
+  const queued = visuals.load(visual(), true);
+  context.page = "production";
+  context.getSaveState = () => ({phase:"saving"});
+  context.window.pageshow();
+  await assert.rejects(queued.ready, /superseded/);
+  assert.deepEqual(requests, []);
+});

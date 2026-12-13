@@ -333,6 +333,11 @@ def campaign_data(workspace, campaign_id, *, verify_saved_files=True):
         "product_images": {},
         "source_sizes": {},
         "source_urls": {},
+        "source_thumbnail_urls": {},
+        "visual_sources": {},
+        "visual_products": {},
+        "visual_logo": None,
+        "visual_fonts": {},
         "campaign_metrics": workspace.state.campaign_metrics(campaign_id),
         "output_run_id": run["id"] if run else None,
         "output_brief": value,
@@ -354,6 +359,9 @@ def campaign_data(workspace, campaign_id, *, verify_saved_files=True):
         "file_integrity": {"damaged_outputs": [], "verified": True},
     }
     photo_refs = set()
+    brand = value.get("brand")
+    if isinstance(brand, dict) and isinstance(brand.get("logo_path"), str) and brand["logo_path"]:
+        photo_refs.add(brand["logo_path"])
     for product in value.get("products", []) if isinstance(value.get("products"), list) else []:
         if not isinstance(product, dict) or not isinstance(product.get("id"), str):
             continue

@@ -250,7 +250,7 @@ def test_import_validates_before_returning_and_never_opens_imported_paths(ui):
     value["brand"]["palette"] = None
     rejected = client.post("/api/motif/import", json=value)
     assert rejected.status_code == 422
-    assert "current draft is unchanged" in rejected.json()["message"]
+    assert "No campaign was created" in rejected.json()["message"]
     assert client.get(f"/api/motif/campaigns/{campaign}").json()["value"] == before
     assert workspace.catalog() == catalog_before
     value = source.model_dump(mode="json")

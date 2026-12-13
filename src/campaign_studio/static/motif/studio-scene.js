@@ -106,10 +106,11 @@ class StudioScene {
     this.selection = $(".mf-direct-selection", slot);
     this.output.tabIndex = 0;
     this.selection.hidden = true;
-    this.resizeObserver = new ResizeObserver(() => this.sizeSurface());
+    this.resizeObserver = new ResizeObserver(() => this.scheduleSurfaceResize());
     this.resizeObserver.observe(this.stage);
     this.sizeSurface();
     const events = { signal: this.events.signal };
+    window.addEventListener("online", () => this.resumeLocalSave(), events);
     this.output.addEventListener(
       "pointerdown",
       (event) => this.pointerDown(event),
@@ -168,6 +169,15 @@ class StudioScene {
               .drawImage(image, 0, 0, this.size.w, this.size.h);
         })
         .catch(() => {});
+  }
+  scheduleSurfaceResize() {
+    // A size write can change the stage itself. Let the observer finish
+    // delivering this batch before measuring and painting the final bounds.
+    if (this.resizeFrame != null || this.closed) return;
+    this.resizeFrame = requestAnimationFrame(() => {
+      this.resizeFrame = null;
+      if (!this.closed) this.sizeSurface();
+    });
   }
   sizeSurface() {
     const width = Math.max(
@@ -263,10 +273,19 @@ class StudioScene {
           );
         if (!scene.current()) throw new Error("The editing target changed.");
         attempt.request ||= scene.body(attempt.captured);
-        return api(
-          `/api/campaigns/${scene.owner.campaign}/scene/save`,
-          attempt.request,
-        );
+        try {
+          return await api(
+            `/api/campaigns/${scene.owner.campaign}/scene/save`,
+            attempt.request,
+          );
+        } catch (error) {
+          // Only the local scene endpoint records a receipt for this exact edit.
+          if (error.name === "TypeError" && !error.status)
+            throw Object.assign(new Error(
+              "Lost connection to Motif. Keep this tab open and check that Motif is running.",
+            ), { sceneDisconnected: true });
+          throw error;
+        }
       },
       accept: (response, submitted) => {
         if (!scene.current()) return;
@@ -278,6 +297,12 @@ class StudioScene {
           scene.owner.root.querySelector?.("#description-review")?.remove();
         // A lost save response can leave a newer preview reading the old version.
         // Retry just that read once this scene's own write is acknowledged.
+        if (scene.readController) {
+          // A late read for the previous version can no longer be used.
+          // Cancel only the preview, then request the new saved version.
+          scene.queued = true;
+          scene.readController.abort();
+        }
         scene.recoverSupersededPreview();
         // The saved version changes, but the same local scene and any newer input remain.
         scene.publishThumbnail();
@@ -286,6 +311,12 @@ class StudioScene {
       },
     });
     studioSave = this.queue;
+  }
+  resumeLocalSave() {
+    if (!this.current()) return;
+    const state = this.queue.state();
+    if (state.error?.sceneDisconnected && !state.busy && state.dirty)
+      void this.queue.flush().catch(() => {});
   }
   lengthIssue() {
     return (
@@ -325,15 +356,24 @@ class StudioScene {
       return;
     }
     this.pending = true;
+    const progress = this.owner.root.querySelector?.("[data-preview-wait]");
+    const wait = progress && setTimeout(() => {
+      if (this.current() && !this.queue?.state().error)
+        progress.textContent = "Updating preview…";
+    }, 650);
     this.retryIfBusy = false;
     const sequence = this.sequence;
     const revision = model.composition_version || model.version;
     this.rejectedPreviewVersion = null;
+    const controller = this.readController = new AbortController();
     try {
       const result = await api(
         `/api/campaigns/${this.owner.campaign}/scene/preview`,
         this.body(this.state, { preview: true }),
+        { signal: controller.signal },
       );
+      if (controller.signal.aborted) return;
+      this.readController = null;
       const [source, logo, blocks] = await Promise.all([
         this.resource(result.source.url, result.source.key),
         result.logo ? this.resource(result.logo.url, result.logo.key) : null,
@@ -381,7 +421,7 @@ class StudioScene {
       this.publishThumbnail();
       this.status("");
     } catch (error) {
-      if (!this.current() || sequence !== this.sequence) return;
+      if (!this.current() || sequence !== this.sequence || controller.signal.aborted) return;
       const saveConflict = this.queue?.state().error?.status === 409;
       if (!saveConflict && (
         (this.retryIfBusy && error.code === "busy") ||
@@ -394,10 +434,17 @@ class StudioScene {
         if (!saveConflict) {
           const updating = error.code === "composition_conflict" &&
             typeof operation !== "undefined" && operation?.active && operation.run_id === model.run?.id;
-          this.status(updating ? "Preview out of date. Checking production…" : error.message, true);
+          const detail = error.name === "TypeError" || error.status >= 500 ||
+            error.message === "The action could not finish."
+            ? "The preview could not update. Check that Motif is running, then retry the preview."
+            : error.message;
+          this.status(updating ? "Preview out of date. Checking production…" : detail, true);
         }
       }
     } finally {
+      this.readController = null;
+      clearTimeout(wait);
+      if (progress && this.current()) progress.textContent = "";
       this.pending = false;
       if (this.current() && (this.queued || sequence !== this.sequence)) {
         this.queued = false;
@@ -607,12 +654,8 @@ class StudioScene {
       }
     }
   }
-  paint() {
-    if (!this.layers) return;
-    const ctx = this.canvas.getContext("2d"),
-      { w, h } = this.size,
-      f = this.state.framing;
-    ctx.clearRect(0, 0, w, h);
+  paintBase(ctx) {
+    const { w, h } = this.size, f = this.state.framing;
     if (this.marking) ctx.drawImage(this.layers.source, 0, 0, w, h);
     else if (this.layers.prepared)
       ctx.drawImage(this.layers.source, 0, 0, w, h);
@@ -645,34 +688,90 @@ class StudioScene {
           bounds[2] - bounds[0],
           bounds[3] - bounds[1],
         );
-      for (const id of ["message", "cta"]) {
-        const layer = this.layers.blocks[id],
-          block = this.blocks[id];
-        if (!layer || !block) continue;
-        const p = this.state.framing.text_placements[id] || block.placement;
-        const scale = p.font_size / layer.placement.font_size;
-        const color = p.color || this.brand.text_color;
-        let image = layer.image;
-        if (color !== layer.color) {
-          if (layer.tintColor !== color) {
-            const tint = document.createElement("canvas");
-            tint.width = w;
-            tint.height = h;
-            const mask = tint.getContext("2d");
-            mask.drawImage(image, 0, 0);
-            mask.globalCompositeOperation = "source-in";
-            mask.fillStyle = color;
-            mask.fillRect(0, 0, w, h);
-            layer.tint = tint;
-            layer.tintColor = color;
-          }
-          image = layer.tint;
-        }
-        const x = p.left * w - layer.placement.left * w * scale,
-          y = p.top * h - layer.placement.top * h * scale;
-        ctx.drawImage(image, x, y, w * scale, h * scale);
-      }
     }
+  }
+  // Keep pixel reads off the live canvas and out of the drag/typing path.
+  scheduleContrast() {
+    clearTimeout(this.contrastTimer);
+    const note = this.owner.root.querySelector?.(".ws-contrast");
+    if (!note) return;
+    if (this.marking || this.rasterDirty) {
+      note.hidden = true;
+      return;
+    }
+    if (this.gesture) return;
+    this.contrastTimer = setTimeout(() => {
+      if (!this.current() || this.gesture || this.rasterDirty || !this.layers) return;
+      const { w, h } = this.size;
+      const scale = Math.min(1, 720 / Math.max(w, h));
+      const context = () => {
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.ceil(w * scale);
+        canvas.height = Math.ceil(h * scale);
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
+        ctx.scale(scale, scale);
+        return ctx;
+      };
+      const base = context(), mask = context();
+      this.paintBase(base);
+      const low = [];
+      for (const id of ["message", "cta"]) {
+        const bounds = this.textBounds(id);
+        if (!bounds || !this.state.values[id]?.trim()) continue;
+        const [left, top, right, bottom] = bounds.map(v => Math.round(v * scale));
+        if (left >= right || top >= bottom) continue;
+        const sample = ctx => ctx.getImageData(left, top, right - left, bottom - top).data;
+        mask.clearRect(0, 0, w, h);
+        this.paintText(mask, id);
+        if (MotifSceneGeometry.lowContrast(sample(base), sample(mask))) low.push(id);
+        base.drawImage(mask.canvas, 0, 0, w, h);
+      }
+      const subject = low.length > 1 ? "Headline and call to action blend"
+        : low[0] === "cta" ? "Call to action blends" : "Headline blends";
+      const message = low.length ? subject + " into the photo. Move the text or choose another color." : "";
+      if (note.textContent !== message) note.textContent = message;
+      note.hidden = !message;
+    }, 220);
+  }
+  paintText(ctx, id) {
+    const { w, h } = this.size;
+    const layer = this.layers.blocks[id],
+      block = this.blocks[id];
+    if (!layer || !block) return;
+    const p = this.state.framing.text_placements[id] || block.placement;
+    const scale = p.font_size / layer.placement.font_size;
+    const color = p.color || this.brand.text_color;
+    let image = layer.image;
+    if (color !== layer.color) {
+      if (layer.tintColor !== color) {
+        const tint = document.createElement("canvas");
+        tint.width = w;
+        tint.height = h;
+        const mask = tint.getContext("2d");
+        mask.drawImage(image, 0, 0);
+        mask.globalCompositeOperation = "source-in";
+        mask.fillStyle = color;
+        mask.fillRect(0, 0, w, h);
+        layer.tint = tint;
+        layer.tintColor = color;
+      }
+      image = layer.tint;
+    }
+    const x = p.left * w - layer.placement.left * w * scale,
+      y = p.top * h - layer.placement.top * h * scale;
+    ctx.drawImage(image, x, y, w * scale, h * scale);
+  }
+  paint() {
+    if (!this.layers) return;
+    const ctx = this.canvas.getContext("2d"),
+      { w, h } = this.size;
+    ctx.clearRect(0, 0, w, h);
+    this.paintBase(ctx);
+    if (!this.marking) {
+      this.paintText(ctx, "message");
+      this.paintText(ctx, "cta");
+    }
+    this.scheduleContrast();
     this.paintSelection();
     this.paintSafety();
     if (this.owner.mode === "framing") this.paintControlsState();
@@ -720,7 +819,7 @@ class StudioScene {
     if (layer !== "framing") return layer;
     const rect = this.output.getBoundingClientRect();
     const bounds = (id) => {
-      const frame = this.selectionFrame(id);
+      const frame = this.selectionFrame(id, false);
       return (
         frame && [
           frame.left,
@@ -741,7 +840,7 @@ class StudioScene {
       bounds("logo"),
     );
   }
-  selectionFrame(id) {
+  selectionFrame(id, visual = true) {
     const bounds = id === "logo" ? this.logoBounds() : this.textBounds(id);
     if (!bounds) return null;
     const rect = this.output.getBoundingClientRect();
@@ -768,7 +867,14 @@ class StudioScene {
       const box = other === "logo" ? this.logoBounds() : this.textBounds(other);
       if (!box || box[2] * sx < frame.left - 6 ||
           box[0] * sx > frame.left + frame.width + 6) continue;
-      const clearance = id === "logo" || other === "logo" ? 7 : 13;
+      // A visible handle occupies 6px. The larger pointer target already
+      // yields to real ink in the neighboring block.
+      const cornerOverInk = [frame.left, frame.left + frame.width].some(
+        x => x + 6 > box[0] * sx && x - 6 < box[2] * sx,
+      );
+      const halfHeight = (box[3] - box[1]) * sy / 2;
+      const clearance = !visual ? 13 :
+        Math.max(cornerOverInk || id === "logo" ? 7 : 4, 13.5 - halfHeight);
       if (box[3] <= bounds[1]) top = Math.max(top, box[3] * sy + clearance);
       if (box[1] >= bounds[3]) bottom = Math.min(bottom, box[1] * sy - clearance);
     }
@@ -778,12 +884,20 @@ class StudioScene {
     const pad = id === "logo" ? 0 : 2;
     top = Math.max(0, Math.min(top, y - pad));
     bottom = Math.min(rect.height, Math.max(bottom, end + pad));
-    frame.height = Math.min(frame.height, Math.max(27, bottom - top));
+    // Center the visual frame where a taller target would push the text
+    // against one edge. Preserve the full hit area separately below.
+    const room = Math.min(y - top, bottom - end);
+    // On short lines, keep the painted handles on the visual corners.
+    // The invisible targets extend away from each other in a compact frame.
+    const centered = Math.max(18, end - y + 2 * Math.max(pad, room));
+    frame.height = Math.min(frame.height, Math.max(27, bottom - top),
+      id === "logo" || !visual ? Infinity : centered);
     const low = Math.max(0, end + pad - frame.height);
     const high = Math.min(y - pad, rect.height - frame.height);
+    const middle = (y + end - frame.height) / 2;
+    const ideal = visual && id !== "logo" ? middle : frame.top;
     const desired = bottom - top < frame.height
-      ? (y + end - frame.height) / 2
-      : Math.max(top, Math.min(bottom - frame.height, frame.top));
+      ? middle : Math.max(top, Math.min(bottom - frame.height, ideal));
     frame.top = Math.max(0, Math.min(rect.height - frame.height,
       Math.max(low, Math.min(high, desired))));
     return frame;
@@ -802,6 +916,7 @@ class StudioScene {
     for (const key of ["left", "top", "width", "height"])
       this.selection.style[key] = `${frame[key]}px`;
     this.selection.classList.toggle("is-top-edge", frame.top < 24);
+    this.selection.style.setProperty("--handle-outset", Math.max(0, (27 - frame.height) / 2) + "px");
     const label =
       id === "logo" ? "Logo" : id === "message" ? "Headline" : "Call to action";
     const badge = $(".mf-direct-label", this.selection);
@@ -874,8 +989,10 @@ class StudioScene {
       // The handle has a 10px square inside a 26px target. Its transparent
       // padding must not resize this layer when the user grabs another layer.
       const r = handle.getBoundingClientRect();
+      const outset = parseFloat(this.selection.style?.getPropertyValue("--handle-outset")) || 0;
+      const center = r.top + r.height / 2 + (corner.startsWith("n") ? outset : -outset);
       const onSquare = Math.abs(event.clientX - r.left - r.width / 2) <= 5 &&
-        Math.abs(event.clientY - r.top - r.height / 2) <= 5;
+        Math.abs(event.clientY - center) <= 5;
       if (!onSquare) {
         const layer = this.layerHit(point);
         if (layer !== "framing" && layer !== active) {
@@ -960,6 +1077,13 @@ class StudioScene {
     this.paint();
   }
   writeGesture(value) {
+    const note = this.owner.root.querySelector?.("[data-edge-hint]");
+    if (note) {
+      clearTimeout(this.edgeTimer);
+      const message = value.limited ? "Reached the image edge." : "";
+      if (note.textContent !== message) note.textContent = message;
+      if (message) this.edgeTimer = setTimeout(() => { note.textContent = ""; }, 1250);
+    }
     if (value.id === "logo")
       this.state.framing.logo_placement = copy(value.placement);
     else this.state.framing.text_placements[value.id] = copy(value.placement);
@@ -1294,6 +1418,7 @@ class StudioScene {
           "X-Campaign-Token": $('meta[name="campaign-token"]').content,
           "X-Campaign-ID": this.owner.campaign,
           "X-Image-Role": "logo",
+          "X-Original-Filename": encodeURIComponent(file.name),
           "X-Asset-Name": encodeURIComponent(
             (draft.brand?.name || "Brand") + " logo",
           ),
@@ -1374,11 +1499,23 @@ class StudioScene {
       while (this.owner.scenes.size > 6)
         this.owner.scenes.delete(this.owner.scenes.keys().next().value);
     }
+    clearTimeout(this.owner.savedTimer);
+    clearTimeout(this.contrastTimer);
+    clearTimeout(this.edgeTimer);
+    this.readController?.abort();
+    for (const selector of ["[data-save-wait]", "[data-preview-wait]", "[data-edge-hint]", ".ws-contrast"]) {
+      const note = this.owner.root.querySelector?.(selector);
+      if (note) {
+        note.textContent = "";
+        if (selector === ".ws-contrast") note.hidden = true;
+      }
+    }
     this.closed = true;
     this.sequence++;
     clearTimeout(this.previewTimer);
     this.events.abort();
     this.resizeObserver.disconnect();
+    if (this.resizeFrame != null) cancelAnimationFrame(this.resizeFrame);
     this.queue.stop();
     this.layers = null;
   }

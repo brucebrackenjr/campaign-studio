@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 import sqlite3
 from contextlib import suppress
 from datetime import UTC, datetime
@@ -552,6 +553,13 @@ class State:
                 create_project(self.storage, db, campaign_id, label)
 
     def create(self, plan: Plan, allowance: int) -> str:
+        run_id, snapshot = self.freeze_inputs(plan, allowance)
+        with self.storage.connect() as db:
+            self.record_plan(db, run_id, snapshot, allowance)
+        return run_id
+
+    def freeze_inputs(self, plan: Plan, allowance: int, *, reuse_inputs=False) -> tuple[str, Plan]:
+        """Verify every input, copying only new files when revising a Motif estimate."""
         if plan.source_blocked:
             raise StateError("Correct the campaign details before creating a production plan.")
         if type(allowance) is not int or allowance < len(plan.generation_products):
@@ -564,16 +572,38 @@ class State:
             if key != "logo"
             or not any(f.item == "logo" and f.severity == "blocking" for f in plan.findings)
         }
-        sizes = [
-            self.storage.path(project.require(a.reference)).stat().st_size
-            for a in source_assets.values()
-        ]
-        self.storage.require_capacity(sum(sizes) + max(sizes, default=0) + DOCUMENT_BYTES)
-        run_id = self.reserve_owned_namespaces(
-            plan.brief.campaign_id,
-            (project.ref("Runs/{id}"),),
-            occupied=lambda identity: self.identity_exists("runs", identity),
-        )
+        # Frozen inputs remain owned by the campaign after an estimate changes.
+        # A restored photo can come from an older estimate than the current one.
+        frozen_root = re.escape(project.ref("Runs")) + "/"
+        reused = set()
+        if reuse_inputs:
+            reused = {
+                item
+                for item, asset in source_assets.items()
+                if re.fullmatch(frozen_root + r"[0-9a-f]{32}/Inputs/.+", asset.reference)
+            }
+        sizes = {
+            item: self.storage.path(project.require(asset.reference)).stat().st_size
+            for item, asset in source_assets.items()
+        }
+        copies = [size for item, size in sizes.items() if item not in reused]
+        self.storage.require_capacity(sum(copies) + max(copies, default=0) + DOCUMENT_BYTES)
+        if reuse_inputs and not copies:
+            # A new confirmation identity is essential even with identical images.
+            # The first paid request will reserve its own directory if needed.
+            run_id = self.storage.reserve_namespaces(
+                (),
+                occupied=lambda key: (
+                    self.identity_exists("runs", key)
+                    or self.storage.path(project.run(key)).exists()
+                ),
+            )
+        else:
+            run_id = self.reserve_owned_namespaces(
+                plan.brief.campaign_id,
+                (project.ref("Runs/{id}"),),
+                occupied=lambda identity: self.identity_exists("runs", identity),
+            )
         from campaign_studio.projects import product_folders
 
         brief = plan.brief.model_dump(exclude_unset=True)
@@ -588,14 +618,17 @@ class State:
             data = source.read_bytes()
             if hashlib.sha256(data).hexdigest() != asset.sha256:
                 raise StateError("An input changed after preflight; rebuild the plan.")
-            if item == "logo":
-                input_name = f"{brand_name}-{brand_identity}"
+            if item in reused:
+                reference = asset.reference
             else:
-                group, _, product_id = item.partition("/")
-                readable, _, identity = product_names[product_id].rpartition("-")
-                input_name = f"{group}/{asset_component(readable)}-{identity}"
-            reference = f"{project.run(run_id)}/Inputs/{input_name}{image_suffix(data)}"
-            project.write(reference, data)
+                if item == "logo":
+                    input_name = f"{brand_name}-{brand_identity}"
+                else:
+                    group, _, product_id = item.partition("/")
+                    readable, _, identity = product_names[product_id].rpartition("-")
+                    input_name = f"{group}/{asset_component(readable)}-{identity}"
+                reference = f"{project.run(run_id)}/Inputs/{input_name}{image_suffix(data)}"
+                project.write(reference, data)
             assets[item] = asset.model_copy(update={"reference": reference})
             if item == "logo":
                 brief["brand"]["logo_path"] = reference
@@ -632,24 +665,37 @@ class State:
                 },
             }
         )
-        reference = f"{project.run(run_id)}/plan.json"
-        with self.storage.connect() as db:
-            db.execute(
-                "INSERT INTO runs (id,campaign_id,plan_ref,plan_json,digest,state,allowance,"
-                "created_at) "
-                "VALUES (?,?,?,?,?,?,?,?)",
-                (
-                    run_id,
-                    snapshot.brief.campaign_id,
-                    reference,
-                    dump_plan(snapshot),
-                    snapshot.digest,
-                    "planned",
-                    allowance,
-                    timestamp(),
-                ),
-            )
-        return run_id
+        return run_id, snapshot
+
+    def record_plan(self, db, run_id, snapshot, allowance):
+        project = self.storage.project(snapshot.brief.campaign_id)
+        db.execute(
+            "INSERT INTO runs (id,campaign_id,plan_ref,plan_json,digest,state,allowance,"
+            "created_at) VALUES (?,?,?,?,?,?,?,?)",
+            (
+                run_id,
+                snapshot.brief.campaign_id,
+                f"{project.run(run_id)}/plan.json",
+                dump_plan(snapshot),
+                snapshot.digest,
+                "planned",
+                allowance,
+                timestamp(),
+            ),
+        )
+
+    @staticmethod
+    def retire_estimate(db, campaign_id, run_id):
+        """Retire only an unused estimate. Its registered input files stay intact."""
+        db.execute(
+            "DELETE FROM runs WHERE campaign_id=? AND id=? AND state='planned' "
+            "AND current_revision IS NULL AND confirmed_revision IS NULL "
+            "AND draft_comparisons IS NULL AND save_count=0 AND saved_attempts IS NULL "
+            "AND NOT EXISTS (SELECT 1 FROM attempts WHERE run_id=runs.id) "
+            "AND NOT EXISTS (SELECT 1 FROM revisions WHERE run_id=runs.id) "
+            "AND NOT EXISTS (SELECT 1 FROM package_exports WHERE run_id=runs.id)",
+            (campaign_id, run_id),
+        )
 
     def require_authored_plan(self, run_id: str) -> None:
         from campaign_studio.campaign_drafts import read as read_draft

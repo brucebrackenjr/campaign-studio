@@ -700,6 +700,13 @@
   font-weight: 650;
   color: #43553d;
 }
+.bf-preview-caption .bf-contrast-hint {
+  display: block;
+  margin-top: 4px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: #79400e;
+}
 .bf-preview-busy {
   position: absolute;
   inset: 0;
@@ -1052,7 +1059,23 @@
   margin: 0;
 }
 .bf-logo-card .bf-button {
+  grid-column: 2;
   white-space: normal;
+}
+.bf-logo-card:has(.bf-quiet) .bf-logo-art {
+  grid-row: 1 / 3;
+}
+.bf-logo-card {
+  container-type: inline-size;
+}
+@container (max-width: 224px) {
+  .bf-logo-card .bf-logo-art,
+  .bf-logo-card .bf-button {
+    grid-column: 1 / -1;
+  }
+  .bf-logo-card:has(.bf-quiet) .bf-logo-art {
+    grid-row: auto;
+  }
 }
 .bf-palette-meta {
   margin-top: 2px;

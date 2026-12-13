@@ -290,8 +290,8 @@ function progressView(context = productionContext()) {
   else if (completed === expected && expected > 0) content = `<h2>Your source images are available.</h2><p>Open Studio to edit your campaign images.</p>${btn("Open Studio →", "nav:review", "pr-button pr-primary pr-wide")}`;
   else content = `<h2>${stopped ? "Production stopped." : noticeText ? "Generation paused." : "Add the remaining images."}</h2><p>${noticeText ? esc(noticeText) : "Use the product cards to select a photo or choose a new image to generate."}</p>`;
   const elapsed = Number.isFinite(operation?.elapsed_seconds) ? Math.max(0, Math.floor(operation.elapsed_seconds)) : 0;
-  const count = `<div class="pr-source-progress" ${active ? 'aria-busy="true"' : ''}><div class="pr-operation-count">${completed} <small>/ ${expected} source images</small></div><div class="pr-operation-progress${active ? ' is-active' : ''}"><i style="width:${expected ? Math.min(100, (completed / expected) * 100) : 0}%"></i></div>${active ? `<p class="pr-generation-elapsed"><span class="pr-working-indicator" aria-hidden="true"></span><span>${elapsed}s elapsed</span></p>` : ''}</div>`;
-  const accounting = allowance === 0 ? "No image requests in this run." : `This run: ${attempted} of ${allowance} requests used · ${remaining} remaining.${unknown ? " The request result was not confirmed. A charge may still apply." : " This count is not a confirmed charge."}`;
+  const count = `<div class="pr-source-progress" ${active ? 'aria-busy="true"' : ''}><div class="pr-operation-count">${completed} <small>/ ${expected} source image${expected === 1 ? "" : "s"}</small></div><div class="pr-operation-progress${active ? ' is-active' : ''}"><i style="width:${expected ? Math.min(100, (completed / expected) * 100) : 0}%"></i></div>${active ? `<p class="pr-generation-elapsed"><span class="pr-working-indicator" aria-hidden="true"></span><span>${elapsed}s elapsed</span></p>` : ''}</div>`;
+  const accounting = allowance === 0 ? "No image requests in this run." : `This run: ${attempted} of ${allowance} request${allowance === 1 ? "" : "s"} used · ${remaining} remaining.${unknown ? " The request result was not confirmed. A charge may still apply." : " This count is not a confirmed charge."}`;
   const details = `<details class="pr-request-details"><summary>Request details</summary><p>${esc(accounting)}</p>${operation?.elapsed_seconds != null ? `<p>${operation.elapsed_seconds}s elapsed</p>` : ""}${btn("Attempt details", "attempts", "pr-button pr-small pr-wide")}${Object.keys(model.plan?.generation_requests || {}).length ? btn("Exact prompt & settings", "settings", "pr-button pr-small pr-wide") : ""}<p>Available sources can be edited in Studio. Finished formats are created when you download.</p></details>`;
   return productionView(context, `${content}${count}${details}`);
 }
@@ -467,7 +467,7 @@ function overviewView(exporting = false) {
   pageNum = Math.min(pageNum, max - 1);
   const visible = entries.slice(pageNum * per, (pageNum + 1) * per);
   return `<div class="review-toolbar">
-${exporting ? exportSelectionToolbar(visible.map(e => outputFor(e.p, e.l, e.f)?.id)) : `<span class="small muted">${entries.length} ${filter === "all" ? "expected" : "matching"} creatives · ${C.products.length} products · all selected markets</span>`}
+${exporting ? exportSelectionToolbar(visible.map(e => outputFor(e.p, e.l, e.f)?.id)) : `<span class="small muted">${entries.length} ${filter === "all" ? "expected" : "matching"} creative${entries.length === 1 ? "" : "s"} · ${C.products.length} product${C.products.length === 1 ? "" : "s"} · all selected markets</span>`}
 <div class="review-filter">
 <select id="overview-filter" aria-label="Filter creative overview">
 <option value="all" ${filter === "all" ? "selected" : ""}>All creatives</option>

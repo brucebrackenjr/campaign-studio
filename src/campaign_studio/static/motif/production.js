@@ -280,6 +280,7 @@ function settingsModal() {
   );
 }
 function attemptsModal() {
+  const duration = value => `${value} second${value === 1 ? "" : "s"}`;
   const selected = ["review", "handoff"].includes(page) && model?.manifest;
   const attempts = selected ? model.attempts || [] : model.run_attempts || [];
   const campaign = campaignMetricDisplay();
@@ -313,7 +314,7 @@ function attemptsModal() {
     .join("");
   return dialog(
     "A useful record of the work.",
-    `${dataRow("Campaign", C.name)}${dataRow("This run", runCount)}${dataRow("Campaign total", requestCount(total))}${uncertain ? notice("The request result was not confirmed.", "A charge may still apply. Saved work is preserved; nothing is resent automatically.") : ""}${campaign.detail ? `<p class="small muted"><strong>Campaign estimate:</strong> ${campaign.has_known_portion ? esc(campaign.spend_helper) + " " : ""}${esc(campaign.detail)}</p>` : ""}${rows || "<p>No image requests were dispatched in this saved run.</p>"}${dataRow("Local processing", selected && model.manifest.metrics.elapsed_processing_seconds != null ? `${model.manifest.metrics.elapsed_processing_seconds} seconds for this saved operation` : operation?.elapsed_seconds != null ? `${operation.elapsed_seconds} seconds for this operation` : "Not recorded for this operation")}<p class="small muted">Receipt availability and attempt outcomes describe the selected run’s current retained record; later recovery can update them. Exact prompts, settings, and retained responses remain in the private local record. Only sanitized provenance travels in a handoff. Usage supports an estimate, not a provider bill.</p>`,
+    `${dataRow("Campaign", C.name)}${dataRow("This run", runCount)}${dataRow("Campaign total", requestCount(total))}${uncertain ? notice("The request result was not confirmed.", "A charge may still apply. Saved work is preserved; nothing is resent automatically.") : ""}${campaign.detail ? `<p class="small muted"><strong>Campaign estimate:</strong> ${campaign.has_known_portion ? esc(campaign.spend_helper) + " " : ""}${esc(campaign.detail)}</p>` : ""}${rows || "<p>No image requests were dispatched in this saved run.</p>"}${dataRow("Local processing", selected && model.manifest.metrics.elapsed_processing_seconds != null ? `${duration(model.manifest.metrics.elapsed_processing_seconds)} for this saved operation` : operation?.elapsed_seconds != null ? `${duration(operation.elapsed_seconds)} for this operation` : "Not recorded for this operation")}<p class="small muted">Receipt availability and attempt outcomes describe the selected run’s current retained record; later recovery can update them. Exact prompts, settings, and retained responses remain in the private local record. Only sanitized provenance travels in a handoff. Usage supports an estimate, not a provider bill.</p>`,
     btn("View prompt context", "settings") + btn("Done", "close", "primary"),
   );
 }

@@ -512,3 +512,45 @@ test("switching an existing product to generation retains the current photo only
   assert.equal(h.run("projectBuffers.form_drafts.product_images?.a?.path"), h.run("original.path"));
   assert.equal(h.run("projectBuffers.form_drafts.product_images.a.role"), "finished_scene");
 });
+
+test("Production opens the product with the reconciled source after a pending estimate", async () => {
+  const h = harness();
+  h.run(`
+    let finish, opened = [];
+    productionPreparation = {campaign:draft.campaign_id,status:"pending",
+      finished:new Promise(resolve=>{finish=resolve})};
+    C={products:draft.products,markets:["en"]};
+    selected=[0];formats=[0];page="production";modal="";
+    dispatchAction=async data=>{opened.push([data.action, draft.products[0].source.path])};
+  `);
+  const open = h.run('producerAction({dataset:{prAction:"edit",prId:"a"}})');
+  assert.deepEqual(h.plain('opened'), []);
+  h.run('draft.products[0].source.path="planned";finish()');
+  await open;
+  assert.deepEqual(h.plain('opened'), [["product:a", "planned"]]);
+});
+
+test("one product and one market use singular labels in Production", () => {
+  const h = harness();
+  h.run('draft.products.length = 1; delete draft.markets["es-MX"]');
+  assert.match(h.run('productionView(productionContext())'), /1 product · 1 market · 3 formats/);
+});
+
+test("a delayed estimate opens only the last editor and respects navigation", async () => {
+  for (const navigate of [true, false]) {
+    const h = harness();
+    h.run(`
+      let finish, opened = [];
+      productionPreparation = {campaign:draft.campaign_id,status:"pending",
+        finished:new Promise(resolve=>{finish=resolve})};
+      C={products:draft.products};selected=[0];formats=[0];page="production";
+      dispatchAction=async data=>{opened.push(data.action)};
+    `);
+    const first = h.run('producerAction({dataset:{prAction:"edit",prId:"a"}})');
+    const second = h.run('producerAction({dataset:{prAction:"edit",prId:"b"}})');
+    if (navigate) h.run('productionPreparation.destination="review"');
+    h.run('productionPreparation.status="error";finish()');
+    await Promise.all([first,second]);
+    assert.deepEqual(h.plain('opened'), navigate ? [] : ["product:b"]);
+  }
+});

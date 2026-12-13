@@ -49,3 +49,36 @@ test('refused navigation retains URL, editing state, and forward history', async
   assert.equal(f.location.pathname, '/campaigns/a/studio'); assert.equal(f.c.page, 'review');
   assert.equal(f.history.state.motifIndex, 2); assert.equal(f.entries.length, 3);
 });
+
+test("an editor has one entry and forward restores the selected layer", async () => {
+  const f=fixture();
+  f.c.currentStudioGallery=()=>({campaign:"a",reviewTab:"products"});
+  f.c.restoreStudioGallery=()=>{};
+  f.c.validatedStudioGallery=value=>value;
+  f.c.restoreStudioNavigation=async state=>{ f.c.restored=state;return true };
+  f.run("page='review';recordNavigation();enterStudioEditor();history.replaceState({...history.state,studio:{block:'cta'}},'',location.href);enterStudioEditor()");
+  assert.equal(f.entries.length,3);
+  f.history.go(-1);await tick();await tick();
+  assert.equal(f.history.state.studio,undefined);
+  f.history.go(1);await tick();await tick();
+  assert.equal(f.c.restored.block,"cta");
+  assert.equal(f.entries.length,3);
+});
+
+test("Handoff restores an empty or fixed selection for the same workspace and campaign only",()=>{
+  const f=fixture();
+  f.c.exportSelectionFrozen=false;f.c.automaticSelection=false;f.c.handoffSelection=new Set();
+  f.c.$=()=>({content:f.c.workspace});f.c.workspace="one";
+  f.c.setCustomSelection=ids=>{f.c.restored=[...ids]};
+  f.run("page='handoff';recordNavigation();retainHandoffView();restoreHandoffView('a')");
+  assert.deepEqual(f.c.restored,[]);
+  f.c.handoffSelection.add('tote/en-US/1x1');
+  f.run("retainHandoffView();restoreHandoffView('b')");
+  assert.deepEqual(f.c.restored,[]);
+  f.c.workspace="two";f.run("restoreHandoffView('a')");
+  assert.deepEqual(f.c.restored,[]);
+  f.c.workspace="one";f.run("restoreHandoffView('a')");
+  assert.deepEqual(f.c.restored,['tote/en-US/1x1']);
+  f.c.automaticSelection=true;f.run("retainHandoffView()");
+  assert.equal(f.history.state.handoff,null);
+});

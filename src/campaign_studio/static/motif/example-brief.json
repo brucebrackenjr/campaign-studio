@@ -50,8 +50,8 @@
         "role": "finished_scene",
         "path": "everyday-tote.jpg",
         "provenance": {
-          "label": "Placeholder filename. Attach your product photo after import.",
-          "rights": "Not provided. Replace with your image usage rights.",
+          "label": "Not provided",
+          "rights": "Not provided",
           "synthetic": false
         },
         "subject_box": null

@@ -1484,3 +1484,78 @@ test("unreadable files can be reselected without asking for JSON repairs", async
   assert.deepEqual(h.notices, []);
   assert.equal(h.pending.length, 0);
 });
+
+test("a slow rename shows progress and leaves recovery to the save banner", async () => {
+  for (const conflict of [false, true]) {
+    const h = harness();
+    let finish;
+    const hold = new Promise(resolve => {finish=resolve});
+    h.context.MotifTextLimits = {guardFields:()=>true};
+    h.context.syncBriefField = () => {};
+    h.context.getSaveState = () => ({problem: conflict ? {phase:"conflict"} : null});
+    h.context.saveProject = async () => {
+      await hold;
+      if (conflict) throw Object.assign(new Error("This project changed"), {code:"authored_conflict"});
+      return true;
+    };
+    h.get("#rename-name").value = "Renamed";
+    const action = h.run('modal="rename";dispatchAction({action:"saveName"})');
+    await flush();
+    h.timers.forEach(run => run());
+    assert.equal(h.get("#toast").textContent,"Saving campaign name…");
+    finish();
+    await action;
+    assert.equal(h.get("#toast").classList.removed,true);
+    assert.deepEqual(h.notices,[]);
+  }
+});
+
+test("broken JSON offers a corrected file without promising a prior campaign or named fields", async () => {
+  const h = harness(), source = {size: 2, text: async () => "{?"};
+  h.get("#json-file").files = [source];
+  h.run("page='library'; modal='import'; draft=null; openModal=name=>modal=name");
+  await h.run("dispatchAction({action:'doImport'})");
+  assert.equal(h.run("modal"), "invalid-import");
+  Object.assign(h.context, {
+    dialog: (title, body, buttons) => title + body + buttons,
+    notice: (message, detail) => message + detail,
+    btn: (label, action) => label + action,
+  });
+  const markup = h.run("modalView()");
+  assert.match(markup, /not valid JSON/);
+  assert.match(markup, /corrected JSON file/);
+  assert.doesNotMatch(markup, /named fields|existing campaign|replaced|Keep my work/);
+  await h.run("dispatchAction({action:'returnImport'})");
+  assert.equal(h.run("modal"), "import");
+});
+
+test("the first edit after import does not wait for a Workbench refresh", async () => {
+  const h = harness();
+  h.get("#json-file").files = [{size:2, text: async () => "{}"}];
+  h.run(`
+    page="library"; modal="import"; draft=null;
+    api=async()=>({campaign_id:"saved-import"});
+    openCampaign=async id=>{page="campaign";modal="";draft={campaign_id:id}};
+    refreshCatalog=()=>new Promise(resolve=>{finishCatalog=resolve});
+  `);
+  const action = h.run("dispatchAction({action:'doImport'})");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.run("page"), "campaign");
+  assert.equal(h.run("busy"), false);
+  h.run("finishCatalog()");
+  await action;
+});
+test("only the newest Workbench response sets name hints after opening a campaign", async () => {
+  const context = vm.createContext({pendingCleanup:[],document:{body:{dataset:{page:"campaign",cap:"5"}}},structuredClone});
+  const run = code => vm.runInContext(code, context);
+  run(readFileSync("src/campaign_studio/static/motif/api.js","utf8"));
+  run("draft={campaign_id:'a'};reads=[];api=()=>new Promise(resolve=>reads.push(resolve))");
+  const old = run("refreshCatalog()"), next = run("refreshCatalog()");
+  run("reads[1]({campaigns:[{id:'a',name:'Café'},{id:'b',name:'Autumn'}]})");
+  await next;
+  run("reads[0]({campaigns:[]})");
+  await old;
+  assert.equal(run("duplicateCampaignName('new-name','  CAFE\\u0301  ')"),true);
+  assert.equal(run("duplicateCampaignName('rename-name','Café')"),false);
+  assert.equal(run("duplicateCampaignName('rename-name','autumn')"),true);
+});

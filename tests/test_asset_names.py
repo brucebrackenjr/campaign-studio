@@ -1,18 +1,25 @@
 """Source assets have readable, stable names without weakening owned-file access."""
 
 import asyncio
+import base64
 import hashlib
 import io
 import re
+import sqlite3
 from pathlib import PurePosixPath
 from urllib.parse import quote
 
+import httpx
+import pytest
 from campaign_fixtures import authored_edit
 from PIL import Image
 
 from campaign_studio.bundled import install_campaigns
+from campaign_studio.cleanup import Cleanup
 from campaign_studio.intake import Intake
 from campaign_studio.projects import valid_upload_name
+from campaign_studio.provider import OpenAIImages
+from campaign_studio.runner import Runner
 from campaign_studio.storage import asset_component
 
 pytest_plugins = ["test_web_workflow"]
@@ -190,7 +197,8 @@ def test_long_matching_product_labels_keep_their_frozen_input_identity(ui):
     )
 
 
-def test_display_names_stay_separate_from_owned_names_and_legacy_rows(ui):
+@pytest.mark.parametrize("role", ["product", "logo"])
+def test_display_names_stay_separate_from_owned_names_and_legacy_rows(ui, role):
     client, workspace = ui
     campaign, _ = Intake(workspace.storage).new()
     name = "Neige 雪 #1.png"
@@ -200,7 +208,7 @@ def test_display_names_stay_separate_from_owned_names_and_legacy_rows(ui):
         headers={
             "content-type": "image/png",
             "X-Campaign-Id": campaign,
-            "X-Image-Role": "product",
+            "X-Image-Role": role,
             "X-Asset-Name": "Lantern",
             "X-Original-Filename": quote("C:\\folder\\\u202e" + name, safe=""),
         },
@@ -234,6 +242,12 @@ def test_original_photo_label_follows_a_planned_copy_and_a_second_plan(ui):
     edit = authored_edit(client, campaign)
     product = edit["authored"]["brief"]["products"][0]
     payload = workspace.storage.path(product["source"]["path"]).read_bytes()
+    brand = edit["authored"]["brief"]["brand"]
+    logo = workspace.storage.path(brand["logo_path"]).read_bytes()
+    logo_name = "Ranch 👩‍🚀.png"
+    brand["logo_path"] = intake.upload(
+        logo, "image/png", campaign, "logo", "Ranch", original_filename=logo_name
+    )["reference"]
     name = "Toboggan 2026 #2.png"
     uploaded = intake.upload(
         payload, "image/png", campaign, "product", "Winter", original_filename=name
@@ -250,7 +264,109 @@ def test_original_photo_label_follows_a_planned_copy_and_a_second_plan(ui):
         ref = current["value"]["products"][0]["source"]["path"]
         assert "/Inputs/products/" in ref
         assert current["photo_names"][ref] == name
+        logo_ref = current["value"]["brand"]["logo_path"]
+        assert current["photo_names"][logo_ref] == logo_name
+        assert logo_name not in str(plan.json()["plan"])
+        assert logo_name not in str(current["manifest"])
         assert name not in str(plan.json()["plan"])
         assert name not in str(current["manifest"])
         assert name not in str(current["value"])
         edit = authored_edit(client, campaign)
+
+
+def test_photo_display_name_preserves_joined_emoji_without_direction_controls():
+    from campaign_studio.intake import _photo_display_name
+
+    assert _photo_display_name("folder/\u202eCrew 👩‍🚀.png") == "Crew 👩‍🚀.png"
+    assert _photo_display_name("a\u200bb\u2066.png") == "ab.png"
+
+
+def test_estimates_share_verified_photos_and_commit_with_the_campaign(ui):
+    client, workspace = ui
+    receipt = asyncio.run(install_campaigns(workspace))
+    intake = Intake(workspace.storage)
+    cid = next(
+        item["id"]
+        for item in receipt["campaigns"]
+        if len(intake.read(item["id"])["value"]["products"]) == 3
+    )
+    state = workspace.state
+    root = workspace.storage.path(workspace.storage.project(cid).ref("Runs"))
+    before = {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
+    assert len(before) == 3
+    endpoint = f"/api/motif/campaigns/{cid}"
+    original = authored_edit(client, cid)["authored"]["brief"]["products"][0]["source"]
+    for mode in ("concept", "photo", "concept", "photo"):
+        edit = authored_edit(client, cid)
+        product = edit["authored"]["brief"]["products"][0]
+        edit["authored"].setdefault("form_drafts", {})["product_images"] = {product["id"]: original}
+        product["source"] = (
+            original
+            if mode == "photo"
+            else {
+                "role": "concept",
+                "imagery_absent": True,
+                "description": "A fictional toboggan",
+                "provenance": original["provenance"],
+            }
+        )
+        saved = client.post(endpoint + "/authored", json=edit)
+        assert saved.status_code == 200, saved.text
+        old = workspace.run_for(cid)
+        proposed = intake.read(cid)
+        if mode == "concept":
+            with workspace.storage.connect() as db:
+                db.execute(
+                    "CREATE TRIGGER fail_estimate BEFORE UPDATE ON campaign_drafts "
+                    "BEGIN SELECT RAISE(FAIL,'controlled estimate failure'); END"
+                )
+            with pytest.raises(sqlite3.IntegrityError, match="controlled estimate failure"):
+                intake.prepare(cid, proposed["version"], workspace)
+            with workspace.storage.connect() as db:
+                db.execute("DROP TRIGGER fail_estimate")
+            assert workspace.runs(cid) == [old]
+            assert intake.read(cid) == proposed
+        result = intake.prepare(cid, proposed["version"], workspace)
+        assert result == intake.prepare(cid, proposed["version"], workspace)
+        assert len(result.generation_products) == (1 if mode == "photo" else 2)
+        (run,) = workspace.runs(cid)
+        assert run["id"] != old["id"] and run["state"] == "planned"
+        assert not state.attempts(run["id"])
+        assert {p: p.read_bytes() for p in root.rglob("*") if p.is_file()} == before
+        assert len(list(root.iterdir())) == 1
+    # A real production path with a mock transport must still reserve and
+    # record the request, save its result, and preserve its receipt.
+    state.confirm(run["id"], result.digest)
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        (attempt,) = state.attempts(run["id"])
+        assert attempt["state"] == "dispatching"
+        assert workspace.storage.path(attempt["source_ref"]).parent.is_dir()
+        master = io.BytesIO()
+        Image.new("RGB", (1920, 1920), "darkgreen").save(master, format="PNG")
+        payload = master.getvalue()
+        return httpx.Response(
+            200,
+            json={
+                "created": 1,
+                "data": [{"b64_json": base64.b64encode(payload).decode()}],
+                "usage": {"input_tokens": 12, "output_tokens": 34, "total_tokens": 46},
+            },
+        )
+
+    provider = OpenAIImages("synthetic-test-credential", transport=httpx.MockTransport(respond))
+    manifest = asyncio.run(Runner(state).execute(run["id"], provider))
+    assert manifest["complete"] and len(requests) == 1
+    with workspace.storage.connect() as db:
+        state.retire_estimate(db, cid, run["id"])
+        assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+    (attempt,) = state.attempts(run["id"])
+    assert attempt["state"] == "decoded"
+    assert state.campaign_metrics(cid)["attempted_requests"] == 1
+    assert all(p.read_bytes() == data for p, data in before.items())
+    cleanup = Cleanup(state)
+    preview = cleanup.preview_campaign(cid)
+    assert cleanup.delete_campaign(cid, preview["token"])["state"] == "complete"
+    assert not root.exists()

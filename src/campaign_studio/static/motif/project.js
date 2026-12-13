@@ -1,6 +1,12 @@
 "use strict";
 
-const PROJECT_PROJECTION_FIELDS = ["composition_version", "composition_issues", "source_urls", "output_brief", "manifest", "output_run_id", "editable_products", "logo_editable_products", "can_edit", "can_describe", "metadata", "wording_issue", "rule_withheld_outputs", "metrics", "file_integrity", "plan", "plan_brief", "run", "unplanned_draft", "retry_plan", "notice", "run_attempts", "concept_previews"];
+const PROJECT_PROJECTION_FIELDS = [
+  "composition_version", "composition_issues", "source_urls", "source_thumbnail_urls", "source_sizes",
+  "photo_names", "visual_sources", "visual_products", "visual_logo", "visual_fonts", "output_brief",
+  "manifest", "output_run_id", "editable_products", "logo_editable_products", "can_edit", "can_describe",
+  "metadata", "wording_issue", "rule_withheld_outputs", "metrics", "file_integrity", "plan", "plan_brief",
+  "run", "unplanned_draft", "retry_plan", "notice", "run_attempts", "concept_previews",
+];
 
 // Campaign forms save through one version-checked queue. Studio uses the same
 // current document through focused metadata patches.
@@ -502,8 +508,13 @@ function initializeProject(saved) {
       model.version = ack.version;
       Object.assign(model.project, ack.project || Object.fromEntries(
         ["version", "saved_at", "authored_hash", "base"].filter(key => key in ack).map(key => [key, ack[key]])));
-      for (const key of PROJECT_PROJECTION_FIELDS)
-        if (key in ack) model[key] = ack[key];
+      for (const key of PROJECT_PROJECTION_FIELDS) {
+        if (!(key in ack)) continue;
+        // A later upload in this campaign can finish before an earlier save.
+        // Each owned path is unique, so preserve its display name as well.
+        if (key === "photo_names") Object.assign(model.photo_names ??= {}, ack.photo_names);
+        else model[key] = ack[key];
+      }
       if ("concept_previews" in ack) model.concept_preview_version = ack.version;
       if (typeof viewModel === "function") viewModel();
       model.project.authored = copy(current?.authored || submitted);

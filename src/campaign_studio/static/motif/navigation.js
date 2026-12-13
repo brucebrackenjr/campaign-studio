@@ -11,6 +11,26 @@ function navigationView() {
     selected: [...selected], formats: [...formats], imageMarket, pageNum, filter,
     gallery: page === "review" && typeof currentStudioGallery === "function" ? currentStudioGallery() : null };
 }
+function retainHandoffView() {
+  if (navigationBusy || history.state?.motifIndex !== navigationIndex || exportSelectionFrozen) return;
+  const handoff = automaticSelection ? null : {
+    campaign: draft.campaign_id, ids: [...handoffSelection],
+    workspace: $('meta[name="campaign-workspace"]')?.content,
+  };
+  history.replaceState({ ...history.state, handoff }, "", location.href);
+}
+function restoreHandoffView(id) {
+  const saved = history.state?.handoff;
+  if (saved?.campaign === id && saved.workspace === $('meta[name="campaign-workspace"]')?.content &&
+      Array.isArray(saved.ids) && saved.ids.every(value => typeof value === "string"))
+    setCustomSelection(saved.ids);
+}
+function enterStudioEditor() {
+  if (navigationBusy || history.state?.studio || history.state?.view?.page !== "review") return;
+  const view = history.state.view;
+  if (view.campaign !== draft.campaign_id || !view.gallery) return;
+  history.pushState({ motifIndex: ++navigationIndex, view, fromGallery: true }, "", location.href);
+}
 function retainNavigationView() {
   if (!navigationBusy && history.state?.motifIndex === navigationIndex)
     history.replaceState({ ...history.state, view: navigationView() }, "", location.href);
@@ -60,8 +80,17 @@ async function browserNavigation(event) {
     await traverseNavigation(navigationIndex);
     history.replaceState({ ...history.state, view: navigationView() }, "", location.href);
     if (await restoreNavigation(target.view)) {
+      const restored = target.studio && await restoreStudioNavigation(target.studio);
       await traverseNavigation(target.motifIndex);
       navigationIndex = target.motifIndex;
+      if (target.studio && !restored) {
+        const { studio, fromGallery, ...state } = target;
+        history.replaceState(state, "", location.href);
+      }
+      if (page === "handoff") {
+        navigationBusy = false;
+        retainHandoffView();
+      }
     }
   } catch (error) { toast(error.message); }
   finally { navigationBusy = false; }
