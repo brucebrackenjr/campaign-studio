@@ -579,6 +579,38 @@ test("switching an existing product to generation retains the current photo only
   assert.equal(h.run("projectBuffers.form_drafts.product_images.a.role"), "finished_scene");
 });
 
+test("switching image sources returns focus to the newly selected mode", async () => {
+  const h = harness();
+  h.run(`
+    C={products:draft.products};page="production";modal="product";
+    let mode,focused=[];
+    setProductMode=(concept,restore)=>{mode=concept?"concept":restore?"restored":"photo"};
+    document.querySelector=s=>s==='#overlay .pr-mode-choice [aria-pressed="true"]'
+      ? {focus:()=>focused.push(mode)} : null;
+  `);
+  for (const prAction of ["mode-photo","mode-concept","restore"])
+    await h.run("producerAction")({dataset:{prAction}});
+  assert.deepEqual(h.plain("focused"),["photo","concept","restored"]);
+});
+
+test("Production gives a pointer-opened dialog its exact return button before opening", async () => {
+  const h = harness();
+  h.run(`
+    C={products:draft.products};page="production";modal="";
+    let calls=[];
+    dispatchAction=data=>calls.push(data.action);
+    productDraft=id=>calls.push(id);
+    setProductMode=()=>{};
+  `);
+  for (const action of ["edit", "source", "choose", "choose-concept", "add", "regenerate", "key", "settings", "update-key"]) {
+    const calls = h.run("calls=[]");
+    const trigger = { dataset:{prAction:action,prId:"b"}, focus:options=>calls.push(options.preventScroll) };
+    await h.run("producerAction")(trigger);
+    assert.equal(calls.length, 2, action);
+    assert.equal(calls[0], true, action);
+  }
+});
+
 test("Production opens the product with the reconciled source after a pending estimate", async () => {
   const h = harness();
   h.run(`
@@ -589,10 +621,21 @@ test("Production opens the product with the reconciled source after a pending es
     selected=[0];formats=[0];page="production";modal="";
     dispatchAction=async data=>{opened.push([data.action, draft.products[0].source.path])};
   `);
-  const open = h.run('producerAction({setAttribute(){},removeAttribute(){},dataset:{prAction:"edit",prId:"a"}})');
+  const clicked = { setAttribute(){}, removeAttribute(){}, dataset:{prAction:"edit",prId:"a"}, isConnected:true };
+  const focused = [];
+  const makeButton = (prAction, prId) => ({
+    dataset:{prAction,prId}, focus:()=>focused.push([prAction,prId]),
+  });
+  h.run("document").querySelectorAll = () => [
+    makeButton("edit","b"), makeButton("source","a"), makeButton("edit","a"),
+  ];
+  const open = h.run("producerAction")(clicked);
+  clicked.isConnected = false;
+  assert.deepEqual(focused, []);
   assert.deepEqual(h.plain('opened'), []);
   h.run('draft.products[0].source.path="planned";finish()');
   await open;
+  assert.deepEqual(focused, [["edit","a"]]);
   assert.deepEqual(h.plain('opened'), [["product:a", "planned"]]);
 });
 

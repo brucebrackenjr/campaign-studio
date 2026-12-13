@@ -257,6 +257,17 @@ async function producerAction(button) {
           estimate.destination || estimate.productAction !== button) return;
     }
   }
+  // WebKit pointer clicks leave focus on the page. Give the dialog its
+  // return target, even if a pending estimate replaced the product card.
+  if (page === "production" && !modal && [
+    "edit", "add", "choose", "choose-concept", "source", "regenerate", "settings", "key", "update-key",
+  ].includes(action)) {
+    const trigger = button.isConnected === false
+      ? $$("button[data-pr-action]").find(el =>
+          el.dataset.prAction === action && el.dataset.prId === button.dataset.prId)
+      : button;
+    trigger?.focus?.({ preventScroll: true });
+  }
   if (modal === "product" && ["dismiss", "cancel", "save"].includes(action) && draft.products.some(product => product.id === modalProduct.id)) {
     captureProductInputs(); projectChanged();
     if (!await saveProject()) return;
@@ -267,6 +278,9 @@ async function producerAction(button) {
   const f = FMT.findIndex(format => format.ratio === button.dataset.prFormat);
   if (action === "mode-photo" || action === "mode-concept" || action === "restore") {
     setProductMode(action === "mode-concept", action === "restore");
+    // The source switch replaces the controls. Restore the active choice
+    // before the dialog assigns default focus to its close button.
+    $('#overlay .pr-mode-choice [aria-pressed="true"]')?.focus();
     return;
   }
   if (action === "choose" || action === "choose-concept") {

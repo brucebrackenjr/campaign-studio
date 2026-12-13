@@ -1271,6 +1271,32 @@ test("a stale Studio preview offers Refresh instead of repeatedly reading the re
   }
 });
 
+test("retrying a saved edit while the previous preview is still loading announces its replacement immediately", async t => {
+  const {scene,requests,acknowledge,timers} = harness(t);
+  const progress = {textContent:""};
+  scene.owner.root.querySelector = s => s === "[data-preview-wait]" ? progress : null;
+  scene.resource = async () => ({});
+  scene.state.values.message = "Keep this edit";
+  const save = scene.queue.flush(); await tick();
+  requests[0].reject(Object.assign(new Error("Connection interrupted"), {status:503}));
+  await assert.rejects(save);
+  const stale = scene.refresh(); await tick();
+  const signal = scene.readController.signal;
+  const retry = scene.queue.flush(); await tick();
+  assert.equal(signal.aborted, true);
+  requests[1].reject(new Error("Cancelled"));
+  await stale;
+  assert.equal(progress.textContent, "");
+  acknowledge(2, "v2"); await retry;
+  assert.equal(progress.textContent, "Updating preview…");
+  const current = timers.get(scene.previewTimer)(); await tick();
+  assert.equal(requests[3].request.revision_id, "v2");
+  requests[3].resolve({source:{},text_blocks:{},findings:[]});
+  await current;
+  assert.equal(progress.textContent, "");
+  assert.equal(scene.previewAfterRecovery, false);
+});
+
 test("an unresolved receipt owns the recovery message and retries before new layout work", async (t) => {
   const { scene, requests, messages, acknowledge, phases, timers } = harness(t);
   scene.state.values.message = "First edit";

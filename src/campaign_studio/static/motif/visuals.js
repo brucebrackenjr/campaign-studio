@@ -406,6 +406,11 @@ const MotifVisuals = (() => {
       }, 400);
     }
   }
-  return { image, mount, key, load, fontKey, campaignSaveSettled, get pendingResume() { return suspended; } };
+  return {
+    image, mount, key, load, fontKey, campaignSaveSettled,
+    get pendingResume() { return suspended; },
+    // A cancelled leave prompt may keep this tab and its pending saves alive.
+    get leaving() { return pageHidden || (!!pendingUnload && !pendingUnload.defaultPrevented); },
+  };
 })();
 window.MotifVisuals = MotifVisuals;

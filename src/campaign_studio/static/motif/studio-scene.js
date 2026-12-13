@@ -340,6 +340,10 @@ class StudioScene {
             { status: getSaveState()?.problem?.phase === "conflict" ? 409 : 0 },
           );
         if (!scene.current()) throw new Error("The editing target changed.");
+        // A retried save can cancel its old preview before the receipt
+        // arrives. Remember that the replacement still needs feedback.
+        if (attempt.request && (scene.readController || scene.rasterDirty))
+          scene.previewAfterRecovery = true;
         attempt.request ||= scene.body(attempt.captured);
         // A slow preview can still be on its way to the server when this
         // write advances the version. Cancel the read before sending the save.
@@ -368,8 +372,10 @@ class StudioScene {
           scene.owner.root.querySelector?.("#description-review")?.remove();
         // A lost save response can leave a newer preview reading the old version.
         // Retry just that read once this scene's own write is acknowledged.
-        if (scene.readController) scene.supersedePreview();
-        else if (scene.previewAfterRecovery || scene.previewError?.name === "TypeError" ||
+        if (scene.readController) {
+          scene.supersedePreview();
+          scene.showPreviewProgress();
+        } else if (scene.previewAfterRecovery || scene.previewError?.name === "TypeError" ||
                  ["workspace_changed", "session"].includes(scene.previewError?.code)) {
           scene.showPreviewProgress();
           scene.schedulePreview();
@@ -519,6 +525,7 @@ class StudioScene {
       this.previewError = null;
       this.findings = result.findings;
       this.rasterDirty = false;
+      this.previewAfterRecovery = false;
       if (this.state.pendingTextReset) {
         this.state.framing.copy_placement = result.framing.copy_placement;
         this.state.framing.text_placements = copy(result.framing.text_placements || {});
@@ -1460,6 +1467,15 @@ class StudioScene {
     });
   }
   async click(event) {
+    // After scrolling to Reset on a short screen, show the warning with
+    // the text field again. Wait for click so the caret has already landed.
+    if (["mf-word-message", "mf-word-cta"].includes(event.target.id)) {
+      const controls = event.target.closest(".ws-control-body");
+      if (controls?.scrollTop && controls.querySelector("[data-studio-recovery]")) {
+        const bottom = event.target.getBoundingClientRect().bottom - controls.getBoundingClientRect().top;
+        if (bottom + controls.scrollTop + 6 <= controls.clientHeight) controls.scrollTop = 0;
+      }
+    }
     const block = event.target.closest("[data-scene-block]"),
       all = event.target.closest("[data-mf-apply-all]"),
       action = event.target.closest("[data-scene-action]"),

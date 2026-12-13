@@ -238,8 +238,10 @@ test("a reload pauses queued thumbnails and a restored page can resume them", as
   context.window.beforeunload();
   const queued = visuals.load(visual());
   context.window.pagehide();
+  assert.equal(visuals.leaving, true);
   assert.equal(requests.length, 0);
   context.window.pageshow();
+  assert.equal(visuals.leaving, false);
   await queued.ready;
   assert.equal(requests.length, 1);
 });
@@ -249,8 +251,10 @@ test("no timer resumes a slow unload, but staying and interacting resumes the qu
   context.setTimeout = () => assert.fail("a timeout cannot tell if navigation was cancelled");
   const event = { defaultPrevented: false };
   context.window.beforeunload(event);
+  assert.equal(visuals.leaving, true);
   // A later listener detects dirty edits and requests a leave prompt.
   event.defaultPrevented = true;
+  assert.equal(visuals.leaving, false);
   const queued = visuals.load(visual());
   assert.equal(requests.length, 0);
   // The browser also marks an accepted Leave prompt as defaultPrevented.

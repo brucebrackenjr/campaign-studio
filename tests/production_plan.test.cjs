@@ -140,8 +140,26 @@ test('a refused plan releases its own queue hold without starting or accepting a
   assert.equal(h.run('currentPreparation().status'),'error');
 });
 
+test('a reload during an estimate releases the save hold without starting another read',async()=>{
+  const h=harness();
+  let releases=0;
+  h.context.MotifVisuals={leaving:false};
+  h.context.projectQueue.release=()=>releases++;
+  const pending=h.run('prepareCurrentPlan()');
+  h.saves.shift().resolve();await flush();
+  h.context.MotifVisuals.leaving=true;
+  h.calls[0].reject(new TypeError("Cancelled by reload"));
+  await pending;
+  for(const fn of h.microtasks.splice(0))fn();
+  assert.equal(releases,1);
+  assert.equal(h.calls.length,1);
+  assert.equal(h.saves.length,0);
+  assert.equal(h.run('currentPreparation().status'),'error');
+});
+
 test('a lost plan response acknowledges only its unchanged source references before releasing newer work',async()=>{
   const h=harness();let applied=0;h.context.projectQueue.applied=()=>applied++;
+  h.context.MotifVisuals={leaving:false};
   const pending=h.run('prepareCurrentPlan()');h.saves.shift().resolve();await flush();
   h.calls[0].reject({status:503,message:'Lost plan response'});await flush();
   assert.equal(h.calls[1].url,'/api/motif/campaigns/one');assert.equal(h.calls[1].body,undefined);

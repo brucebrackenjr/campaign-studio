@@ -939,7 +939,10 @@ async function prepareCurrentPlan(retry = false) {
     }
   } catch (error) {
     let reportError = owns();
-    if (held && (!error.status || error.status >= 500)) {
+    // Reload cancels the estimate. WebKit rejects new fetches from the
+    // departing page. The next page reads the campaign on startup.
+    const leaving = typeof MotifVisuals !== "undefined" && MotifVisuals.leaving;
+    if (held && !leaving && (!error.status || error.status >= 500)) {
       try {
         // A lost response can hide a completed local snapshot. Read it once;
         // never repeat planning or generation as part of this acknowledgement.

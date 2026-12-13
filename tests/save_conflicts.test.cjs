@@ -137,6 +137,25 @@ test("ordinary Campaign and Studio failures retain Try again and their specific 
   const closing=h.event();h.windowEvents.beforeunload(closing);assert.equal(closing.prevented,true);
 });
 
+test("returning by keyboard reveals a scrolled save warning without moving a pointer target",()=>{
+  const h=environment();
+  h.context.paintStudioSave({phase:'error',error:new Error('Disk is full.')});
+  const status=h.controls.children[0],retry=status.children.at(-1);
+  status.offsetHeight=160;
+  h.controls.clientHeight=320;
+  h.controls.scrollTop=80;
+  retry.matches=()=>false;
+  retry.events.focus();
+  assert.equal(h.controls.scrollTop,80);
+  retry.matches=selector=>selector===':focus-visible';
+  retry.events.focus();
+  assert.equal(h.controls.scrollTop,0);
+  h.controls.scrollTop=80;
+  status.offsetHeight=400;
+  retry.events.focus();
+  assert.equal(h.controls.scrollTop,80);
+});
+
 test("failed browser reload restores the ordinary unsaved-work warning",()=>{
   const h=environment();
   h.context.window.location.reload=()=>{throw new Error('Reload unavailable');};

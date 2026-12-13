@@ -197,6 +197,12 @@ function paintStudioSave(state) {
   }
   const retry = document.createElement("button"); retry.type = "button";
   retry.className = "btn small"; retry.textContent = state.phase === "conflict" ? "Refresh" : "Try again";
+  // Bring the reason for retrying into view with the keyboard target.
+  // Keep a partially visible pointer target still until the click lands.
+  retry.addEventListener("focus", () => {
+    if (retry.matches(":focus-visible") && node.offsetHeight + 14 <= controls.clientHeight)
+      controls.scrollTop = 0;
+  });
   retry.addEventListener("click", () => {
     if (retry.getAttribute?.("aria-disabled") === "true") return;
     return state.phase === "conflict" ? MotifSave.refreshPage() : flushStudioSave();
