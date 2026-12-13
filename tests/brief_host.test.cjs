@@ -297,7 +297,8 @@ test('Brand default color saves directly and palette errors retain a clear remed
   assert.match(h.run('briefBrandColorProblem()'),/palette/);
   const html=h.run('MotifBriefFlow.renderBrief(briefViewModel(briefHost))');
   assert.doesNotMatch(html,/data-bf-action="(?:update-images|use-default)"/);
-  assert.match(html,/Add default back/);
+  assert.match(html,/bf-color-choice/);
+  assert.match(html,/Add to palette/);
   await h.run("briefAction(briefHost,'restore-default')");
   assert.equal(h.run('briefBrandColorProblem()'),'');
   h.run("changeBriefField(briefHost,'defaultColor','#FFFFFF')");

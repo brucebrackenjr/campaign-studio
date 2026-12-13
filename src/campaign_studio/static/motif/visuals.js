@@ -9,6 +9,8 @@ const MotifVisuals = (() => {
     bytes = 0,
     warmTimer = null,
     advicePage = null;
+  class StalePreview extends Error {}
+  const staleHint = "This campaign changed. Reload the page to see the latest previews.";
   const limit = 48 * 1024 * 1024;
   function fontKey(product, market, ratio, wording) {
     const placements = product?.framing?.[market]?.[ratio]?.text_placements;
@@ -162,7 +164,13 @@ const MotifVisuals = (() => {
                 )
               : url;
           const response = await fetch(requestURL);
-          if (!response.ok) throw new Error("Preview unavailable");
+          if (!response.ok) {
+            if (versioned && response.status === 409) {
+              const failure = await response.json().catch(() => null);
+              if (failure?.code === "composition_conflict") throw new StalePreview(staleHint);
+            }
+            throw new Error("Preview unavailable");
+          }
           const blob = await response.blob();
           if (productionPhoto.test(url) && key(url) !== id)
             throw new Error("Preview was superseded");
@@ -212,8 +220,11 @@ const MotifVisuals = (() => {
     advicePage = view;
     function syncAdvice() {
       if (!advice) return;
-      const message = scope.querySelector("img[data-visual-url]:not([src])[title]")
-        ? "Some previews couldn’t load. Reopen this view to retry." : "";
+      const missing = "img[data-visual-url]:not([src])";
+      const stale = scope.querySelector(missing + "[data-preview-stale]");
+      const message = stale?.dataset.previewStale ? staleHint :
+        scope.querySelector(missing + "[title]")
+          ? "Some previews couldn’t load. Reopen this view to retry." : "";
       if (advice.textContent !== message) advice.textContent = message;
       if (live && live.textContent !== message &&
           (message || !scope.querySelector("img[data-visual-url]:not([src])")))
@@ -240,7 +251,7 @@ const MotifVisuals = (() => {
         for (const attribute of [...node.attributes])
           if (attribute.name !== "src") node.removeAttribute(attribute.name);
         for (const attribute of [...placeholder.attributes])
-          if (attribute.name !== "src" && attribute.name !== "title")
+          if (!["src", "title", "data-preview-stale"].includes(attribute.name))
             node.setAttribute(attribute.name, attribute.value);
         node.dataset.visualMounted = "true";
         nodeKeys.set(node, entry.id);
@@ -265,11 +276,13 @@ const MotifVisuals = (() => {
       } else
         entry.ready
           .then(install)
-          .catch(() => {
+          .catch((error) => {
             if (placeholder.isConnected && placeholder.dataset.visualUrl === url &&
                 (!productionPhoto.test(url) || key(url) === entry.id)) {
-              placeholder.title = "Preview unavailable. Reopen this view to retry.";
-              if (!advice?.textContent) syncAdvice();
+              if (error instanceof StalePreview) placeholder.dataset.previewStale = "true";
+              placeholder.title = placeholder.dataset.previewStale
+                ? staleHint : "Preview unavailable. Reopen this view to retry.";
+              syncAdvice();
             }
           })
           .finally(release);

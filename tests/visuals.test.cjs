@@ -412,3 +412,34 @@ test("a failed preview updates a mounted live region once and a new view clears 
   assert.equal(spoken,"");
   assert.equal(text,"");
 });
+
+test("a stale campaign gives the correct recovery advice even with a separate thumbnail outage", async () => {
+  const { visuals, context } = cache();
+  context.page = "editor";
+  context.model.version = "v1";
+  const hint = "This campaign changed. Reload the page to see the latest previews.";
+  const advice = {}, live = {};
+  const images = [visual(), visual("v1", "9x16")].map(visualUrl => ({
+    isConnected: true, dataset: { visualUrl },
+  }));
+  const root = { querySelector(selector) {
+    if (selector === ".pr-preview-advice") return advice;
+    return images.find(image => selector.includes("[data-preview-stale]") ? image.dataset.previewStale : image.title);
+  }};
+  context.document = { getElementById: () => live };
+  context.$$ = () => images;
+  context.fetch = async url => ({
+    ok: false, status: 409,
+    json: async () => ({ code: url === visual() ? "source" : "composition_conflict" }),
+  });
+  visuals.mount(root);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(images[0].title, /Reopen this view/);
+  assert.equal(images[1].title, hint);
+  assert.equal(advice.textContent, hint);
+  assert.equal(live.textContent, hint);
+  images.pop();
+  visuals.mount(root);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(live.textContent, /Reopen this view/);
+});

@@ -190,6 +190,16 @@ class StudioScene {
     this.output.style.width = `${width}px`;
     this.output.style.height = `${(width * this.size.h) / this.size.w}px`;
     this.paintSelection();
+    // A shorter window can hide Reset even after the preview error has settled.
+    if (this.state.pendingTextReset && this.owner.mode === "text") {
+      const active = document.activeElement;
+      // WebKit can leave focus on the main region after a pointer click.
+      if (active === document.body || active?.id === "main" ||
+          ["reset-text", "retry"].includes(active?.dataset?.sceneAction)) {
+        const panel = this.owner.root.querySelector(".ws-control-body");
+        if (panel && panel.scrollHeight > panel.clientHeight) panel.scrollTop = panel.scrollHeight;
+      }
+    }
   }
   body(state = this.state, { preview = false } = {}) {
     const body = {

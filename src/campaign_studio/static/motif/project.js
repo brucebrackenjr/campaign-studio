@@ -205,7 +205,11 @@ function projectSaveQueue({ capture, restore, send, changed, autosave, acknowled
           // A transport/lost-response failure retains the exact last request for
           // its bounded acknowledgement retry. Known refusals did not commit.
           if (error.status && error.status < 500) { pending = null; rejected = true; }
-          publish("error", error.status ? error.message : "");
+          const generic = !error.message || error.message === "The action could not finish.";
+          const detail = !error.status && ["TypeError", "NetworkError"].includes(error.name)
+            ? "Connection lost. Keep this tab open and check that Motif is running."
+            : error.status && !generic ? error.message : "Keep this tab open and try saving again.";
+          publish("error", detail);
         }
         throw error;
       } finally {
@@ -653,16 +657,22 @@ function mountProjectViews() {
     onProblem() {
       const active = document.activeElement;
       if (!active?.closest?.("#brief-root")) return;
-      const bounds = active.getBoundingClientRect();
-      if (bounds.top < recovery.getBoundingClientRect().bottom + 6 || bounds.bottom > innerHeight - 6)
-        active.scrollIntoView({ block: "center", behavior: "instant" });
+      // Keep the swatch and its value visible with the focused Default label.
+      const boundary = recovery.getBoundingClientRect().bottom + 8;
+      const cell = active.closest(".bf-palette-cell");
+      const target = cell && cell.offsetHeight <= innerHeight - boundary - 8 ? cell : active;
+      const bounds = target.getBoundingClientRect();
+      if (bounds.top < boundary || bounds.bottom > innerHeight - 8)
+        target.scrollIntoView({ block: "center", behavior: "instant" });
     },
     onResolved(id) {
       // Brief previews may replace the original field or palette chip.
       const field = id && document.getElementById(id);
       if (field?.closest("#brief-root") && !field.disabled) {
         field.focus({ preventScroll: true });
-        field.scrollIntoView({ block: "nearest", behavior: "instant" });
+        const cell = field.closest(".bf-palette-cell");
+        const target = cell && cell.offsetHeight <= innerHeight - 24 ? cell : field;
+        target.scrollIntoView({ block: "nearest", behavior: "instant" });
         return;
       }
       const target = $("#main h1") || $("#main");

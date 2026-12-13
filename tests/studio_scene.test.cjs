@@ -774,6 +774,33 @@ test("a selection label prefers its own side over crowding the other line", () =
   assert.deepEqual(geometry.labelPosition(frame, badge, canvas, [logo, cta]), { left: 232, top: 0 });
 });
 
+test("shrinking a failed Reset panel keeps the control accessible without disturbing an active field", t => {
+  const {scene, globals} = harness(t);
+  const reset = {dataset:{sceneAction:"reset-text"}};
+  const retry = {dataset:{sceneAction:"retry"}};
+  const panel = {scrollHeight:483, clientHeight:260, scrollTop:71};
+  globals.document = {body:{}};
+  scene.stage = {clientWidth:512,clientHeight:350};
+  scene.output = {style:{}};
+  scene.paintSelection = () => {};
+  scene.owner.root.querySelector = selector => selector === ".ws-control-body" ? panel : null;
+  scene.state.pendingTextReset = true;
+  for (const focus of [reset,retry,globals.document.body,{id:"main"}]) {
+    panel.scrollTop = 71;
+    globals.document.activeElement = focus;
+    scene.sizeSurface();
+    assert.equal(panel.scrollTop,483);
+  }
+  panel.scrollTop = 16;
+  globals.document.activeElement = {id:"mf-word-message"};
+  scene.sizeSurface();
+  assert.equal(panel.scrollTop,16);
+  globals.document.activeElement = reset;
+  scene.state.pendingTextReset = false;
+  scene.sizeSurface();
+  assert.equal(panel.scrollTop,16);
+});
+
 test("stage resize updates coalesce outside observer delivery and stop on exit", t => {
   const {scene,context} = harness(t);
   let draws = 0;

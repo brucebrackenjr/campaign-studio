@@ -81,18 +81,18 @@ function briefViewModel(context) {
   if (!next) preview = { phase: "invalid", message: "Enter a complete six-digit default color. Your unfinished value stays saved." };
   else if (next !== color) {
     const present = normalized.includes(next);
-    colorMessage = present ? "Use this palette color as the campaign default." : palette.length < 8
-      ? `Add ${next} to the palette to use it as the default.` : "The palette has eight colors. Remove an unused color before adding this default.";
+    colorMessage = present ? "Use this color?" : palette.length < 8
+      ? "New color." : "Palette full. Remove an unused color first.";
     colorAction = present ? { label: "Use as default", action: "use-default" } : palette.length < 8
-      ? { label: "Add color and use as default", action: "add-default" } : null;
+      ? { label: "Add and use as default", action: "add-default" } : null;
     preview = { phase: "color" };
   }
   if (!palette.length || palette.some(entry => !normalize(entry)))
     preview = { phase: "invalid", message: "Choose or enter each palette color. Your unfinished values stay saved." };
   else if (next && !normalized.includes(color)) {
-    colorMessage = "The default color is no longer in the palette. Choose a palette default, or add it back.";
-    colorAction = palette.length < 8 && color ? { label: "Add default back", action: "restore-default" } : null;
-    preview = { phase: "invalid", message: "Choose a palette default before previewing. Your raw palette edits remain saved." };
+    colorMessage = palette.length < 8 ? "New color." : "Palette full. Choose a color or remove an unused one.";
+    colorAction = palette.length < 8 && color ? { label: "Add to palette", action: "restore-default" } : null;
+    preview = { phase: "invalid", message: "Choose a palette color to preview the image." };
   }
   if (context.affectedColor) {
     const use = context.affectedColor;
@@ -743,6 +743,8 @@ async function briefAction(context, action) {
   }
   markDirty(); refreshBriefFlow(context);
   if (verb === "add-color") $(`#bf-palette-${draft.brand.palette.length - 1}`)?.focus();
+  if (["restore-default", "use-default", "add-default"].includes(verb))
+    $("#bf-defaultColor")?.focus({ preventScroll: true });
   if (verb === "make-default") {
     // The button becomes a label. Keep Tab next to the selected color,
     // even if a duplicate earlier in the palette was removed.

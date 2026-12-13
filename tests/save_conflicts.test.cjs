@@ -194,3 +194,32 @@ test("a failed Campaign save keeps the retry reachable and returns to the chosen
   assert.equal(restored,chip.id);
   assert.equal(attempts,2);
 });
+
+test("keyboard navigation rechecks a sticky save warning only while focus stays in the edited form",()=>{
+  const h=environment(),root=recoveryRoot(),doc=h.context.document;
+  let focus,notify,frame,count=0;
+  const field={matches:selector=>selector===":focus-visible"};
+  doc.addEventListener=(name,cb)=>{if(name==="focusin")focus=cb;};
+  h.context.requestAnimationFrame=cb=>{frame=cb;};
+  const error={phase:"error",problem:{phase:"error"}};
+  h.context.MotifSave.mountRecovery(root,{
+    getSaveState:()=>error,subscribeSaveState(callback){notify=callback;return()=>{};},
+    onProblem(){count++;},
+  });
+  const button=root.querySelector("[data-save-recover]");
+  root.contains=target=>target===button;
+  assert.equal(count,1);
+  doc.activeElement=field;
+  focus({target:field});
+  frame();
+  assert.equal(count,2);
+  focus({target:field});
+  doc.activeElement=button;
+  frame();
+  assert.equal(count,2);
+  doc.activeElement=field;
+  focus({target:field});
+  notify({phase:"saved"});
+  frame();
+  assert.equal(count,2);
+});

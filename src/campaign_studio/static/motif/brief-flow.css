@@ -490,6 +490,19 @@
   font-size: 11px;
   padding: 6px 10px;
 }
+/* Use the hint's two lines for palette actions without shifting the preview. */
+.bf-color-help {
+  min-height: 3.1em;
+}
+.bf-color-choice {
+  color: #79400e;
+}
+.bf-color-choice .bf-link {
+  min-height: 26px;
+  padding: 0 3px;
+  font-size: inherit;
+  white-space: normal;
+}
 .bf-palette-head {
   display: flex;
   justify-content: space-between;
@@ -543,6 +556,12 @@
   font-weight: 650;
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+.bf-palette-meta .bf-default:focus {
+  outline: 3px solid #1c6256;
+  outline-offset: 2px;
+  border-radius: 2px;
+  scroll-margin-block: 12px;
 }
 .bf-palette-meta .bf-default {
   font-size: 10px;
@@ -1255,6 +1274,7 @@
   min-height: 30px;
 }
 .bf-palette-cell {
+  scroll-margin-block: 12px;
   padding: 5px;
 }
 .bf-palette-cell input[type="text"] {

@@ -217,12 +217,22 @@ test("manual and autosave use one serialized request and preserve newer invalid 
   h.queue.stop();
 });
 
+test("a refusal without server details gives save guidance without claiming disconnection", async () => {
+  const h = harness();
+  h.current.brief.name = "Retain my edit";
+  h.reply = async () => { throw Object.assign(new Error("The action could not finish."), { status: 500 }); };
+  await assert.rejects(h.queue.save());
+  assert.equal(h.queue.getSaveState().problem.message, "Keep this tab open and try saving again.");
+  assert.equal(h.calls.length, 1);
+  h.queue.stop();
+});
+
 test("lost response retries only the exact submitted state before newer edits", async () => {
   const h = harness();
   h.current.brief.name = "Committed response lost";
   h.reply = async () => { throw new TypeError("Failed to fetch"); };
   await assert.rejects(h.queue.save());
-  assert.equal(h.queue.getSaveState().message, "");
+  assert.match(h.queue.getSaveState().message, /Connection lost.*Motif is running/);
   const original = structuredClone(h.calls[0].value);
   h.current.brief.name = "Newer words";
   h.reply = async () => ({ version: "v2", saved_at: "committed" });

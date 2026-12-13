@@ -43,6 +43,16 @@
 .mf-brief-page #project-save-recovery .mf-save-recovery {
   overflow-wrap: anywhere;
 }
+/* Reserve both retry labels so the warning stays put while saving. */
+.mf-brief-page #project-save-recovery .pr-button { min-width: 9.5em }
+@media (max-width: 480px) {
+  .mf-brief-page #project-save-recovery .mf-save-recovery {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 10px 12px;
+  }
+}
 .mf-save-recovery button[aria-disabled="true"] { cursor: progress; opacity: .75 }
 .mf-brief-page #project-save-recovery:not(:empty) + #brief-root :focus { scroll-margin-top: 9rem }
 
@@ -160,7 +170,8 @@ button[data-estimate-wait]::before {
 /* Keep the recovery advice readable without hover or a label on each tile. */
 .pr-stage-detail:has(+ .pr-preview-advice:not(:empty)) { display:none }
 .pr-page-head .pr-preview-advice { font-weight:650; color:#79400e }
-#preview-status { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+.skip:not(:focus) { clip-path:inset(50%) }
+#preview-status { position:fixed; top:0; left:0; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
 
 @media (max-width:800px) {
   .mf-producer-shell .hlb .bf-tab-row { flex-wrap:wrap; gap:6px }
