@@ -70,7 +70,8 @@ body.ws-active #main{max-width:none;padding:0}
 @media(min-width:780px){body.ws-active #main{display:flex;flex-direction:column;height:calc(100dvh - var(--motif-header-height,64px))}body.ws-active #main>[data-wording-slot],body.ws-active #main>[data-layout-slot]{flex:none}body.ws-active #main>.ws-workspace{flex:1;min-height:0;height:auto}}
 
 /* One scene survives every tool selection. Controls and selection chrome change. */
-.ws-scene-stage{width:100%;height:100%;display:flex;align-items:center;justify-content:center;min-height:0}
+/* Let the measured stage shrink below the previous artwork width. */
+.ws-scene-stage{width:100%;height:100%;display:flex;align-items:center;justify-content:center;min-width:0;min-height:0}
 .ws-scene-stage.is-outdated .ws-scene-output{display:none}
 .ws-scene-stage.is-outdated::after{content:"Refresh to load the latest image.";padding:16px;text-align:center}
 .ws-scene-output{position:relative;flex:none;touch-action:none;outline:none}

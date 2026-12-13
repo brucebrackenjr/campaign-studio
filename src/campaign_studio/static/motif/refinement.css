@@ -294,6 +294,19 @@ p > #campaign-open-notice { padding-inline: 8px; line-height: inherit; font-size
   .ws-workspace .ws-heading h1 { font-size: 25px; }
   .ws-workspace .ws-notice { font-size: 12px; line-height: 1.25; }
 }
+/* Keep the campaign beside the wordmark in short desktop editors.
+   Leave the extra row available on narrower screens. */
+@media (min-width: 780px) and (max-width: 800px) and (max-height: 670px) {
+  body:has(.ws-workspace) .topbar:has(.campaign-heading) {
+    grid-template-columns: minmax(max-content, 1fr) minmax(0, 2fr) minmax(max-content, 1fr);
+  }
+  body:has(.ws-workspace) .topbar:has(.campaign-heading) .top-context { grid-area: 1 / 2; }
+  body:has(.ws-workspace) .topbar:has(.campaign-heading) .mf-workspace-actions { grid-column: 3; }
+}
+@media (min-width: 780px) and (max-height: 640px) {
+  body:has(.ws-workspace) .topbar:has(.campaign-heading) { padding-block: 4px; }
+  body:has(.ws-workspace) .top-context > .campaign-heading { --identity-brand-size: 22px; --identity-name-size: 16px; }
+}
 .ws-heading:has(.ws-notice:not(:empty)) .ws-heading-actions { flex: none; }
 .opening-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
 .ws-workspace .ws-progress:has([data-resume-preview]:not([hidden])) { padding-top: 0; }
@@ -332,14 +345,29 @@ p > #campaign-open-notice { padding-inline: 8px; line-height: inherit; font-size
 /* The dialog button layout must respect the description queue's hidden state. */
 .modal-foot [data-action="retryDescription"][hidden] { display: none; }
 
-.ws-workspace:has([data-ws-format="16:9"][aria-pressed="true"]) #text-output .mf-direct-selection.is-expanded {
+.ws-workspace:has([data-ws-format="16:9"][aria-pressed="true"]):has([data-ws-mode="text"][aria-pressed="true"])
+  :is(.ws-scene-output, #text-output) .mf-direct-selection {
   /* Paint inside the measured frame, clear of the photo's logo and copy. */
   outline-offset: -2px;
-  box-shadow: 0 0 0 1px #fff9;
+  box-shadow: inset 0 0 0 3px #fff9;
 }
-.ws-workspace:has([data-ws-format="16:9"][aria-pressed="true"]) #text-output .mf-direct-selection.is-expanded:focus-visible {
+.ws-workspace:has([data-ws-format="16:9"][aria-pressed="true"]):has([data-ws-mode="text"][aria-pressed="true"])
+  :is(.ws-scene-output, #text-output) .mf-direct-selection:focus-visible {
   outline-color: #285b49;
-  box-shadow: 0 0 0 1px #fff, inset 0 0 0 3px #fff;
+  box-shadow: inset 0 0 0 3px #fff;
+}
+
+/* Show keyboard focus on the visible grip, inside the padded hit target. */
+.ws-workspace :is(.ws-scene-output, #text-output) .mf-direct-handle:focus-visible {
+  outline: none;
+  background: transparent;
+}
+.ws-workspace :is(.ws-scene-output, #text-output) .mf-direct-handle:focus-visible::after {
+  background: #fff;
+  border-color: #fff;
+  outline: 2px solid #174d40;
+  outline-offset: 0;
+  box-shadow: inset 0 0 0 4px #174d40;
 }
 
 /* Preserve two separate 26px targets on short text frames. */
