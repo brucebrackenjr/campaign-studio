@@ -13,12 +13,12 @@ function compositionSaveQueue({ capture, send, accept, changed, prepare, delay =
     if (paused) return publish("conflict");
     error = null;
     publish("dirty");
-    timer = setTimeout(() => flush().catch(() => {}), wait);
+    timer = setTimeout(() => flush(true).catch(() => {}), wait);
   }
-  async function flush() {
+  async function flush(automatic = false) {
     clearTimeout(timer);
     if (stopped || paused) return false;
-    if (prepare && !await prepare()) return false;
+    if (prepare && !await prepare(automatic)) return false;
     if (stopped || paused) return false;
     if (flight) { await flight; return dirty() ? flush() : true; }
     if (!dirty()) return true;
@@ -53,6 +53,7 @@ function compositionSaveQueue({ capture, send, accept, changed, prepare, delay =
     return true;
   }
   return { schedule, flush, dirty, busy: () => !!flight,
+    currentSave: () => flight,
     stop() { stopped = true; clearTimeout(timer); },
     state: () => ({ error, dirty: dirty(), busy: !!flight }),
     conflict(problem) { paused = true; error = problem; clearTimeout(timer); publish("conflict"); } };

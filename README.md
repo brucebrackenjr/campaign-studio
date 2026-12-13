@@ -265,7 +265,7 @@ The product editor and Brand show the original filenames for newly attached phot
 
 ### 3. Studio – compose the campaign
 
-Refresh Studio in the same browser tab to return to your gallery page, filters, or comparison. If you refresh an open editor, **Back to Studio** returns to that gallery.
+Refresh Studio in the same browser tab to return to your gallery page, filters, or comparison. If you refresh an open editor, **Back to Studio** returns to that gallery. When Studio reports a change from another tab, reload to see the latest previews.
 
 Studio displays previews built from the current sources and saved editing instructions. Open a product to keep its image in one workspace: tools are on the left, the canvas is in the center, selected-tool controls are on the right, and the three formats are below the canvas. Inspect opens first. Choose a market and format, then select a tool:
 

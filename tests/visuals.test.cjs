@@ -430,7 +430,7 @@ test("a stale campaign gives the correct recovery advice even with a separate th
   context.$$ = () => images;
   context.fetch = async url => ({
     ok: false, status: 409,
-    json: async () => ({ code: url === visual() ? "source" : "composition_conflict" }),
+    json: async () => ({ code: url.includes("/1x1?") ? "source" : "composition_conflict" }),
   });
   visuals.mount(root);
   await new Promise(resolve => setImmediate(resolve));
@@ -441,5 +441,67 @@ test("a stale campaign gives the correct recovery advice even with a separate th
   images.pop();
   visuals.mount(root);
   await new Promise(resolve => setImmediate(resolve));
+  assert.equal(live.textContent, hint);
+  context.model.version = "v2";
+  visuals.mount(root);
+  await new Promise(resolve => setImmediate(resolve));
   assert.match(live.textContent, /Reopen this view/);
+});
+
+test("a warm gallery checks only the saved marker and ignores checks for an old version", async () => {
+  const {visuals, context} = cache();
+  const live = {}, advice = {}, reads = [];
+  const root = {querySelector: selector => selector === ".pr-preview-advice" ? advice : null};
+  Object.assign(context, {
+    page: "review", reviewTab: "all", document: {getElementById: () => live}, $$: () => [],
+    studioWorkspace: null, MARKET: {en: "en-US"}, lang: "en",
+    fetch: (url, options) => new Promise(resolve => {
+      reads.push({url, cache: options.cache, finish: version =>
+        resolve({ok: true, json: async () => ({version})})});
+    }),
+  });
+  context.model.version = "v1";
+  visuals.mount(root);
+  assert.equal(reads[0].url, "/api/motif/campaigns/campaign/preview-version");
+  assert.equal(reads[0].cache, "no-store");
+  context.model.version = "v2";
+  visuals.mount(root);
+  reads[0].finish("v3");
+  reads[1].finish("v2");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(!advice.textContent);
+  context.window.focus();
+  reads[2].finish("v3");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(advice.textContent, /Reload the page/);
+  advice.textContent = "";
+  visuals.mount(root);
+  assert.equal(reads.length, 3);
+  assert.equal(advice.textContent, live.textContent);
+  assert.match(advice.textContent, /Reload the page/);
+  context.C.id = "other";
+  visuals.mount(root);
+  reads[3].finish("v2");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(live.textContent, "");
+});
+
+test("a known gallery conflict stops queued and repeated stale requests until the version changes", async () => {
+  const {visuals, context} = cache();
+  const sent = [];
+  context.model.version = "v1";
+  context.fetch = async url => {
+    sent.push(url);
+    return {ok: false, status: 409, json: async () => ({code: "composition_conflict"})};
+  };
+  const again = () => Promise.allSettled(Array.from({length: 20}, (_, i) =>
+    visuals.load(visual("v1", "1x1") + "&n=" + i, true).ready));
+  await again();
+  assert.equal(sent.length, 3);
+  await again();
+  assert.equal(sent.length, 3);
+  context.model.version = "v2";
+  await assert.rejects(visuals.load(visual("v2"), true).ready);
+  assert.equal(sent.length,4);
+  assert.ok(sent.at(-1).includes("/composition/v2/"));
 });

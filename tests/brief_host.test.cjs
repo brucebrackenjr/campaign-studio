@@ -1334,3 +1334,17 @@ test('Make default keeps keyboard navigation at the chosen palette color after d
   assert.match(html, /id="bf-current-default-1" tabindex="-1"/);
   assert.doesNotMatch(html, /data-bf-action="make-default:1"/);
 });
+
+test('blocked default removal stays in the palette hint and does not submit an edit',async()=>{
+  const h=harness();
+  let writes=0;
+  h.c.markDirty=()=>{ writes++; };
+  h.run("draft.brand.palette.push('#123456');refreshBriefFlow()");
+  await h.run("briefAction(briefHost,'remove-color:0')");
+  assert.equal(writes,0);
+  assert.deepEqual(h.plain("draft.brand.palette"),['#FFFFFF','#123456']);
+  assert.match(h.run("MotifBriefFlow.renderBrief(briefHost.vm)"),/bf-palette-warning[^>]*>Choose a different default/);
+  await h.run("briefAction(briefHost,'make-default:1')");
+  assert.equal(h.run("briefHost.vm.paletteMessage"),"");
+  assert.equal(writes,1);
+});

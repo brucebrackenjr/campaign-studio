@@ -1121,3 +1121,43 @@ test("Retry preview shows progress without losing the focused button or starting
   await Promise.all([third,scene.previewWork]);
   assert.equal(globals.document.activeElement,field);
 });
+
+test("the autosave timer leaves a failed Reset for an explicit retry", async t => {
+  const {scene, requests, timers, messages} = harness(t);
+  await resetText(scene);
+  const autosave = [...timers.entries()].find(([id]) => id !== scene.previewTimer)[1];
+  const preview = timers.get(scene.previewTimer)();
+  requests[0].reject(new TypeError("Offline"));
+  await preview;
+  const message = messages.at(-1);
+  await autosave();
+  assert.equal(requests.length, 1);
+  assert.equal(messages.at(-1), message);
+  assert.ok(scene.queue.dirty());
+  const explicit = scene.queue.flush();
+  assert.equal(requests.length, 2);
+  requests[1].reject(new TypeError("Offline"));
+  await assert.rejects(explicit, /Retry the preview/);
+});
+
+test("a debounced preview waits for an outstanding save to return its marker", async t => {
+  const {scene, requests, timers, acknowledge, globals} = harness(t);
+  scene.resource = globals.decodedImage = async () => ({});
+  scene.state.values.message = "One";
+  const saving = scene.queue.flush();
+  await tick();
+  scene.state.values.message = "Two";
+  scene.changed({raster:true});
+  const pending = timers.get(scene.previewTimer)();
+  assert.equal(requests.length, 1);
+  acknowledge(0, "v2");
+  await tick();
+  assert.equal(requests[1].request.revision_id, "v2");
+  assert.ok(requests[1].path.endsWith("/scene/preview"));
+  requests[1].resolve({source:{},text_blocks:{},findings:[]});
+  await pending;
+  await tick();
+  acknowledge(2,"v3");
+  await saving;
+  assert.equal(scene.queue.dirty(),false);
+});

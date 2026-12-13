@@ -697,6 +697,11 @@ async function briefAction(context, action) {
     }
     markDirty(); refreshBriefFlow(context); return;
   }
+  if (["use-default", "add-default", "make-default", "add-color", "restore-default",
+       "restore-used-color", "remove-color"].includes(verb)) {
+    context.paletteMessage = "";
+    context.paletteTarget = null;
+  }
   if (["use-default", "add-default", "make-default"].includes(verb)) {
     const next = normalize(verb === "make-default" ? vm.palette[Number(arg)] : vm.defaultDraft);
     if (!next) { toast("Enter six hex digits, with or without #."); return; }
@@ -719,7 +724,14 @@ async function briefAction(context, action) {
     if (vm.palette.length <= 1) context.paletteMessage = "Keep at least one palette color.";
     else if (color === vm.color) context.paletteMessage = "Choose a different default before removing this color.";
     else if (use) { context.paletteMessage = `${briefTargetLabel(use)} uses ${color}. Change that block in Studio before removing its color.`; context.paletteTarget = use; }
-    else setBriefPalette(vm.palette.filter((_entry, i) => i !== index));
+    if (context.paletteMessage) {
+      // A rejected removal is guidance only. Keep the palette and save
+      // queue intact, and leave the user at the affected color.
+      refreshBriefFlow(context);
+      $(`#brief-root [data-bf-action="remove-color:${index}"]`)?.focus({ preventScroll: true });
+      return;
+    }
+    setBriefPalette(vm.palette.filter((_entry, i) => i !== index));
   } else if (verb === "open-studio") {
     if (!await flushCurrentWork()) { toast("Your changes are still here. Try saving again before opening Studio."); return; }
     const affected = context.affectedColor || context.paletteTarget;
@@ -743,6 +755,10 @@ async function briefAction(context, action) {
   }
   markDirty(); refreshBriefFlow(context);
   if (verb === "add-color") $(`#bf-palette-${draft.brand.palette.length - 1}`)?.focus();
+  if (verb === "remove-color") {
+    const index = Math.min(Number(arg), draft.brand.palette.length - 1);
+    $(`#bf-palette-${index}`)?.focus({ preventScroll: true });
+  }
   if (["restore-default", "use-default", "add-default"].includes(verb))
     $("#bf-defaultColor")?.focus({ preventScroll: true });
   if (verb === "make-default") {

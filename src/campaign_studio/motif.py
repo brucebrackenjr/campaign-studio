@@ -723,6 +723,14 @@ def routes(templates, settings):
             campaign_data, workspace(request), campaign_id, verify_saved_files=not after_edit
         )
 
+    @router.get("/api/motif/campaigns/{campaign_id}/preview-version")
+    async def preview_version(request: Request, campaign_id: CampaignID):
+        # A gallery of cached images needs no source verification or rendering.
+        document = await asyncio.to_thread(Intake(workspace(request).storage).read, campaign_id)
+        if document is None:
+            raise ActionError("campaign_data", "This campaign is unavailable.", 404)
+        return {"version": document["version"]}
+
     @router.get(
         "/campaigns/{campaign_id}/runs/{run_id}/revisions/{revision_id}/sources/{product_id}"
     )

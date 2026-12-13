@@ -141,6 +141,10 @@ def test_thumbnails_are_bounded_cached_and_stale_requests_fail(tmp_path):
         cid = url.rsplit("/", 1)[1]
         data = campaign_data(ws, cid)
         output = data["manifest"]["outputs"][0]
+        marker = f"/api/motif/campaigns/{cid}/preview-version"
+        initial = client.get(marker)
+        assert initial.json() == {"version": data["composition_version"]}
+        assert initial.headers["cache-control"] == "no-store"
         for field, edge in [("thumbnail_url", 160), ("gallery_url", 640)]:
             response = client.get(output[field])
             assert response.status_code == 200, response.text
@@ -153,6 +157,9 @@ def test_thumbnails_are_bounded_cached_and_stale_requests_fail(tmp_path):
             assert max(image.size) <= 640
         body, _ = request_scene(client, ws, cid)
         client.post(f"/api/campaigns/{cid}/scene/save", json={**body, "framing": {"zoom": 1.1}})
+        updated = client.get(marker)
+        assert updated.json() != initial.json()
+        assert updated.json() == {"version": campaign_data(ws, cid)["composition_version"]}
         stale = client.get(output["gallery_url"])
         assert stale.status_code == 409
         assert stale.headers["cache-control"] == "no-store"

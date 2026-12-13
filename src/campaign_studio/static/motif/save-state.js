@@ -55,7 +55,7 @@
   return{refresh:()=>render(host.getSaveState()),closeDetails:close,destroy(){closed=true;unsubscribe?.();root.removeEventListener('click',click);root.removeEventListener('keydown',key);document.removeEventListener('pointerdown',outside);root.innerHTML='';}};
  }
  function mountRecovery(root,host){
-  let state=null,closed=false,ownedFocus=false,returnId=null;
+  let state=null,closed=false,ownedFocus=false,returnId=null,returnAction=null;
   const click=event=>{
    const button=event.target.closest('[data-save-recover]');
    if(!button||!root.contains(button)||button.disabled||!state?.problem)return;
@@ -81,12 +81,15 @@
    state=next;
    if(!state?.problem){
     const restore=root.contains(document.activeElement)||(ownedFocus&&document.activeElement===document.body);
-    const target=returnId;
-    root.innerHTML='';ownedFocus=false;returnId=null;
-    if(restore)host.onResolved?.(target);
+    const target=returnId, action=returnAction;
+    root.innerHTML='';ownedFocus=false;returnId=null;returnAction=null;
+    if(restore)host.onResolved?.(target, action);
     return;
    }
-   if(first)returnId=document.activeElement?.id;
+   if(first){
+    returnId=document.activeElement?.id;
+    returnAction=document.activeElement?.dataset?.bfAction;
+   }
    if(!root.querySelector('[data-save-recover]'))root.innerHTML='<section class="mf-save-recovery" role="alert"><div><strong></strong><p></p></div><button type="button" class="pr-button" data-save-recover></button></section>';
    const conflict=state.problem.phase==='conflict',trying=state.phase==='saving'||state.busy;
    root.querySelector('strong').hidden=conflict;

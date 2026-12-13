@@ -9,7 +9,35 @@ const MotifVisuals = (() => {
     bytes = 0,
     warmTimer = null,
     advicePage = null;
+  let staleSnapshot = null, updateAdvice = null, checkGallery = null;
   class StalePreview extends Error {}
+  function snapshot() {
+    const version = model?.composition_version || model?.version;
+    return C?.id && version ? JSON.stringify([C.id, version]) : null;
+  }
+  function markStale(identity) {
+    if (identity && identity === snapshot()) {
+      staleSnapshot = identity;
+      updateAdvice?.();
+    }
+  }
+  // A warm gallery can display every tile without a request. Check the
+  // saved marker in the background, never replacing this tab's work.
+  async function checkVersion(identity, campaign, version) {
+    if (suspended || !identity || identity !== snapshot() || identity === staleSnapshot) return;
+    try {
+      const response = await fetch(
+        `/api/motif/campaigns/${encodeURIComponent(campaign)}/preview-version`,
+        { cache: "no-store" },
+      );
+      if (!response.ok) return;
+      const saved = await response.json();
+      if (saved.version && saved.version !== version) markStale(identity);
+    } catch {
+      // An unavailable server is not evidence of a different revision.
+    }
+  }
+  window.addEventListener?.("focus", () => checkGallery?.());
   const staleHint = "This campaign changed. Reload the page to see the latest previews.";
   const limit = 48 * 1024 * 1024;
   function fontKey(product, market, ratio, wording) {
@@ -98,9 +126,10 @@ const MotifVisuals = (() => {
     pendingUnload = null;
     clearTimeout(warmTimer);
   });
-  window.addEventListener?.("pageshow", () => {
+  window.addEventListener?.("pageshow", (event) => {
     pageHidden = false;
     resume();
+    if (event?.persisted) checkGallery?.();
   });
   // Both choices prevent beforeunload. Scrolling and raw keystrokes can
   // reach a departing document. Wait for an edit or an activated control
@@ -156,6 +185,8 @@ const MotifVisuals = (() => {
               (url.includes("/thumbnails/") && productionPreviewChanging())))
             throw new Error("Preview was superseded");
           const currentVersion = model?.composition_version || model?.version;
+          if (versioned && staleSnapshot && staleSnapshot === snapshot())
+            throw new StalePreview(staleHint);
           const requestURL =
             versioned && currentVersion
               ? url.replace(
@@ -167,7 +198,10 @@ const MotifVisuals = (() => {
           if (!response.ok) {
             if (versioned && response.status === 409) {
               const failure = await response.json().catch(() => null);
-              if (failure?.code === "composition_conflict") throw new StalePreview(staleHint);
+              if (failure?.code === "composition_conflict") {
+                markStale(JSON.stringify([versioned[1], currentVersion]));
+                throw new StalePreview(staleHint);
+              }
             }
             throw new Error("Preview unavailable");
           }
@@ -215,14 +249,18 @@ const MotifVisuals = (() => {
     const scope = root.closest?.("main") || root;
     const advice = scope.querySelector?.(".pr-preview-advice");
     const live = typeof document !== "undefined" && document.getElementById?.("preview-status");
-    const view = advice ? JSON.stringify([C.id, page]) : null;
+    // Production and Studio share a live region during the same outage.
+    const view = advice ? C.id : null;
     if (live?.textContent && view !== advicePage) live.textContent = "";
     advicePage = view;
+    const identity = snapshot();
+    if (identity !== staleSnapshot) staleSnapshot = null;
+    const gallery = advice && page === "review" && reviewTab !== "product";
     function syncAdvice() {
-      if (!advice) return;
+      if (!advice || updateAdvice !== syncAdvice) return;
       const missing = "img[data-visual-url]:not([src])";
-      const stale = scope.querySelector(missing + "[data-preview-stale]");
-      const message = stale?.dataset.previewStale ? staleHint :
+      const stale = identity && staleSnapshot === identity && identity === snapshot();
+      const message = stale ? staleHint :
         scope.querySelector(missing + "[title]")
           ? "Some previews couldn’t load. Reopen this view to retry." : "";
       if (advice.textContent !== message) advice.textContent = message;
@@ -230,7 +268,14 @@ const MotifVisuals = (() => {
           (message || !scope.querySelector("img[data-visual-url]:not([src])")))
         live.textContent = message;
     }
-    if (advice?.textContent || live?.textContent) syncAdvice();
+    updateAdvice = advice ? syncAdvice : null;
+    checkGallery = null;
+    if (gallery && identity) {
+      const campaign = C.id, version = model.composition_version || model.version;
+      checkGallery = () => checkVersion(identity, campaign, version);
+      checkGallery();
+    }
+    if (staleSnapshot || advice?.textContent || live?.textContent) syncAdvice();
     for (const placeholder of $$("img[data-visual-url]", root)) {
       if (
         placeholder.dataset.visualMounted &&
@@ -263,7 +308,7 @@ const MotifVisuals = (() => {
           }
         }
         placeholder.replaceWith(node);
-        if (live?.textContent || (advice?.textContent && placeholder.title)) syncAdvice();
+        if (live?.textContent || (advice?.textContent && placeholder.title)) updateAdvice?.();
         prune();
       };
       const release = () => {
@@ -279,10 +324,11 @@ const MotifVisuals = (() => {
           .catch((error) => {
             if (placeholder.isConnected && placeholder.dataset.visualUrl === url &&
                 (!productionPhoto.test(url) || key(url) === entry.id)) {
-              if (error instanceof StalePreview) placeholder.dataset.previewStale = "true";
+              if (error instanceof StalePreview && identity === snapshot() && identity === staleSnapshot)
+                placeholder.dataset.previewStale = "true";
               placeholder.title = placeholder.dataset.previewStale
                 ? staleHint : "Preview unavailable. Reopen this view to retry.";
-              syncAdvice();
+              updateAdvice?.();
             }
           })
           .finally(release);
@@ -298,7 +344,7 @@ const MotifVisuals = (() => {
         if (
           C.id !== campaign ||
           (model?.composition_version || model?.version) !== version ||
-          studioWorkspace ||
+          studioWorkspace || (staleSnapshot && staleSnapshot === snapshot()) ||
           // Planning can retire every preview URL. The updated Production
           // cards mount again when it finishes, including after a retry.
           productionPreviewChanging()

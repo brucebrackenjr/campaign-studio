@@ -197,6 +197,9 @@ function projectSaveQueue({ capture, restore, send, changed, autosave, acknowled
         return !isDirty();
       } catch (error) {
         if (record !== owner) return false;
+        // A view callback after acknowledgement cannot turn a committed
+        // save into a network failure or offer to resend it.
+        if (succeeded) throw error;
         if (error.code === "authored_conflict") {
           pending = null;
           paused = true;
@@ -665,9 +668,12 @@ function mountProjectViews() {
       if (bounds.top < boundary || bounds.bottom > innerHeight - 8)
         target.scrollIntoView({ block: "center", behavior: "instant" });
     },
-    onResolved(id) {
-      // Brief previews may replace the original field or palette chip.
-      const field = id && document.getElementById(id);
+    onResolved(id, action) {
+      // A preview can replace a palette control while the save is pending.
+      // Some buttons have only a brief action and no element ID.
+      let field = id ? document.getElementById(id) : null;
+      if (!field && action)
+        field = $$("#brief-root button[data-bf-action]").find(button => button.dataset.bfAction === action);
       if (field?.closest("#brief-root") && !field.disabled) {
         field.focus({ preventScroll: true });
         const cell = field.closest(".bf-palette-cell");

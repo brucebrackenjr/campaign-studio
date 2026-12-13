@@ -1248,3 +1248,41 @@ test("save receipts advance the editor source preview and visual identity togeth
   assert.equal(context.model.source_thumbnail_urls.p,"new");
   assert.equal(context.model.visual_sources.p,"saved");
 });
+
+test("successful recovery from an unnamed control restores the Campaign heading", () => {
+  const {context} = harness();
+  let recovery, focused = false;
+  const heading = {setAttribute() {}, focus() { focused = true; }};
+  Object.assign(context, {
+    modal: "", page: "editor",
+    document: {getElementById() { return null; }},
+    $: selector => selector === "#project-save-recovery" ? {} : selector === "#main h1" ? heading : null,
+    MotifSave: {mountRecovery(root, host) { recovery = host; return {}; }},
+  });
+  context.mountProjectViews();
+  recovery.onResolved("");
+  assert.equal(focused, true);
+  let returned = false;
+  const button = {
+    dataset: {bfAction: "make-default:1"},
+    closest: selector => selector === "#brief-root",
+    focus() { returned = true; }, scrollIntoView() {},
+  };
+  context.$$ = () => [button];
+  recovery.onResolved("", "make-default:1");
+  assert.equal(returned, true);
+});
+
+test("a failed view update after acknowledgement cannot report a lost connection", async () => {
+  const h = harness();
+  h.current.brief.name = "Saved";
+  h.queue.markChanged();
+  h.queue.subscribeSaveState(state => {
+    if (state.phase === "saved") throw new TypeError("View update failed");
+  });
+  await assert.rejects(h.queue.saveCurrent(), /View update failed/);
+  assert.equal(h.queue.version(), "v2");
+  assert.equal(h.queue.isDirty(), false);
+  assert.equal(h.queue.getSaveState().problem, null);
+  assert.equal(h.calls.length, 1);
+});

@@ -278,13 +278,19 @@ class StudioScene {
     const scene = this;
     this.queue = compositionSaveQueue({
       capture: () => copy(scene.state),
-      prepare: async () => {
+      prepare: async (automatic) => {
         if (scene.gesture || scene.uploading || scene.lengthIssue())
           return false;
         const needsLayout = () =>
           scene.state.pendingTextReset ||
           Object.keys(scene.pendingStyles).some((id) => scene.state.values[id].trim());
         if (needsLayout()) {
+          // The edit already requested this layout. Leave its recovery
+          // message in place until new input or an explicit retry.
+          if (automatic && !scene.pending && scene.previewError &&
+              scene.failedPreviewSequence === scene.sequence &&
+              scene.failedPreviewVersion === (model.composition_version || model.version))
+            return false;
           await scene.refresh();
           // The first packet may predate Reset or a newer style choice.
           if (!scene.previewError && needsLayout()) await scene.refresh();
@@ -496,6 +502,8 @@ class StudioScene {
         this.queued = true;
       else {
         this.previewError = error;
+        this.failedPreviewSequence = sequence;
+        this.failedPreviewVersion = revision;
         if (error.status === 409) this.rejectedPreviewVersion = revision;
         const sameSaveError = ["session", "workspace_changed"].includes(error.code) &&
           error.code === this.queue?.state().error?.code;
@@ -525,7 +533,17 @@ class StudioScene {
   }
   schedulePreview() {
     clearTimeout(this.previewTimer);
-    this.previewTimer = setTimeout(() => this.refresh(), 180);
+    const timer = this.previewTimer = setTimeout(async () => {
+      // A save already on the wire may have advanced the stored version.
+      // Only this debounced read waits. A new edit still owns its own timer.
+      const saving = this.queue?.currentSave?.();
+      if (saving) {
+        try { await saving; } catch { /* The save queue owns the error. */ }
+        if (!this.current() || timer !== this.previewTimer ||
+            this.queue.state().error?.status === 409) return;
+      }
+      return this.refresh();
+    }, 180);
   }
   changed({ raster = false, immediate = false, provisional = false } = {}) {
     this.sequence++;

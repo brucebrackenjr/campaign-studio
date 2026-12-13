@@ -586,6 +586,10 @@
   line-height: 1.5;
   margin: 9px 0 0;
 }
+.bf-palette-hint.bf-palette-warning {
+  color: #863923;
+  font-weight: 650;
+}
 .bf-inline-message {
   border-left: 3px solid #bc3c27;
   padding: 8px 10px;

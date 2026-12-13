@@ -44,7 +44,7 @@
   overflow-wrap: anywhere;
 }
 /* Reserve both retry labels so the warning stays put while saving. */
-.mf-brief-page #project-save-recovery .pr-button { min-width: 9.5em }
+.mf-brief-page #project-save-recovery .pr-button { min-width: 11em }
 @media (max-width: 480px) {
   .mf-brief-page #project-save-recovery .mf-save-recovery {
     flex-direction: column;
@@ -53,7 +53,7 @@
     padding: 10px 12px;
   }
 }
-.mf-save-recovery button[aria-disabled="true"] { cursor: progress; opacity: .75 }
+.mf-save-recovery button[aria-disabled="true"] { cursor: progress; opacity: 1 }
 .mf-brief-page #project-save-recovery:not(:empty) + #brief-root :focus { scroll-margin-top: 9rem }
 
 .hlb .bf-tab-row .wf-sequence-actions{max-width:none}
@@ -171,6 +171,8 @@ button[data-estimate-wait]::before {
 .pr-stage-detail:has(+ .pr-preview-advice:not(:empty)) { display:none }
 .pr-page-head .pr-preview-advice { font-weight:650; color:#79400e }
 .skip:not(:focus) { clip-path:inset(50%) }
+/* Keep the sticky warning below the keyboard shortcut while it is visible. */
+.mf-brief-page .skip:focus + #app #project-save-recovery:not(:empty) { top: 4.5rem }
 #preview-status { position:fixed; top:0; left:0; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
 
 @media (max-width:800px) {
