@@ -145,14 +145,17 @@ test("uncertain retry keeps the exact description request and sends newer CTA on
 });
 
 test("a stale-version refusal pauses saves without dropping cross-tool input", async (t) => {
-  const { scene, requests, phases } = harness(t);
+  const { scene, requests, phases, timers } = harness(t);
   scene.state.framing.zoom = 1.3;
   const failing = scene.queue.flush(); await tick();
   requests[0].reject(Object.assign(new Error("Changed in another tab"), { status: 409 }));
   await assert.rejects(failing, /another tab/);
   scene.owner.mode = "text"; scene.state.values.message = "Keep my typing";
   assert.equal(await scene.queue.flush(), false);
+  scene.schedulePreview();
+  const preview = timers.get(scene.previewTimer)();
   assert.equal(requests.length, 1);
+  await preview;
   assert.equal(scene.queue.dirty(), true);
   assert.equal(scene.state.values.message, "Keep my typing");
   assert.equal(phases.at(-1).phase, "conflict");
@@ -1140,7 +1143,7 @@ test("the autosave timer leaves a failed Reset for an explicit retry", async t =
   await assert.rejects(explicit, /Retry the preview/);
 });
 
-test("a debounced preview waits for an outstanding save to return its marker", async t => {
+test("a debounced preview waits for both consecutive saves to return the current marker", async t => {
   const {scene, requests, timers, acknowledge, globals} = harness(t);
   scene.resource = globals.decodedImage = async () => ({});
   scene.state.values.message = "One";
@@ -1153,11 +1156,39 @@ test("a debounced preview waits for an outstanding save to return its marker", a
   acknowledge(0, "v2");
   await tick();
   assert.equal(requests[1].request.revision_id, "v2");
-  assert.ok(requests[1].path.endsWith("/scene/preview"));
-  requests[1].resolve({source:{},text_blocks:{},findings:[]});
-  await pending;
-  await tick();
-  acknowledge(2,"v3");
+  assert.ok(requests[1].path.endsWith("/scene/save"));
+  assert.equal(requests.length,2);
+  acknowledge(1,"v3");
   await saving;
+  await tick();
+  assert.ok(requests[2].path.endsWith("/scene/preview"));
+  assert.equal(requests[2].request.revision_id, "v3");
+  requests[2].resolve({source:{},text_blocks:{},findings:[]});
+  await pending;
+  assert.equal(scene.queue.dirty(),false);
+});
+
+test("a slow superseded scene read is canceled before a write and replaced with saved artwork", async t => {
+  const {scene,requests,timers,acknowledge} = harness(t);
+  scene.state.values.message = "Updated";
+  scene.resource = async () => ({});
+  const first = scene.refresh();
+  const signal = scene.readController.signal;
+  const saving = scene.queue.flush();
+  await tick();
+  assert.equal(signal.aborted,true);
+  assert.ok(requests[1].path.endsWith("/scene/save"));
+  requests[0].reject(new Error("canceled"));
+  await first;
+  const latest = timers.get(scene.previewTimer)();
+  assert.equal(requests.length,2);
+  acknowledge(1,"v2");
+  await saving;
+  await tick();
+  assert.equal(requests[2].request.revision_id,"v2");
+  assert.match(JSON.stringify(requests[2].request),/Updated/);
+  requests[2].resolve({source:{},text_blocks:{},findings:[]});
+  await latest;
+  assert.equal(scene.previewError,null);
   assert.equal(scene.queue.dirty(),false);
 });

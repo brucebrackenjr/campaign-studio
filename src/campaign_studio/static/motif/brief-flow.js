@@ -461,8 +461,11 @@
           if (result.kind === "typography") im.className = "bf-typography-preview";
           stage.replaceChildren(im);
         } else stage.innerHTML = previewStage(value.preview);
-        root.querySelector("[data-bf-preview-caption]").innerHTML =
-          previewCaption(value);
+        // Removing the last line, even for identical text, can move WebKit
+        // up one line at the bottom of the page when decoding finishes.
+        const caption = root.querySelector("[data-bf-preview-caption]");
+        const nextCaption = previewCaption(value);
+        if (caption.innerHTML !== nextCaption) caption.innerHTML = nextCaption;
         if (hint) hint.textContent = previewContrast(value.preview);
       } catch (error) {
         if (dead || mine !== sequence) return;

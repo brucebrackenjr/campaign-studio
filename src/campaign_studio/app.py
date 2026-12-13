@@ -238,9 +238,14 @@ def create_app(
             response.headers["Cache-Control"] = "no-store"
         return response
 
+    def resource_request(request: Request) -> bool:
+        # Image requests also pass through campaign validation before their handler.
+        route = request.scope.get("route")
+        return request.url.path.startswith("/api/") or getattr(route, "name", None) == "logo_image"
+
     @app.exception_handler(ActionError)
     async def action_error(request, error):
-        if request.method == "GET" and not request.url.path.startswith("/api/"):
+        if request.method == "GET" and not resource_request(request):
             current_images = None
             campaign_id = request.path_params.get("campaign_id")
             if error.code == "retired_revision" and campaign_id:
@@ -288,11 +293,7 @@ def create_app(
                 require_campaign_registered(request.app.state.storage, pieces[2])
             except StateError as missing:
                 campaign_not_found = missing.code == "not_found"
-        if (
-            error.status_code == 404
-            and request.method == "GET"
-            and not request.url.path.startswith("/api/")
-        ):
+        if error.status_code == 404 and request.method == "GET" and not resource_request(request):
             return templates.TemplateResponse(
                 request=request,
                 name="motif-error.html",
@@ -339,7 +340,7 @@ def create_app(
     @app.exception_handler(StateError)
     @app.exception_handler(StorageError)
     async def state_error(request, error):
-        if error.code == "workspace_upgrade" and not request.url.path.startswith("/api/"):
+        if error.code == "workspace_upgrade" and not resource_request(request):
             return templates.TemplateResponse(
                 request=request,
                 name="motif-error.html",
@@ -365,7 +366,7 @@ def create_app(
                 status_code=404,
             )
         if error.code == "not_found":
-            if request.method == "GET" and not request.url.path.startswith("/api/"):
+            if request.method == "GET" and not resource_request(request):
                 return templates.TemplateResponse(
                     request=request,
                     name="motif-error.html",

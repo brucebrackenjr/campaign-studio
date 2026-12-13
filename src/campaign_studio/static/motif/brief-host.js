@@ -174,6 +174,12 @@ function destroyBriefFlow() {
   briefHost.view.destroy();
   briefHost = null;
 }
+function focusBriefColorIssue() {
+  const target = $('#brief-root .bf-palette input[data-bf-field][aria-invalid="true"]') ||
+    $("#bf-defaultColor");
+  target?.focus({ preventScroll: true });
+  target?.scrollIntoView({ block: "center", behavior: "instant" });
+}
 function mountBriefFlow() {
   if (page !== "campaign" || !draft) return;
   if (!["campaign", "products", "brand", "copy"].includes(tab)) tab = "campaign";

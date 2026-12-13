@@ -1654,6 +1654,7 @@ async function dispatchAction(data) {
         closeModal();
         updateURL();
         render();
+        if (action === "brandEdit") focusBriefColorIssue();
         break;
       case "nextPage":
         pageNum++;

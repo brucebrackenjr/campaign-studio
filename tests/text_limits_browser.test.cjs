@@ -147,6 +147,23 @@ test('an inline campaign name hint replaces the popup and still blocks submit',(
  }
 });
 
+test('brand name guidance stays beside the input and clears when the name fits',()=>{
+ const h=control(),field=h.make('new-brand');
+ h.window.duplicateCampaignName=()=>true;
+ h.api.update(field);
+ field.parentElement.after=hint=>h.elements.set(hint.id,hint);
+ h.type('W'.repeat(23),field);
+ assert.equal(h.api.guardFields([field.id]),false);
+ const hint=h.elements.get(field.id+'-length-hint');
+ assert.equal(hint.textContent,'Use 20 characters or fewer.');
+ assert.equal(field.reported,false);
+ assert.ok(field.getAttribute('aria-describedby').split(' ').includes(hint.id));
+ h.type('W'.repeat(20),field);
+ assert.equal(hint.hidden,true);
+ assert.equal(h.api.guardFields([field.id]),true);
+ assert.ok(!field.getAttribute('aria-describedby').split(' ').includes(hint.id));
+});
+
 test('a shared name is a hint and never prevents a save or masks the length limit',()=>{
  const h=control(), field=h.make('new-name');
  h.window.duplicateCampaignName=(_id,name)=>name.startsWith("Winter");

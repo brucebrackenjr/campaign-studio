@@ -101,10 +101,10 @@
     }
     const descriptions = new Set((input.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean));
     descriptions.add(id);
-    if (purpose === "campaign_name" && input.parentElement.after) {
+    if ((purpose === "campaign_name" || purpose === "brand_name") && input.parentElement.after) {
       const hintId = id + "-hint";
       let hint = document.getElementById(hintId);
-      const shared = !over && scope.duplicateCampaignName?.(input.id, input.value);
+      const shared = purpose === "campaign_name" && !over && scope.duplicateCampaignName?.(input.id, input.value);
       const help = over ? `Use ${limit.toLocaleString()} characters or fewer.`
         : shared ? "Another campaign has this name. Both will be saved separately." : "";
       if (help && !hint) {
@@ -137,8 +137,8 @@
       const purpose = input.dataset?.lengthPurpose || contract.fields[id];
       if (purposeIssue(purpose, input.value)) {
         input.focus();
-        // Keep the campaign counter and its accessible hint in view.
-        const hint = purpose === "campaign_name" && document.getElementById(id + "-length-hint");
+        // An inline name hint already explains how to fix this field.
+        const hint = document.getElementById(id + "-length-hint");
         if (!hint || hint.hidden) input.reportValidity();
         return false;
       }

@@ -1573,3 +1573,45 @@ test('rerendering the same preview reuses decoded nodes without issuing expired 
   h.run("briefHost.view.render({...briefHost.vm,logo:{url:'/logo',reference:'replacement.png'}})");
   assert.match(html,/src="\/logo"/);
 });
+
+test("a finished preview leaves an identical caption mounted and can still change it", async () => {
+  const h = harness();
+  previewView(h);
+  const caption = h.c.root.querySelector('[data-bf-preview-caption]');
+  const original = h.run('MotifBriefFlow.previewCaption(briefHost.vm)');
+  let writes = [];
+  Object.defineProperty(caption, "innerHTML", {
+    get: () => original,
+    set: text => writes.push(text),
+  });
+  h.run('flushBriefPreview(briefHost)');
+  await h.waitForRequests(1);
+  await respondPreview(h,h.pending[0],{kind:'composition'});
+  await h.run('briefHost.flight');
+  assert.deepEqual(writes, []);
+  h.run('briefHost.vm.preview.phase="pending";flushBriefPreview(briefHost)');
+  await h.waitForRequests(2);
+  await respondPreview(h,h.pending[1]);
+  await h.run('briefHost.flight');
+  assert.equal(writes.length,1);
+  assert.match(writes[0], /No image exists/);
+});
+
+test("Handoff returns to an unfinished palette field or the default text color", () => {
+  for (const blank of [true,false]) {
+    const h = harness();
+    const calls = [];
+    h.c.$ = selector => {
+      if (!blank && selector.includes('.bf-palette')) return null;
+      return {
+        focus(opts){ calls.push([selector,opts.preventScroll]); },
+        scrollIntoView(opts){ calls.push([opts.block,opts.behavior]); },
+      };
+    };
+    h.run("focusBriefColorIssue()");
+    assert.deepEqual(calls,[
+      [blank ? '#brief-root .bf-palette input[data-bf-field][aria-invalid="true"]' : '#bf-defaultColor', true],
+      ['center','instant'],
+    ]);
+  }
+});

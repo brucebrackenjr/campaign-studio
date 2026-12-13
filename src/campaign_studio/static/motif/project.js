@@ -456,6 +456,9 @@ function getSaveState() {
     ? projectQueue.getSaveState() : null;
 }
 function publishProjectState() {
+  const phase = getSaveState()?.phase;
+  if (typeof window !== "undefined" && (phase === "saved" || phase === "error"))
+    window.MotifVisuals?.campaignSaveSettled?.();
   for (const listener of projectListeners) listener(getSaveState());
   if (page === "production" && typeof ensureProductionPlan === "function") queueMicrotask(ensureProductionPlan);
 }
@@ -536,7 +539,6 @@ function initializeProject(saved) {
       if (logoSession?.target.campaignId === id) logoSession.target.draftVersion = ack.version;
       dirty = JSON.stringify(draft) !== JSON.stringify(submitted.brief);
       if (typeof refreshBriefFlow === "function") refreshBriefFlow();
-      if (typeof window !== "undefined") window.MotifVisuals?.campaignSaved?.();
       if (typeof refreshBriefSources === "function")
         refreshBriefSources(ack.version, current?.authored.brief || submitted.brief);
     },

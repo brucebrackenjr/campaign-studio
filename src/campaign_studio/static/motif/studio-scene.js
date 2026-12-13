@@ -328,6 +328,9 @@ class StudioScene {
           );
         if (!scene.current()) throw new Error("The editing target changed.");
         attempt.request ||= scene.body(attempt.captured);
+        // A slow preview can still be on its way to the server when this
+        // write advances the version. Cancel the read before sending the save.
+        scene.supersedePreview();
         try {
           return await scene.requestScene("save", attempt.request, { interrupted: attempt.interrupted });
         } catch (error) {
@@ -352,13 +355,9 @@ class StudioScene {
           scene.owner.root.querySelector?.("#description-review")?.remove();
         // A lost save response can leave a newer preview reading the old version.
         // Retry just that read once this scene's own write is acknowledged.
-        if (scene.readController) {
-          // A late read for the previous version can no longer be used.
-          // Cancel only the preview, then request the new saved version.
-          scene.queued = true;
-          scene.readController.abort();
-        } else if (scene.previewError?.name === "TypeError" ||
-                   ["workspace_changed", "session"].includes(scene.previewError?.code)) {
+        if (scene.readController) scene.supersedePreview();
+        else if (scene.previewError?.name === "TypeError" ||
+                 ["workspace_changed", "session"].includes(scene.previewError?.code)) {
           scene.schedulePreview();
         }
         scene.recoverSupersededPreview();
@@ -387,6 +386,11 @@ class StudioScene {
     if (this.pending) return this.previewWork;
     this.previewWork = this.performRefresh();
     return this.previewWork;
+  }
+  supersedePreview() {
+    if (!this.readController) return;
+    this.queued = true;
+    this.readController.abort();
   }
   recoverSupersededPreview() {
     if (!this.rejectedPreviewVersion || this.rejectedPreviewVersion ===
@@ -536,13 +540,15 @@ class StudioScene {
     const timer = this.previewTimer = setTimeout(async () => {
       // A save already on the wire may have advanced the stored version.
       // Only this debounced read waits. A new edit still owns its own timer.
-      const saving = this.queue?.currentSave?.();
-      if (saving) {
+      while (this.current() && timer === this.previewTimer &&
+             this.queue?.state().error?.status !== 409) {
+        const saving = this.queue?.currentSave?.();
+        if (!saving) return this.refresh();
         try { await saving; } catch { /* The save queue owns the error. */ }
-        if (!this.current() || timer !== this.previewTimer ||
-            this.queue.state().error?.status === 409) return;
+        // The queue can immediately start saving another captured edit.
+        // Give its preparation a chance to install that request.
+        await Promise.resolve();
       }
-      return this.refresh();
     }, 180);
   }
   changed({ raster = false, immediate = false, provisional = false } = {}) {

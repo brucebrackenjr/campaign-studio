@@ -630,15 +630,15 @@ test('a pending Campaign save can resume preview reads after canceling Reload an
   const { visuals, context } = cache();
   context.page = 'campaign';
   context.window.beforeunload({defaultPrevented:false});
-  visuals.campaignSaved();
+  visuals.campaignSaveSettled();
   assert.ok(visuals.pendingResume);
   context.window.beforeunload({defaultPrevented:true});
   const pause = visuals.pendingResume;
-  visuals.campaignSaved();
+  visuals.campaignSaveSettled();
   assert.equal(visuals.pendingResume, null);
   await pause;
   context.window.beforeunload({defaultPrevented:true});
   context.window.pagehide();
-  visuals.campaignSaved();
+  visuals.campaignSaveSettled();
   assert.ok(visuals.pendingResume);
 });

@@ -162,9 +162,10 @@ const MotifVisuals = (() => {
     resume();
     if (event?.persisted) checkGallery?.();
   });
-  function campaignSaved() {
+  function campaignSaveSettled() {
     // A user who cancels Reload may simply wait for the pending save.
-    // Resume on its acknowledgment, after the new version is available.
+    // Resume only reads once that save settles. A refused write still
+    // needs an explicit retry. Conflicts wait for the user to refresh.
     if (pendingUnload?.defaultPrevented && !pageHidden && page === "campaign") resume();
   }
   // Both choices prevent beforeunload. Scrolling and raw keystrokes can
@@ -405,6 +406,6 @@ const MotifVisuals = (() => {
       }, 400);
     }
   }
-  return { image, mount, key, load, fontKey, campaignSaved, get pendingResume() { return suspended; } };
+  return { image, mount, key, load, fontKey, campaignSaveSettled, get pendingResume() { return suspended; } };
 })();
 window.MotifVisuals = MotifVisuals;

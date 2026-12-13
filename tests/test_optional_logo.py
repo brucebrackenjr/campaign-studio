@@ -244,7 +244,13 @@ def test_unfinished_palette_keeps_logo_and_supplied_photo_available(unbranded, m
     cid = brief.campaign_id
     logo = f"/campaigns/{cid}/logo"
     photo = f"/campaigns/{cid}/sources/product-1/1x1"
-    assert client.get(logo).status_code == 404
+    missing = client.get(logo)
+    assert missing.status_code == 404
+    assert missing.headers["cache-control"] == "no-store"
+    assert missing.json() == {"code": "logo", "message": "No logo is selected yet."}
+    unknown = client.get("/campaigns/missing-campaign/logo")
+    assert unknown.status_code == 404
+    assert unknown.json()["code"] == "not_found"
     original = ws.storage.path(brief.brand.logo_path).read_bytes()
     value = brief.model_dump(mode="json")
     value["brand"]["palette"].append("")
