@@ -64,7 +64,7 @@ The optional `uploads.display_name` column stores the basename of a newly attach
 
 When an estimate changes, Motif checks the bytes of its campaign-owned input files and reuses existing snapshots. A restored photo can still point to a previous run’s input folder. A changed plan receives a new confirmation ID. SQLite records the new estimate, updates the campaign, and retires the superseded unused estimate in one transaction. Input files, confirmed requests, attempts, and regeneration receipts are preserved. Reopening the same estimate does not create another run.
 
-When a campaign has a production run, the browser checks that the campaign and its status refer to the same run before showing either. If an estimate changes between reads, the run disappears, or the server reports a composition conflict, the browser reads the pair once more. A second failure stops the open. This recovery never resubmits a save or an image request.
+When a campaign has a production run, the browser checks that the campaign and its status refer to the same run before showing either. If an estimate changes between reads, the run disappears, or the server reports a composition conflict, the browser reads the pair once more. A second failure stops the open. This recovery never resubmits a save or an image request. A switch from Studio keeps the current editor mounted until the destination loads. It checks for new edits again before releasing the editor.
 
 Uploaded files have readable names followed by unique identifiers, such as `leaflight-lantern-<identifier>.png`. The name helps a person recognize the file; the identifier distinguishes separate uploads with the same name. Moving text or changing the crop does not rename the photograph.
 

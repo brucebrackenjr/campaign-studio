@@ -1182,7 +1182,10 @@ async function dispatchAction(data) {
       render();
     }
   }
-  if (["openCampaign", "new", "import"].includes(action) && studioWorkspace && !await leaveStudioWorkspace()) return;
+  // Keep Studio usable if the destination fails. openCampaign leaves it
+  // only after reading the destination and checking for intervening edits.
+  if (action === "openCampaign" && studioWorkspace && !await resolveStudioChanges()) return;
+  if (["new", "import"].includes(action) && studioWorkspace && !await leaveStudioWorkspace()) return;
   if (["openCampaign", "new", "import"].includes(action) && draft && !await flushCurrentWork()) {
     if (getSaveState()?.problem?.phase !== "conflict")
       toast("Your changes are still here. Try saving again before switching campaigns.");
@@ -1853,6 +1856,7 @@ document.addEventListener("keydown", event => {
     }
   } catch (error) {
     $("#app").innerHTML = openingError(error.message);
+    $('.opening-actions [data-action="reloadPage"]')?.focus();
   }
 })();
 

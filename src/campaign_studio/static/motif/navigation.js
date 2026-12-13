@@ -49,7 +49,7 @@ function traverseNavigation(index) {
 async function restoreNavigation(view, handoff) {
   if (!view || !["library", "campaign", "production", "review", "handoff"].includes(view.page)) return false;
   if (draft?.campaign_id !== view.campaign && view.page !== "library") {
-    if (studioWorkspace && !await leaveStudioWorkspace()) return false;
+    if (studioWorkspace && !await resolveStudioChanges()) return false;
     if (draft && !await flushCurrentWork()) return false;
     if (typeof guardBrandNavigation === "function" && guardBrandNavigation({ kind: "history" })) return false;
     // During save checks history.state is still the departing entry.

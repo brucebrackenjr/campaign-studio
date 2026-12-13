@@ -369,15 +369,16 @@ async function readCampaignForOpen(id) {
       if (attempt && error.code !== "run_missing") throw error;
     }
   }
-  throw new Error("Production changed while the campaign was opening. Reopen it from the Workbench.");
+  throw new Error("Production changed while the campaign was opening. Try again.");
 }
 
 let campaignOpening = 0;
 async function openCampaign(id, target = null, gallery = null, handoff = null, attachment = "") {
   if (typeof retainNavigationView === "function") retainNavigationView();
-  closeModal();
+  const editor = studioWorkspace;
+  if (!editor) closeModal();
   const opening = ++campaignOpening, previous = model;
-  const superseded = () => opening !== campaignOpening ||
+  const superseded = () => opening !== campaignOpening || studioWorkspace !== editor ||
     model?.value?.campaign_id !== previous?.value?.campaign_id ||
     (previous?.value?.campaign_id === id && model !== previous);
   let result;
@@ -392,6 +393,10 @@ async function openCampaign(id, target = null, gallery = null, handoff = null, a
     throw error;
   }
   if (superseded()) return;
+  // A failed read must leave the original canvas mounted. Check again for
+  // edits made while the destination was loading before releasing the tool.
+  if (editor && !await leaveStudioWorkspace()) return;
+  if (opening !== campaignOpening) return;
   useData(result.data);
   const runId = model.run?.id;
   if (result.status) operation = result.status;

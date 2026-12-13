@@ -235,8 +235,10 @@ function production() {
 }
 
 function openingError(message) {
-  const actions = `<div class="opening-actions">${btn("Reload", "reloadPage", "primary")}${btn("Open workbench", "library")}</div>`;
-  return shell(`${head("This campaign could not be opened.", message)}<div class="empty">${actions}</div>`, false);
+  const reason = head("This campaign could not be opened.", message);
+  const reload = btn("Reload", "reloadPage", "primary", 'aria-describedby="opening-reason"');
+  const actions = `<div class="opening-actions">${reload}${btn("Open workbench", "library")}</div>`;
+  return shell(`<div id="opening-reason">${reason}</div><div class="empty">${actions}</div>`, false);
 }
 function emptyPage(title, text, action = "nav:campaign", label = "Open Campaign") {
   return `${head(title, text)}<div class="empty"><div class="empty-symbol">↗</div>${btn(label, action, "primary")}</div>`;

@@ -795,6 +795,40 @@ test("opening stops on a repeated conflict or any unrelated failure", async () =
   }
 });
 
+test("a failed campaign switch keeps the current Studio tool until a clean handoff", async () => {
+  const other = "62220994-1d32-5713-80d2-ac0b6ff0baf3";
+  for (const outcome of ["failed", "blocked", "success", "replaced"]) {
+    const h = harness(), editor = {}, original = h.run("model");
+    h.context.studioWorkspace = editor;
+    let closed = 0, attempts = 0;
+    h.context.closeModal = () => { if (h.context.studioWorkspace) closed++; };
+    h.context.leaveStudioWorkspace = async () => {
+      attempts++;
+      if (outcome === "blocked") return false;
+      h.context.studioWorkspace = null;
+      return true;
+    };
+    const opening = h.run(`openCampaign('${other}', 'production')`);
+    assert.equal(closed, 0);
+    assert.equal(attempts, 0);
+    h.pending.shift().resolve(campaign("other", other));
+    await flush();
+    const pending = h.pending.shift();
+    if (outcome === "failed") {
+      pending.reject(Object.assign(Error("Unavailable"), {status:503}));
+      await assert.rejects(opening, /Unavailable/);
+    } else {
+      if (outcome === "replaced") h.context.studioWorkspace = {};
+      pending.resolve({run_id:"other",active:false});
+      await opening;
+    }
+    assert.equal(attempts, ["success", "blocked"].includes(outcome) ? 1 : 0);
+    assert.equal(h.run("model") === original, outcome !== "success");
+    assert.equal(h.context.studioWorkspace === editor, ["failed", "blocked"].includes(outcome));
+    assert.equal(h.pending.length, 0);
+  }
+});
+
 test("an opening uses one matching campaign and status even when Production replaces its plan", async () => {
   const id = "292e9e84-eb00-5fdb-87e8-423f5e51fac4";
   for (const edge of ["read", "status", "different"]) {
@@ -831,7 +865,7 @@ test("repeated plan changes and status failures cannot install a partial campaig
     const h = harness();
     const original = h.run("model");
     const opening = h.run("openCampaign('292e9e84-eb00-5fdb-87e8-423f5e51fac4','production')");
-    const failed = assert.rejects(opening, /changed|Unavailable|Replaced/);
+    const failed = assert.rejects(opening, kind === "unrelated" ? /Unavailable/ : /Production changed.*Try again/);
     const reads = kind === "unrelated" ? 1 : 2;
     for (let i=0; i<reads; i++) {
       h.pending.shift().resolve(campaign("old"));
