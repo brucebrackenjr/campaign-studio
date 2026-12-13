@@ -414,8 +414,8 @@ function mountStudioParts(markup, { tools, surface, status, footer = ".modal-foo
     const resetSlot = document.createElement("div");
     resetSlot.className = "ws-reset-control";
     reset.classList.remove("quiet", "small");
-    reset.textContent = "Reset";
-    reset.setAttribute("aria-label", { text: "Reset text layout", framing: "Reset framing", logo: "Reset logo placement" }[studioWorkspace.mode]);
+    reset.textContent = studioWorkspace.mode === "text" ? "Reset text style and layout" : "Reset";
+    reset.setAttribute("aria-label", { text: "Reset text style and layout", framing: "Reset framing", logo: "Reset logo placement" }[studioWorkspace.mode]);
     resetSlot.append(reset);
     controls.querySelector(".mf-logo-reset")?.remove();
     $('[data-ws-slot="controls"]', root).append(resetSlot);

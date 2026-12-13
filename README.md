@@ -245,7 +245,7 @@ Campaign names can contain up to 25 characters. If you reload during a rename, c
 
 Campaign and Studio use the same current saved instructions. Campaign form fields autosave after a short typing pause, including unfinished values. Routine saves are silent. A save failure or conflicting browser tab remains visible with a recovery action. Saving does not make an AI request or create finished PNGs.
 
-Campaign and Studio flag text that blends into a similar background. Check the preview, then move the text or try another brand color. The hint leaves your design and export choices alone.
+Campaign and Studio flag text that blends into a similar background. Check the preview, then move the text or try another brand color. Studio also warns when headline and call-to-action lettering overlap. Move or resize either block, or use **Reset text style and layout** to restore automatic placement. These hints leave your design and export choices alone.
 
 Changing Brand's default text color updates text that inherits that color. A color deliberately customized in Studio remains specific to that image. **Use default for this image** restores inheritance. There is no separate Update Images action: saved changes are available when opening Studio or Handoff.
 
@@ -278,7 +278,7 @@ You can also select directly on the image. Click a logo, headline, or call to ac
 | Logo | Attach a logo directly in Studio, then move and proportionally resize it while the photograph and wording remain visible. Attachment and replacement change the campaign’s logo artwork; placement changes affect the selected output. |
 | Text | Select **Headline** or **Call to action** to edit its wording, font, palette color, position, and size together. Typing changes the selected product's wording across its three formats in the selected language. Click **Apply to all products** to use that wording for every product in the language and update the matching Campaign → Copy & Rules field. Font, color, position, and size remain specific to the selected product, language, and format. Choose Noto Sans Regular or Barlow Condensed Semibold; drag the text to move it, and pull a corner or use the keyboard to resize it. |
 
-**Reset text layout** restores both text blocks to Noto Sans and the campaign text color for this image. It leaves the wording, crop, and logo unchanged. If the default text would overlap the logo, Motif tries the other left corner. If the text is hard to read there, Motif can place it just below the logo for better contrast. Framing shows **Positioned in Text** while individual positions are in use. To move either block, choose Text or drag the block on the image.
+**Reset text style and layout** restores both text blocks to Noto Sans and the campaign text color for this image. It leaves the wording, crop, and logo unchanged. If the default text would overlap the logo, Motif tries the other left corner. If the text is hard to read there, Motif can place it just below the logo for better contrast. Framing shows **Positioned in Text** while individual positions are in use. To move either block, choose Text or drag the block on the image.
 
 **Apply to all products** is a single action, not a setting that stays on. After clicking it, later typing in Studio again changes only the selected product. Applying a headline does not change the call to action, and applying a call to action does not change the headline. Other languages and individual layout choices remain unchanged.
 

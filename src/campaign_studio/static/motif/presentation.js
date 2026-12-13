@@ -35,7 +35,7 @@ function shell(content, showCampaign = !!draft) {
           )
           .join("")}</nav>`
       : ""
-  }<main id="main" class="${["production", "review"].includes(page) ? "pr-surface" : ""}" tabindex="-1">${focused ? "" : '<div id="campaign-open-notice" role="status" aria-atomic="true"></div>'}<div id="project-save-recovery"></div>${content}</main>
+  }<main id="main" class="${["production", "review"].includes(page) ? "pr-surface" : ""}" tabindex="-1">${focused ? "" : '<span id="campaign-open-notice" role="status" aria-atomic="true"></span>'}<div id="project-save-recovery"></div>${content}</main>
 ${
   focused
     ? ""
@@ -49,7 +49,7 @@ ${
 }
 function head(title, sub = "", actions = "", eyebrow = "", extraClass = "") {
   return `<div class="page-head ${esc(extraClass)}">
-<div>${eyebrow ? `<div class="eyebrow">${eyebrow}</div>` : ""}<h1>${esc(title)}</h1>${sub ? `<p>${esc(sub)}</p>` : ""}</div>
+<div>${eyebrow ? `<div class="eyebrow">${eyebrow}</div>` : ""}<h1>${esc(title)}</h1>${sub ? `<p><span>${esc(sub)}</span></p>` : ""}</div>
 <div class="head-actions">${actions}</div>
 </div>`;
 }

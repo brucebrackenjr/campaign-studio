@@ -865,6 +865,12 @@ test("reconnection only resends an interrupted local scene request, once and unc
   scene.resumeLocalSave(); await tick();
   assert.equal(requests.length, 3);
 });
+test("text overlap needs visible strokes at the same pixel, not intersecting padding", () => {
+  const ink = [32,30,24,255], clear = [32,30,24,0], faint = [255,255,255,28];
+  assert.equal(geometry.inkOverlaps([...ink,...clear], [...clear,...ink]), false);
+  assert.equal(geometry.inkOverlaps(ink, faint), false);
+  assert.equal(geometry.inkOverlaps([...clear,...ink], [...ink,...ink]), true);
+});
 test("contrast advice ignores padding and considers only the solid text strokes", () => {
   const dark = [24,30,40,255], clear = [24,30,40,0], light = [230,225,218,255];
   assert.equal(geometry.lowContrast([...dark,...dark], [...dark,...clear]),true);

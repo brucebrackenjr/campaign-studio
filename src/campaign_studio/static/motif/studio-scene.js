@@ -697,6 +697,10 @@ class StudioScene {
     if (this.gesture) return;
     const leaveMarking = this.marking && mode !== "framing";
     if (leaveMarking) this.marking = false;
+    // Updating the controls in place keeps the focused text selector in
+    // the tab order. A new tool still needs its own controls.
+    const switchBlock = mode === "text" && this.owner.mode === mode && block &&
+      this.owner.root.querySelector("[data-scene-block]");
     this.owner.mode = mode;
     modal = mode === "framing" ? "frame" : mode;
     // The product visit outlives each individual format's scene.
@@ -714,7 +718,8 @@ class StudioScene {
     }[mode];
     $('[data-ws-slot="target"]', this.owner.root).textContent =
       `${LANG[lang]} · ${this.size.name}`;
-    this.controls();
+    if (switchBlock) this.textControls();
+    else this.controls();
     this.paintSelection();
     if (leaveMarking) this.paint();
     else this.paintSafety();
@@ -737,7 +742,7 @@ class StudioScene {
         )
         .join(
           "",
-        )}</div><div class="mf-combined-wording">${MotifEditorControls.wordingFields({ values: this.state.values })}</div><div id="scene-text-style"></div><div class="mf-instructions"><strong>Drag to move. Pull a corner to resize.</strong><p>Arrows move; Shift moves ten pixels.</p><p>Tab to a corner; arrows resize.</p></div><button type="button" class="btn" data-scene-action="reset-text">Reset text layout</button></div>`;
+        )}</div><div class="mf-combined-wording">${MotifEditorControls.wordingFields({ values: this.state.values })}</div><div id="scene-text-style"></div><div class="mf-instructions"><strong>Drag to move. Pull a corner to resize.</strong><p>Arrows move; Shift moves ten pixels.</p><p>Tab to a corner; arrows resize.</p></div><button type="button" class="btn" data-scene-action="reset-text">Reset text style and layout</button></div>`;
       this.textControls();
     } else if (this.owner.mode === "logo") {
       root.innerHTML = `<div class="mf-logo-tools"><p>${this.brand.logo_path || this.state.asset ? "Drag to move. Pull a corner to resize." : "Attach your campaign logo to place it on this image."}</p><p class="small muted">Arrows move; Shift moves ten pixels. Tab to a corner to resize.</p><button type="button" class="btn" data-scene-action="upload">${this.brand.logo_path || this.state.asset ? "Replace logo" : "Attach a logo"}</button><input type="file" data-scene-upload accept="image/png,image/jpeg" hidden><button type="button" class="btn" data-scene-action="reset-logo" ${!this.logo ? "disabled" : ""}>Reset logo placement</button></div>`;
@@ -942,20 +947,29 @@ class StudioScene {
       const base = context(), mask = context();
       this.paintBase(base);
       const low = [];
+      let headline, overlap = false;
       for (const id of ["message", "cta"]) {
         const bounds = this.textBounds(id);
         if (!bounds || !this.state.values[id]?.trim()) continue;
         const [left, top, right, bottom] = bounds.map(v => Math.round(v * scale));
         if (left >= right || top >= bottom) continue;
         const sample = ctx => ctx.getImageData(left, top, right - left, bottom - top).data;
+        // The previous mask still holds only headline ink. Read it only
+        // when the two measured rectangles could share painted pixels.
+        const under = headline && left < headline.right && right > headline.left &&
+          top < headline.bottom && bottom > headline.top ? sample(mask) : null;
         mask.clearRect(0, 0, w, h);
         this.paintText(mask, id);
-        if (MotifSceneGeometry.lowContrast(sample(base), sample(mask))) low.push(id);
+        const ink = sample(mask);
+        if (id === "message") headline = { left, top, right, bottom };
+        if (under) overlap = MotifSceneGeometry.inkOverlaps(under, ink);
+        if (MotifSceneGeometry.lowContrast(sample(base), ink)) low.push(id);
         base.drawImage(mask.canvas, 0, 0, w, h);
       }
       const subject = low.length > 1 ? "Headline and call to action blend"
         : low[0] === "cta" ? "Call to action blends" : "Headline blends";
-      const message = low.length ? subject + " into the photo. Move the text or choose another color." : "";
+      const message = overlap ? "Headline and call to action overlap. Move or resize either one."
+        : low.length ? subject + " into the photo. Move the text or choose another color." : "";
       if (note.textContent !== message) note.textContent = message;
       note.hidden = !message;
     }, 220);

@@ -181,10 +181,15 @@ function toast(message, campaignOpen = false) {
   const opening = campaignOpen && $("#campaign-open-notice");
   if (inline) inline.textContent = message;
   else if (opening) {
+    // Reuse the introduction's line in Workbench and Studio. A separate
+    // banner would move the cards as the error appeared and disappeared.
+    const detail = page === "library" ? $("#main .page-head p")
+      : page === "review" ? $("#main .pr-page-head p") : null;
+    if (detail && opening.parentNode !== detail) detail.append(opening);
     opening.textContent = message;
-    const bounds = opening.getBoundingClientRect();
-    if (bounds.top < 0 || bounds.bottom > window.innerHeight)
-      opening.scrollIntoView({ block: "nearest" });
+    // Cancel any smooth scroll to the chosen card before it can carry
+    // the message out of view.
+    window.scrollTo({ top: 0, behavior: "instant" });
   } else {
     $("#toast").textContent = message;
     $("#toast").classList.add("show");

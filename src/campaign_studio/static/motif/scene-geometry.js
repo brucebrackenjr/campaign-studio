@@ -122,6 +122,13 @@
     }
     return close * 2 > count;
   }
-  scope.MotifSceneGeometry = { hitTest, move, resize, labelPosition, lowContrast };
+  // Both masks sample the same output rectangle. Whitespace inside a
+  // multi-line bounding box and faint antialiasing can overlap harmlessly.
+  function inkOverlaps(headline, cta) {
+    for (let i = 3; i < cta.length; i += 4)
+      if (headline[i] >= 128 && cta[i] >= 128) return true;
+    return false;
+  }
+  scope.MotifSceneGeometry = { hitTest, move, resize, labelPosition, lowContrast, inkOverlaps };
   if (typeof module !== "undefined") module.exports = scope.MotifSceneGeometry;
 })(typeof window === "undefined" ? globalThis : window);

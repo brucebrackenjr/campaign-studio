@@ -234,7 +234,9 @@
 .ws-workspace .ws-paused:has([data-resume-preview][hidden]) { display: none; }
 /* Keep Studio notices in the header, clear of every editable layer and format. */
 #campaign-open-notice:empty, .ws-workspace .ws-notice:empty { display: none; }
-#campaign-open-notice { margin-bottom: 14px; padding: 12px 16px; }
+main > #campaign-open-notice:not(:empty) { display: block; margin-bottom: 14px; padding: 12px 16px; }
+:is(.page-head,.pr-page-head) p:has(#campaign-open-notice:not(:empty)) > span:first-child { display: none; }
+p > #campaign-open-notice { padding-inline: 8px; line-height: inherit; font-size: inherit; box-decoration-break: clone; }
 .ws-workspace .ws-notice { flex: 0 1 auto; min-width: 0; max-width: 40%; padding: 6px 10px; text-wrap: balance; }
 #campaign-open-notice, .ws-workspace .ws-notice {
   color: #832d1a; background: #fff1eb; border-left: 3px solid #b33921;
@@ -251,6 +253,8 @@
 @media(max-width:900px) {
   .ws-heading:has(.ws-notice:not(:empty)) > div:first-child { flex-basis: 194px; }
 }
+/* Keep keyboard focus visible even when Reset ends at the panel edge. */
+.ws-workspace [data-scene-action="reset-text"]:focus-visible { outline-offset: -4px; }
 /* Compact the Text controls before allowing the panel to scroll.
    Keep two lines for copy, full-size swatches, and a visible Reset. */
 @media(max-height:750px), (max-width:900px) {

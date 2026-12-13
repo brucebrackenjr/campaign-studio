@@ -39,7 +39,7 @@ function textParts() {
     <section class="mf-editor-preview"><div class="mf-preview-head"><span class="eyebrow">${esc(product.name)}</span></div>
     <div class="mf-stage" id="text-stage"><div class="mf-output" id="text-output"><canvas id="text-canvas" width="${editor.width}" height="${editor.height}" hidden></canvas><img id="text-image" hidden alt="Proposed text layout for ${esc(product.name)}">${MotifEditorControls.selection("Message")}</div></div>
     <p class="mf-preview-status" id="text-status" role="status"></p></section></div>`,
-    `<div class="ws-text-footer">${btn("Retry preview", "recoverText", "", "hidden")}<div class="row ws-text-actions">${btn("Reset text layout", "resetText", "quiet")}${btn("Cancel", "close")}${btn("Apply text", "applyText", "primary", "disabled")}</div></div>`);
+    `<div class="ws-text-footer">${btn("Retry preview", "recoverText", "", "hidden")}<div class="row ws-text-actions">${btn("Reset text style and layout", "resetText", "quiet")}${btn("Cancel", "close")}${btn("Apply text", "applyText", "primary", "disabled")}</div></div>`);
 }
 function textBlock(editor = textEditor) {
   return editor?.geometry?.text_blocks[editor.selected];
