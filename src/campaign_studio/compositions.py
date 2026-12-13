@@ -657,7 +657,25 @@ def save(workspace, campaign_id, edit):
         return document["version"]
 
 
-def acknowledgement(workspace, campaign_id):
+def save_and_acknowledge(workspace, campaign_id, edit):
+    version = workspace.save_composition(campaign_id, edit)
+    return acknowledgement(workspace, campaign_id, expected_version=version)
+
+
+def _check_reply_version(version, project, expected_version):
+    """Never give an editor another writer's version as the receipt for its own save."""
+    if project["version"] != version or (
+        expected_version is not None and version != expected_version
+    ):
+        from campaign_studio.workspace import ActionError
+
+        raise ActionError(
+            "composition_conflict",
+            "This campaign changed in another tab. Your edits are still available.",
+        )
+
+
+def acknowledgement(workspace, campaign_id, *, expected_version=None):
     """Return saved settings without opening or checking any image source file."""
     from pydantic import ValidationError
 
@@ -665,8 +683,10 @@ def acknowledgement(workspace, campaign_id):
     from campaign_studio.review import initial_metadata, public_metadata
     from campaign_studio.validation import validation_issues
 
-    project = AuthoredProjects(workspace).read(campaign_id)
-    document = read_draft(workspace.storage, campaign_id)
+    projects = AuthoredProjects(workspace)
+    document = projects.document(campaign_id)
+    project = projects.from_document(campaign_id, document)
+    _check_reply_version(document["version"], project, expected_version)
     value = copy.deepcopy(project["authored"]["brief"])
     version = project["version"]
     issues = []
@@ -825,6 +845,11 @@ def save_metadata(workspace, campaign_id, version, creative_id, action):
     from campaign_studio.review import public_metadata
     from campaign_studio.workspace import ActionError
 
+    def confirmed(saved_version):
+        result = campaign_data(workspace, campaign_id)
+        _check_reply_version(result["version"], result["project"], saved_version)
+        return result
+
     request_hash = canonical_hash(
         {"version": version, "creative_id": creative_id, "action": action.model_dump(mode="json")}
     )
@@ -834,7 +859,7 @@ def save_metadata(workspace, campaign_id, version, creative_id, action):
         receipt.get("request_hash") == request_hash
         and receipt.get("version") == previous["version"]
     ):
-        return campaign_data(workspace, campaign_id)
+        return confirmed(previous["version"])
     current = snapshot(workspace, campaign_id, version, preview=True)
     if creative_id not in {o.id for o in current["plan"].outputs}:
         raise ActionError("creative", "Choose an image from this campaign.", 404)
@@ -865,7 +890,7 @@ def save_metadata(workspace, campaign_id, version, creative_id, action):
             "version": document["version"],
         }
         write_draft(workspace.storage, campaign_id, document)
-    return campaign_data(workspace, campaign_id)
+    return confirmed(document["version"])
 
 
 def reconcile_descriptions(document, before, after):

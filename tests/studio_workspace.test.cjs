@@ -367,7 +367,7 @@ test('thumbnail refresh decodes only changed format inputs and cannot adopt an o
 test('failed thumbnail decode retains the current target image and permits a fresh authorized retry',async()=>{
  const f=fixture(),loads=[],shown={complete:true,naturalWidth:100,getAttribute:()=>'/v1'};
  f.context.model={output_brief:{products:[{id:'product',framing:{'en-US':{}}}]}};
- const thumb={image:shown,querySelector(){return this.image},replaceChildren(image){this.image=image}},button={removeAttribute(){delete this.title}};
+ const thumb={image:shown,querySelector(){return this.image},replaceChildren(image){this.image=image}},button={setAttribute(k,v){this[k]=v},removeAttribute(k){delete this[k]}};
  f.context.Image=class {constructor(){loads.push(this)}decode(){return new Promise((resolve,reject)=>{this.resolve=resolve;this.reject=reject})}};
  let output={url:'/v1',copy:{message:'Before'}};f.context.outputFor=()=>output;
  f.context.thumb=thumb;f.context.button=button;f.context.output=output;
@@ -375,8 +375,10 @@ test('failed thumbnail decode retains the current target image and permits a fre
  output={url:'/v2',copy:{message:'After'}};f.context.output=output;
  f.run('refreshStudioThumbnail(button,thumb,output,0,output.url)');loads[0].reject(Error('decode failed'));await new Promise(setImmediate);
  assert.equal(thumb.image,shown);assert.match(button.title,/could not be updated/);
+ assert.equal(button["aria-description"],button.title);
  f.run('refreshStudioThumbnail(button,thumb,output,0,output.url)');assert.equal(loads.length,2);
  loads[1].resolve();await new Promise(setImmediate);assert.equal(thumb.image,loads[1]);assert.equal(button.title,undefined);
+ assert.equal(button["aria-description"],undefined);
 });
 
 
@@ -416,12 +418,13 @@ test('an initially refused Studio thumbnail shows a placeholder and ignores late
  const f=fixture(),events={};
  const image={complete:false,naturalWidth:0,getAttribute:()=>'/v1',addEventListener:(name,fn)=>events[name]=fn};
  const thumb={image,querySelector(){return this.image;},set innerHTML(value){this.markup=value;this.image=null;}};
- const button={};
+ const button={setAttribute(k,v){this[k]=v}};
  Object.assign(f.context,{thumb,button});
  f.run("refreshStudioThumbnail(button,thumb,{url:'/v1'},0,'/v1')");
  events.error();
  assert.equal(thumb.image,null);
  assert.match(thumb.markup,/aria-hidden/);
+ assert.equal(button["aria-description"],"Preview unavailable.");
  const next={tagName:'CANVAS'};
  thumb.image=next;
  events.error();

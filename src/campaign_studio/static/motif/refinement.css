@@ -218,3 +218,10 @@
 .ws-scene-output .mf-direct-handle:is(.sw,.se) { margin-top: var(--handle-outset, 0px); }
 .ws-scene-output .mf-direct-handle:is(.nw,.ne)::after { transform: translateY(var(--handle-outset, 0px)); }
 .ws-scene-output .mf-direct-handle:is(.sw,.se)::after { transform: translateY(calc(-1 * var(--handle-outset, 0px))); }
+
+/* Keep the campaign name, title, and recovery instructions in reading order. */
+.mf-error-page .page-head > div:first-child {
+  display: block;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

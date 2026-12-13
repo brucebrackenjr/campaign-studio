@@ -609,3 +609,25 @@ def test_preview_refuses_over_limit_target_without_isolating_it(current, field, 
         assert corrected.json()["images"]
         assert corrected.json()["geometry"]["text_blocks"][field]
         assert read(ws.storage, cid) == original
+
+
+@pytest.mark.parametrize("replay", [False, True])
+def test_description_reply_cannot_acknowledge_another_edit(current, monkeypatch, replay):
+    from campaign_studio.compositions import save_metadata
+    from campaign_studio.review import CreativeUpdate
+
+    ws, cid = current
+    first = campaign_data(ws, cid)
+    creative = first["manifest"]["outputs"][0]["id"]
+    action = CreativeUpdate(expected_version=0, description="A carefully described product.")
+    if replay:
+        save_metadata(ws, cid, first["version"], creative, action)
+
+    def interleave(workspace, campaign_id):
+        save_campaign(ws, cid, lambda b: b["markets"]["en-US"]["copy"].update(message="New copy"))
+        return campaign_data(workspace, campaign_id)
+
+    monkeypatch.setattr("campaign_studio.motif.campaign_data", interleave)
+    with pytest.raises(ActionError, match="campaign changed"):
+        save_metadata(ws, cid, first["version"], creative, action)
+    assert campaign_data(ws, cid)["metadata"]["creatives"][creative]["version"] == 1

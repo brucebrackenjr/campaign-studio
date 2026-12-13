@@ -317,7 +317,7 @@ def campaign_data(workspace, campaign_id, *, verify_saved_files=True):
     from campaign_studio.validation import validation_issues
 
     document, run = document_for(workspace, campaign_id)
-    project = AuthoredProjects(workspace).read(campaign_id)
+    project = AuthoredProjects(workspace).from_document(campaign_id, document)
     value = copy.deepcopy(project["authored"]["brief"])
     version = document["version"]
     result = {
@@ -851,8 +851,22 @@ def routes(templates, settings):
     async def save_authored(request: Request, campaign_id: CampaignID, action: AuthoredSave):
         ws = workspace(request)
         acknowledgement = await asyncio.to_thread(AuthoredProjects(ws).save, campaign_id, action)
-        result = await asyncio.to_thread(campaign_data, ws, campaign_id, verify_saved_files=False)
-        return {**result, **acknowledgement, "campaign": result}
+        try:
+            result = await asyncio.to_thread(
+                campaign_data, ws, campaign_id, verify_saved_files=False
+            )
+        except ActionError as error:
+            if error.code != "composition_conflict":
+                raise
+        else:
+            if result["version"] == acknowledgement["version"]:
+                return {**result, **acknowledgement, "campaign": result}
+        # A second write landed before we could build the first reply. Do
+        # not combine the first receipt with a later writer's preview URLs.
+        raise ActionError(
+            "authored_conflict",
+            "This project changed in another tab. Your work is still here.",
+        )
 
     @router.post("/api/motif/campaigns/{campaign_id}/brand/apply")
     async def apply_brand(request: Request, campaign_id: CampaignID, action: BrandUpdate):

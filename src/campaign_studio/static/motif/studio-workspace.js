@@ -285,11 +285,14 @@ function refreshStudioTargets() {
       : button.dataset.wsMode === "logo" ? !canEditLogo(currentProduct) || !available
       : !canEditProduct(currentProduct) || !available;
   }
-  $('[data-ws-target="market"]', root).value = MARKET[lang];
+  const conflict = studioWorkspace.scene?.queue?.state().error?.status === 409;
+  const market = $('[data-ws-target="market"]', root);
+  market.value = MARKET[lang];
+  market.disabled = conflict;
   for (const button of $$('[data-ws-target="format"]', root)) {
     const index = FMT.findIndex(format => format.ratio === button.dataset.wsFormat);
     const output = outputFor(currentProduct, lang, index);
-    button.disabled = !output || !(output.url || canEditProduct(currentProduct));
+    button.disabled = conflict || !output || !(output.url || canEditProduct(currentProduct));
     button.setAttribute("aria-pressed", String(index === currentFormat));
     button.setAttribute("aria-label", `${FMT[index].name} · ${FMT[index].ratio}${output?.url ? "" : " · Image unavailable"}`);
     const thumbnail = $(".ws-thumb", button);
@@ -331,6 +334,7 @@ function refreshStudioThumbnail(button, thumbnail, output, format, url) {
         if (studioWorkspace !== owner || thumbnail.querySelector("img") !== shown) return;
         thumbnail.innerHTML = '<span aria-hidden="true">–</span>';
         button.title = "Preview unavailable.";
+        button.setAttribute("aria-description", button.title);
       };
       if (shown.complete) {
         if (!shown.naturalWidth) unavailable();
@@ -362,10 +366,13 @@ function refreshStudioThumbnail(button, thumbnail, output, format, url) {
     thumbnail.replaceChildren(image);
     state.signature = signature; state.url = url; state.pending = null;
     button.removeAttribute("title");
+    button.removeAttribute("aria-description");
   }).catch(() => {
     if (studioWorkspace !== owner || state.sequence !== sequence) return;
     state.pending = null;
-    button.title = "Preview could not be updated. Select this format to retry.";
+    button.title = button.disabled ? "Preview unavailable."
+      : "Preview could not be updated. Select this format to retry.";
+    button.setAttribute("aria-description", button.title);
   });
 }
 function mountStudioParts(markup, { tools, surface, status, footer = ".modal-foot .row" }) {

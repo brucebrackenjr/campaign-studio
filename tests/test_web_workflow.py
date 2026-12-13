@@ -119,9 +119,10 @@ def test_empty_tasks_and_mutation_protection(ui):
         response = client.get(f"/campaigns/{campaign_id}/{suffix}")
         assert response.status_code == 404
         assert "Open workbench" in response.text and 'href="/"' in response.text
+        assert "Request validation" in response.text
         if suffix == "logo":
             assert "No logo is selected yet." in response.text
-            assert f'href="/campaigns/{campaign_id}/campaign">Open Campaign' in response.text
+            assert f'href="/campaigns/{campaign_id}/campaign#brand">Open Campaign' in response.text
         else:
             assert "This product has no available source preview." in response.text
             assert f'href="/campaigns/{campaign_id}/production">Open Production' in response.text

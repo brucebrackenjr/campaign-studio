@@ -1396,3 +1396,24 @@ def test_rename_receipt_only_recognizes_exact_latest_draft(project):
     next_save["authored"]["form_drafts"] = {}
     assert client.post(url, json=next_save).status_code == 200
     assert "rename_receipt" not in client.get(url).json()
+
+
+def test_authored_reply_never_mixes_the_next_edit_into_this_save(project, monkeypatch):
+    client, ws, cid = project
+    request = action(client, cid)
+    request["authored"]["brief"]["audience"] = "First tab"
+    original = AuthoredProjects.save
+
+    def interleave(self, campaign_id, edit):
+        receipt = original(self, campaign_id, edit)
+        latest = self.read(campaign_id)
+        later = {key: latest[key] for key in ("version", "base", "authored")}
+        later["authored"]["brief"]["audience"] = "Second tab"
+        original(self, campaign_id, AuthoredSave.model_validate(later))
+        return receipt
+
+    monkeypatch.setattr(AuthoredProjects, "save", interleave)
+    reply = client.post(f"/api/motif/campaigns/{cid}/authored", json=request)
+    assert reply.status_code == 409
+    assert reply.json()["code"] == "authored_conflict"
+    assert AuthoredProjects(ws).read(cid)["authored"]["brief"]["audience"] == "Second tab"

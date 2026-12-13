@@ -1003,12 +1003,21 @@ async function poll(id = draft.campaign_id, runId = model?.run?.id) {
       schedule();
       return;
     }
+    const scene = page === "review" && studioWorkspace?.campaign === id
+      ? studioWorkspace.scene : null;
+    // Recheck after a concurrent save has its own reply. A poll cannot
+    // acknowledge a Studio write, even if the server has already applied it.
+    if (scene?.queue?.busy() && observedVersion !== result.version) {
+      schedule();
+      return;
+    }
+    const compatible = scene?.acceptsProduction?.(result) ?? true;
     // Publish terminal status together with its saved result. The prior active
     // presentation must not expose an old planned model's Start in between.
     operation = status;
     // Shared Save owns authored buffers. Refresh result facts without replacing
     // a live editor, its input focus, or its pending draft handlers.
-    useData(result, { sourceCompletion: runId });
+    if (compatible) useData(result, { sourceCompletion: runId });
     let notice = operation.notice;
     if (modal === "stop" && stopTarget?.campaign === id && stopTarget.run === runId) {
       closeModal();
@@ -1017,7 +1026,7 @@ async function poll(id = draft.campaign_id, runId = model?.run?.id) {
     if (page === "review" && studioWorkspace?.campaign === id) {
       // A background completion isn't navigation. Leave the editor and its
       // return-to-gallery history entry intact, including any pending input.
-      studioWorkspace.scene?.productionFinished();
+      if (compatible) scene?.productionFinished();
     } else updateURL();
     if (page === "production") refreshProductionStatus();
     else render({ preserveModal: !!modal });
@@ -1815,6 +1824,7 @@ document.addEventListener("keydown", event => {
         document.body.dataset.page,
         typeof history === "undefined" ? null : studioLocation?.gallery || history.state?.view?.gallery,
         typeof history === "undefined" ? null : history.state?.handoff,
+        typeof location === "undefined" ? "" : location.hash,
       );
       await restoreStudioNavigation(studioLocation);
       restorePendingRename();

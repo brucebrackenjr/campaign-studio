@@ -9,13 +9,13 @@
   <link rel="icon" type="image/svg+xml" href="/static/motif/assets/motif-favicon.svg">
   <link rel="stylesheet" href="/static/motif/motif.css">
 </head>
-<body>
+<body class="mf-error-page">
   <header class="topbar"><div class="motif-brand"><a href="/" class="wordmark" aria-label="Motif – Campaign Studio home"><i class="mark" aria-hidden="true"></i>Motif</a><span class="motif-descriptor">Campaign Studio</span></div></header>
   <main>
     {% if attachment %}
     <div class="page-head">
       <div>
-        <div class="eyebrow">YOUR CAMPAIGN</div>
+        <div class="eyebrow">{{ campaign_name or 'YOUR CAMPAIGN' }}{% if product_name %} · {{ product_name }}{% endif %}</div>
         <h1>{{ attachment }}</h1>
         <p>{{ message }} {{ hint }}</p>
       </div>

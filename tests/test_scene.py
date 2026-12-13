@@ -367,3 +367,36 @@ def test_reset_uses_a_compact_group_if_fence_and_horizon_cut_across_the_words():
                 first,
                 second,
             ]
+
+
+def test_studio_reply_cannot_adopt_a_later_writers_version(tmp_path, monkeypatch):
+    from campaign_studio.scene import SceneEdit
+
+    with campaign(tmp_path, products=1) as (client, ws, url):
+        cid = url.rsplit("/", 1)[1]
+        body, _ = request_scene(client, ws, cid)
+        patch = {
+            **body,
+            "values": {"message": "First edit"},
+            "field_scopes": {"message": "product"},
+        }
+        original = ws.save_composition
+        versions = []
+
+        def interleave(campaign_id, edit):
+            first = original(campaign_id, edit)
+            other = SceneEdit.model_validate(
+                {**patch, "revision_id": first, "values": {"message": "Second edit"}}
+            )
+            versions.extend([first, original(campaign_id, other)])
+            return first
+
+        monkeypatch.setattr(ws, "save_composition", interleave)
+        reply = client.post(f"/api/campaigns/{cid}/scene/save", json=patch)
+        assert len(versions) == 2 and versions[0] != versions[1]
+        assert read(ws.storage, cid)["version"] == versions[1]
+        assert reply.status_code == 409, (
+            reply.status_code,
+            reply.json().get("version") == versions[1],
+        )
+        assert reply.json()["code"] == "composition_conflict"

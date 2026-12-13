@@ -284,6 +284,9 @@ class StudioScene {
       prepare: async (automatic) => {
         if (scene.gesture || scene.uploading || scene.lengthIssue())
           return false;
+        // A lost response still owns its original request. A newer layout
+        // can only be prepared after that exact receipt has been checked.
+        if (scene.queue.state().pending) return true;
         const needsLayout = () =>
           scene.state.pendingTextReset ||
           Object.keys(scene.pendingStyles).some((id) => scene.state.values[id].trim());
@@ -409,6 +412,26 @@ class StudioScene {
     this.rejectedPreviewVersion = null;
     this.schedulePreview();
   }
+  acceptsProduction(result) {
+    const queue = this.queue.state();
+    if (queue.pending || queue.error?.status === 409) return false;
+    // Finishing a different source may legitimately advance this document.
+    // Reusing the open editor requires the same authored work, description,
+    // and artwork. Never attach a new version to another tab's old controls.
+    const same = model.project?.authored_hash === result.project?.authored_hash &&
+      model.visual_sources?.[this.product] === result.visual_sources?.[this.product] &&
+      model.visual_products?.[this.product] === result.visual_products?.[this.product] &&
+      model.visual_logo === result.visual_logo &&
+      model.metadata?.creatives?.[this.target]?.version ===
+        result.metadata?.creatives?.[this.target]?.version;
+    if (same) return true;
+    clearTimeout(this.previewTimer);
+    this.readController?.abort();
+    this.queue.conflict(Object.assign(new Error("This campaign changed."), {
+      status: 409, code: "composition_conflict",
+    }));
+    return false;
+  }
   productionFinished() {
     if (!this.current() || this.queue?.state().error?.status === 409) return;
     // The same run's terminal poll and the rejected preview can arrive in
@@ -527,8 +550,12 @@ class StudioScene {
             typeof operation !== "undefined" && operation?.active && operation.run_id === model.run?.id;
           // Retrying a confirmed stale version cannot load newer artwork. A save
           // awaiting a receipt or a running production job can still supply it.
-          if (!updating && error.status === 409 && error.code === "composition_conflict" &&
-              !this.queue.state().pending && !this.queue.busy()) {
+          const staleRead = error.status === 409 && error.code === "composition_conflict";
+          if (staleRead && (this.queue.state().pending || this.queue.busy())) {
+            // This tab may already have committed the edit. Save recovery
+            // owns the next action until the server confirms its receipt.
+            this.status("");
+          } else if (staleRead && !updating) {
             this.queue.conflict(error);
           } else {
             this.status(updating ? "Preview out of date. Checking production…" : this.previewFailure(error), true);
@@ -623,7 +650,8 @@ class StudioScene {
       foot.innerHTML = `<p role="status" data-ws-slot="status">${esc(message)}</p>${retry ? '<button type="button" class="btn small" data-scene-action="retry">Retry preview</button>' : ""}`;
       if (returnFocus) {
         const active = this.owner.root.querySelector('[data-ws-mode][aria-pressed="true"]');
-        (reset || active)?.focus();
+        const recovery = this.owner.root.querySelector("[data-studio-recovery] button");
+        (recovery || active)?.focus();
       }
     }
     if (keepReset && (reset === document.activeElement || !controls.contains(document.activeElement)))
@@ -704,13 +732,19 @@ class StudioScene {
       ...this.pendingStyles[this.selected],
     };
     const style = $("#scene-text-style", root);
-    if (style)
+    if (style) {
+      // The set of controls is fixed for this palette. Preserve keyboard
+      // focus through the replacement without moving the panel.
+      const index = style.contains(document.activeElement)
+        ? Array.from(style.querySelectorAll("select,button")).indexOf(document.activeElement) : -1;
       style.innerHTML = MotifEditorControls.textStyleControls({
         fontId: placement.font_id || "noto_sans",
         color: placement.color,
         campaignColor: this.brand.text_color,
         palette: this.brand.palette,
       });
+      if (index >= 0) style.querySelectorAll("select,button")[index]?.focus({ preventScroll: true });
+    }
     for (const field of $$("[data-mf-field]", root))
       field.hidden = field.dataset.mfField !== this.selected;
     for (const button of $$("[data-scene-block]", root))
@@ -1628,6 +1662,7 @@ class StudioScene {
       slot = $(".ws-thumb", button);
     if (!slot) return;
     button.removeAttribute("title");
+    button.removeAttribute("aria-description");
     let canvas = slot.querySelector("canvas");
     if (!canvas) {
       canvas = document.createElement("canvas");

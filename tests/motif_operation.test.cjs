@@ -1590,3 +1590,20 @@ test("navigation reports an interrupted estimate at the destination only on fail
     if (outcome === "error") assert.match(h.notices[0],/estimate didn’t finish.*Production/);
   }
 });
+
+test("a terminal poll respects Studio's rejected revision and the user's local edit", async () => {
+  const h = harness();
+  h.run(`page="review";model.version="original";calls=[];
+    studioWorkspace={campaign:draft.campaign_id,scene:{
+      acceptsProduction:r=>{calls.push(r.version);return false},
+      productionFinished:()=>calls.push("replaced")}};
+    updateURL=()=>calls.push("navigation");render=()=>calls.push("render");`);
+  const polling = h.run("poll()");
+  h.pending.shift().resolve({run_id:"old",active:false});
+  await flush();
+  h.pending.shift().resolve({...campaign("old"),version:"intervening"});
+  await polling;
+  assert.equal(h.run("model.version"), "original");
+  assert.equal(h.run("operation.active"), false);
+  assert.equal(h.run("calls.join()"), "intervening,render");
+});

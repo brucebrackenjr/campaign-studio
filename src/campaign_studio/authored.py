@@ -92,7 +92,10 @@ class AuthoredProjects:
         return document
 
     def read(self, campaign_id):
-        document = self.document(campaign_id)
+        return self.from_document(campaign_id, self.document(campaign_id))
+
+    def from_document(self, campaign_id, document):
+        """Build the editor view from the same saved document as its version."""
         authored = copy.deepcopy(document.get("authored"))
         if authored is None:
             authored = {

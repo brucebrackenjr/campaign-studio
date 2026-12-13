@@ -634,7 +634,8 @@ test("Reset clears both styles immediately and saves the measured corner after a
   scene.state.pendingStyles.cta = { font_id: "barlow_condensed" };
   scene.blocks.message = { placement: old };
   const controls = [];
-  globals.$ = () => ({});
+  globals.document = { activeElement: null };
+  globals.$ = () => ({ contains: () => false });
   globals.$$ = () => [];
   globals.MotifEditorControls = { textStyleControls: args => controls.push(args) };
   scene.textControls = context.Scene.prototype.textControls;
@@ -1260,5 +1261,48 @@ test("a stale Studio preview offers Refresh instead of repeatedly reading the re
     assert.equal(scene.state.values.cta,"Keep this local draft");
     assert.equal(requests.length,1);
     assert.equal(timers.size,0);
+  }
+});
+
+test("an unresolved receipt owns the recovery message and retries before new layout work", async (t) => {
+  const { scene, requests, messages, acknowledge, phases } = harness(t);
+  scene.state.values.message = "First edit";
+  const lost = scene.queue.flush(); await tick();
+  requests[0].reject(Object.assign(new Error("Unavailable"), {status: 503}));
+  await assert.rejects(lost);
+  const preview = scene.refresh(); await tick();
+  requests[1].reject(Object.assign(new Error("Changed in another tab"), {
+    status: 409, code: "composition_conflict",
+  }));
+  await preview;
+  assert.equal(phases.at(-1).phase, "error");
+  assert.ok(!messages.some(m => m.message.includes("another tab") || m.retry));
+  scene.state.pendingTextReset = true;
+  const retry = scene.queue.flush(); await tick();
+  assert.deepEqual(requests[2].request, requests[0].request);
+  assert.match(requests[2].path, /scene\/save$/);
+  delete scene.state.pendingTextReset;
+  acknowledge(2, "v2"); await retry;
+  assert.equal(scene.queue.state().pending, false);
+  assert.equal(scene.rejectedPreviewVersion, null);
+});
+
+test("Production can advance unchanged artwork but cannot replace the open composition", (t) => {
+  const {scene, globals, phases} = harness(t);
+  const original = globals.model;
+  original.project = {authored_hash: "current"};
+  original.visual_sources = {p: "current"};
+  const result = {...original, version: "v2", visual_sources: {p: "current", other: "new"}};
+  assert.equal(scene.acceptsProduction(result), true);
+  for (const change of [
+    {project: {authored_hash: "different"}},
+    {visual_sources: {p: "different"}},
+    {visual_logo: "different"},
+    {metadata: {creatives: {[scene.target]: {version: 2, description: "Changed"}}}},
+  ]) {
+    assert.equal(scene.acceptsProduction({...result, ...change}), false);
+    assert.equal(phases.at(-1).phase, "conflict");
+    assert.equal(globals.model.version, "v1");
+    assert.equal(scene.queue.state().error.status, 409);
   }
 });

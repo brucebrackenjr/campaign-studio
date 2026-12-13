@@ -256,7 +256,7 @@ def test_unfinished_palette_keeps_logo_and_supplied_photo_available(unbranded, m
         assert document.status_code == 404 and "Open workbench" in document.text
         assert document.headers["cache-control"] == "no-store"
         assert "No logo is selected yet." in document.text
-        assert f'href="/campaigns/{cid}/campaign">Open Campaign' in document.text
+        assert f'href="/campaigns/{cid}/campaign#brand">Open Campaign' in document.text
     for suffix in ("logo", "sources/product-1/1x1"):
         unknown = client.get(
             f"/campaigns/missing-campaign/{suffix}", headers={"Accept": "image/png"}
@@ -295,7 +295,7 @@ def test_unfinished_palette_keeps_logo_and_supplied_photo_available(unbranded, m
     path.write_bytes(b"X" * len(original))
     page = client.get(logo)
     assert page.status_code == 404 and "The selected logo is unavailable." in page.text
-    assert f'href="/campaigns/{cid}/campaign">Open Campaign' in page.text
+    assert f'href="/campaigns/{cid}/campaign#brand">Open Campaign' in page.text
 
 
 def test_attachment_previews_require_owned_images_even_in_an_unfinished_draft(unbranded):
@@ -313,7 +313,10 @@ def test_attachment_previews_require_owned_images_even_in_an_unfinished_draft(un
     )
     logo = f"/campaigns/{cid}/logo"
     assert client.get(logo).status_code == 404
-    assert client.get(f"/campaigns/{cid}/sources/product-1/1x1").status_code == 404
+    missing = client.get(f"/campaigns/{cid}/sources/product-1/1x1")
+    assert missing.status_code == 404
+    assert f'href="/campaigns/{cid}/production#product-product-1"' in missing.text
+    assert brief.products[0].name in missing.text
     value["brand"]["logo_path"] = brief.brand.logo_path
     write(
         ws.storage,

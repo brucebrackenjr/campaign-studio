@@ -923,11 +923,9 @@ def routes() -> APIRouter:
 
     @router.post("/api/campaigns/{campaign_id}/scene/save")
     async def scene_save(request: Request, campaign_id: CampaignID, edit: SceneEdit):
-        from campaign_studio.compositions import acknowledgement
+        from campaign_studio.compositions import save_and_acknowledge
 
-        ws = services(request)
-        await asyncio.to_thread(ws.save_composition, campaign_id, edit)
-        return await asyncio.to_thread(acknowledgement, ws, campaign_id)
+        return await asyncio.to_thread(save_and_acknowledge, services(request), campaign_id, edit)
 
     @router.post("/api/campaigns/{campaign_id}/text/preview")
     async def text_preview(request: Request, campaign_id: CampaignID, edit: TextEdit):
@@ -974,11 +972,9 @@ def routes() -> APIRouter:
     @router.post("/api/campaigns/{campaign_id}/text/save")
     @router.post("/api/campaigns/{campaign_id}/text/apply")
     async def text_apply(request: Request, campaign_id: CampaignID, edit: TextEdit):
-        from campaign_studio.compositions import acknowledgement
+        from campaign_studio.compositions import save_and_acknowledge
 
-        ws = services(request)
-        await asyncio.to_thread(ws.save_composition, campaign_id, edit)
-        return await asyncio.to_thread(acknowledgement, ws, campaign_id)
+        return await asyncio.to_thread(save_and_acknowledge, services(request), campaign_id, edit)
 
     @router.post("/api/campaigns/{campaign_id}/framing/preview")
     async def frame_preview(request: Request, campaign_id: CampaignID, edit: FrameEdit):
@@ -1012,11 +1008,9 @@ def routes() -> APIRouter:
     @router.post("/api/campaigns/{campaign_id}/framing/save")
     @router.post("/api/campaigns/{campaign_id}/framing/apply")
     async def frame_apply(request: Request, campaign_id: CampaignID, edit: FrameEdit):
-        from campaign_studio.compositions import acknowledgement
+        from campaign_studio.compositions import save_and_acknowledge
 
-        ws = services(request)
-        await asyncio.to_thread(ws.save_composition, campaign_id, edit)
-        return await asyncio.to_thread(acknowledgement, ws, campaign_id)
+        return await asyncio.to_thread(save_and_acknowledge, services(request), campaign_id, edit)
 
     @router.post("/api/campaigns/{campaign_id}/logo/preview")
     async def logo_preview(request: Request, campaign_id: CampaignID, edit: LogoEdit):
@@ -1047,11 +1041,9 @@ def routes() -> APIRouter:
     @router.post("/api/campaigns/{campaign_id}/logo/save")
     @router.post("/api/campaigns/{campaign_id}/logo/apply")
     async def logo_apply(request: Request, campaign_id: CampaignID, edit: LogoEdit):
-        from campaign_studio.compositions import acknowledgement
+        from campaign_studio.compositions import save_and_acknowledge
 
-        ws = services(request)
-        await asyncio.to_thread(ws.save_composition, campaign_id, edit)
-        return await asyncio.to_thread(acknowledgement, ws, campaign_id)
+        return await asyncio.to_thread(save_and_acknowledge, services(request), campaign_id, edit)
 
     @router.get("/api/campaigns/{campaign_id}/draft-images/{token}/{product}/{market}/{ratio}")
     async def draft_image(

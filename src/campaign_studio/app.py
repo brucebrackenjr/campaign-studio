@@ -263,13 +263,41 @@ def create_app(
             current_images = None
             campaign_id = request.path_params.get("campaign_id")
             if campaign_id and error.status == 404 and error.code in {"logo", "missing_source"}:
+                from campaign_studio.motif import document_for
+
                 logo = error.code == "logo"
-                page = "campaign" if logo else "production"
+                try:
+                    document, _ = await asyncio.to_thread(
+                        document_for, app.state.workspace, campaign_id
+                    )
+                except ValueError, OSError, sqlite3.Error:
+                    # An attachment link can outlive the campaign itself.
+                    document = {}
+                brief = document.get("authored", {}).get("brief", document.get("value", {}))
+                product_id = request.path_params.get("product_id")
+                products = brief.get("products")
+                product = (
+                    next(
+                        (p for p in products if isinstance(p, dict) and p.get("id") == product_id),
+                        None,
+                    )
+                    if product_id and isinstance(products, list)
+                    else None
+                )
+                page = "campaign#brand" if logo else "production"
+                if product and not logo:
+                    page += f"#product-{quote(product_id, safe='')}"
                 return templates.TemplateResponse(
                     request=request,
                     name="motif-error.html",
                     context={
                         "attachment": "Logo unavailable" if logo else "Photo unavailable",
+                        "campaign_name": brief.get("name")
+                        if isinstance(brief.get("name"), str)
+                        else None,
+                        "product_name": product.get("name")
+                        if product and isinstance(product.get("name"), str)
+                        else None,
                         "message": error.message,
                         "destination": f"/campaigns/{quote(campaign_id, safe='')}/{page}",
                         "action": "Open Campaign" if logo else "Open Production",
