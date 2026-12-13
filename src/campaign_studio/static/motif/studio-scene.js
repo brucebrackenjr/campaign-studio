@@ -603,14 +603,6 @@ class StudioScene {
       // A save already on the wire may have advanced the stored version.
       // Only this debounced read waits. A new edit still owns its own timer.
       while (this.current() && timer === this.previewTimer) {
-        // A save can finish just as reload starts. WebKit rejects new reads
-        // from the old page. Recheck the target if Back restores this page.
-        const resume = typeof MotifVisuals !== "undefined" && MotifVisuals.leaving &&
-          MotifVisuals.pendingResume;
-        if (resume) {
-          await resume;
-          continue;
-        }
         const error = this.queue?.state().error;
         if (error?.status === 409) return;
         // A lost reply may hide a committed save. Let the receipt check
@@ -620,7 +612,21 @@ class StudioScene {
           return;
         }
         const saving = this.queue?.currentSave?.();
-        if (!saving) return this.refresh();
+        if (!saving) {
+          // Both Leave and Stay prevent beforeunload. A trusted control click
+          // or edit resumes the same queue as the gallery. Back resumes it too.
+          const resume = typeof MotifVisuals !== "undefined" && MotifVisuals.pendingResume;
+          if (!resume) return this.refresh();
+          const button = this.owner.root.querySelector?.("[data-resume-preview]");
+          if (button && !MotifVisuals.leaving) button.hidden = false;
+          await resume;
+          if (button && this.current()) {
+            if (button === document.activeElement)
+              this.owner.root.querySelector('[data-ws-mode][aria-pressed="true"]')?.focus();
+            button.hidden = true;
+          }
+          continue;
+        }
         try { await saving; } catch { /* The save queue owns the error. */ }
         // The queue can immediately start saving another captured edit.
         // Give its preparation a chance to install that request.
@@ -1740,6 +1746,8 @@ class StudioScene {
     }
     clearTimeout(this.resumeTimer);
     clearTimeout(this.owner.savedTimer);
+    const resume = this.owner.root.querySelector?.("[data-resume-preview]");
+    if (resume) resume.hidden = true;
     clearTimeout(this.contrastTimer);
     clearTimeout(this.edgeTimer);
     this.readController?.abort();

@@ -755,6 +755,46 @@ test("failed, stopped, and completed runs retain Production without forced navig
   }
 });
 
+test("opening a campaign rereads a changed composition once and uses the current result", async () => {
+  const h = harness();
+  const id = "292e9e84-eb00-5fdb-87e8-423f5e51fac4";
+  const opening = h.run(`openCampaign('${id}','campaign')`);
+  const first = h.pending.shift();
+  assert.equal(first.url, `/api/motif/campaigns/${id}`);
+  first.reject(Object.assign(Error("Changed"), { status: 409, code: "composition_conflict" }));
+  await flush();
+  const next = h.pending.shift();
+  assert.equal(next.url, first.url);
+  assert.equal(next.body, undefined);
+  const current = campaign(null, id);
+  current.value.name = "Latest saved campaign";
+  next.resolve(current);
+  await opening;
+  assert.equal(h.run("draft.name"), current.value.name);
+  assert.equal(h.pending.length, 0);
+});
+
+test("opening stops on a repeated conflict or any unrelated failure", async () => {
+  for (const [status, code, reads] of [
+    [409, "composition_conflict", 2],
+    [409, "different_conflict", 1],
+    [503, "composition_conflict", 1],
+  ]) {
+    const h = harness();
+    const opening = h.run("openCampaign('292e9e84-eb00-5fdb-87e8-423f5e51fac4','campaign')");
+    const expected = Object.assign(Error("Last failure"), { status, code });
+    const failure = assert.rejects(opening, error => error === expected);
+    if (reads === 2) {
+      h.pending.shift().reject(Object.assign(Error("Changed"), { status, code }));
+      await flush();
+    }
+    h.pending.shift().reject(expected);
+    await flush();
+    assert.equal(h.pending.length, 0);
+    await failure;
+  }
+});
+
 test("late opening status cannot move a different campaign or overwrite its operation", async () => {
   const h = harness();
   const opening = h.run("openCampaign('292e9e84-eb00-5fdb-87e8-423f5e51fac4','production')");

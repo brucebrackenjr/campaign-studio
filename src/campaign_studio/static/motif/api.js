@@ -353,15 +353,23 @@ function focusAttachmentAction(target) {
     target.scrollIntoView({ block: "center" });
 }
 
+async function readCampaignForOpen(id) {
+  const url = `/api/motif/campaigns/${encodeURIComponent(id)}`;
+  try {
+    return await api(url);
+  } catch (error) {
+    // Production can finish updating the plan between the server's two reads.
+    // Only repeat the opening GET, once. A second conflict stays visible.
+    if (error.status !== 409 || error.code !== "composition_conflict") throw error;
+    return api(url);
+  }
+}
+
 async function openCampaign(id, target = null, gallery = null, handoff = null, attachment = "") {
   if (typeof retainNavigationView === "function") retainNavigationView();
   closeModal();
   try {
-    useData(
-      await api(
-        `/api/motif/campaigns/${encodeURIComponent(id)}`,
-      ),
-    );
+    useData(await readCampaignForOpen(id));
   } catch (error) {
     if (error.code === "not_found") {
       await refreshCatalog();

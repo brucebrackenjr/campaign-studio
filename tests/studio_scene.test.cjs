@@ -1152,8 +1152,16 @@ test("the autosave timer leaves a failed Reset for an explicit retry", async t =
 });
 
 test("a preview queued behind a save respects reload and rechecks the restored editor", async t => {
-  for (const replaced of [false, true]) {
+  for (const [leaving, replaced] of [[true, false], [true, true], [false, false], [false, true]]) {
     const {scene, requests, timers, acknowledge, globals} = harness(t);
+    const button = {hidden: true};
+    const tool = {focus() { globals.document.activeElement = this; }};
+    globals.document = {activeElement: leaving || replaced ? null : button};
+    scene.owner.root.querySelector = selector => {
+      if (selector === "[data-resume-preview]") return button;
+      if (selector === '[data-ws-mode][aria-pressed="true"]') return tool;
+      return null;
+    };
     scene.resource = globals.decodedImage = async () => ({});
     scene.state.values.message = "Saved before reload";
     const saving = scene.queue.flush();
@@ -1161,15 +1169,18 @@ test("a preview queued behind a save respects reload and rechecks the restored e
     scene.schedulePreview();
     const preview = timers.get(scene.previewTimer)();
     let resume;
-    globals.MotifVisuals = {leaving: true, pendingResume: new Promise(resolve => { resume = resolve; })};
+    globals.MotifVisuals = {leaving, pendingResume: new Promise(resolve => { resume = resolve; })};
     acknowledge(0, "v2");
     await saving;
     await tick();
     assert.equal(requests.length, 1);
+    assert.equal(button.hidden, leaving);
     if (replaced) scene.schedulePreview();
     globals.MotifVisuals = {leaving: false, pendingResume: null};
     resume();
     await tick();
+    assert.equal(button.hidden, true);
+    assert.equal(globals.document.activeElement, leaving || replaced ? null : tool);
     assert.equal(requests.length, replaced ? 1 : 2);
     if (!replaced) {
       assert.ok(requests[1].path.endsWith("/scene/preview"));
