@@ -13,7 +13,7 @@ body.ws-active #main{max-width:none;padding:0}
 .ws-workspace .mf-logo-context,.ws-workspace .mf-logo-dirty{display:none}
 .ws-workspace .ws-control-footer>.row{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
 .ws-workspace .ws-control-footer p{white-space:pre-line;font-size:11px}
-.ws-workspace .ws-control-footer>[data-scene-action="retry"]{margin-top:8px}
+.ws-workspace .ws-control-footer>[data-scene-action="retry"]{margin-top:12px}
 .ws-workspace .ws-control-footer>[aria-busy="true"]{cursor:progress;color:#56654f;background:#edf0e2}
 .ws-workspace .mf-word-label{flex-wrap:wrap;gap:4px}
 .ws-workspace .mf-all-products{font-size:10px}

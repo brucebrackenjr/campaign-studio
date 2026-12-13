@@ -55,31 +55,43 @@
   return{refresh:()=>render(host.getSaveState()),closeDetails:close,destroy(){closed=true;unsubscribe?.();root.removeEventListener('click',click);root.removeEventListener('keydown',key);document.removeEventListener('pointerdown',outside);root.innerHTML='';}};
  }
  function mountRecovery(root,host){
-  let state=null,closed=false,ownedFocus=false;
+  let state=null,closed=false,ownedFocus=false,returnId=null;
   const click=event=>{
    const button=event.target.closest('[data-save-recover]');
    if(!button||!root.contains(button)||button.disabled||!state?.problem)return;
    ownedFocus=true;
    if(state.problem.phase==='conflict'){(host.onRefresh||refreshPage)();return;}
+   // A WebKit pointer press can send focus to the page before click.
+   button.focus?.({preventScroll:true});
+   if(state.phase==='saving'||state.busy)return;
    Promise.resolve().then(()=>host.onSave()).catch(()=>{});
   };
   const focus=event=>{if(!root.contains(event.target))ownedFocus=false;};
   function render(next){
-   if(closed)return;state=next;
+   if(closed)return;
+   const first=next?.problem&&!state?.problem;
+   state=next;
    if(!state?.problem){
     const restore=root.contains(document.activeElement)||(ownedFocus&&document.activeElement===document.body);
-    root.innerHTML='';ownedFocus=false;if(restore)host.onResolved?.();return;
+    const target=returnId;
+    root.innerHTML='';ownedFocus=false;returnId=null;
+    if(restore)host.onResolved?.(target);
+    return;
    }
+   if(first)returnId=document.activeElement?.id;
    if(!root.querySelector('[data-save-recover]'))root.innerHTML='<section class="mf-save-recovery" role="alert"><div><strong></strong><p></p></div><button type="button" class="pr-button" data-save-recover></button></section>';
    const conflict=state.problem.phase==='conflict',trying=state.phase==='saving'||state.busy;
    root.querySelector('strong').hidden=conflict;
    root.querySelector('strong').textContent=conflict?'':'Your latest changes couldn’t be saved.';
    root.querySelector('p').textContent=conflict?conflictMessage:state.problem.message||'Keep this window open and try again.';
-   const button=root.querySelector('[data-save-recover]');button.disabled=!conflict&&trying;
+   const button=root.querySelector('[data-save-recover]');
+   // Retain keyboard focus through another refusal.
+   button.setAttribute('aria-disabled',String(!!(!conflict&&trying)));
    // A field can publish the same conflict on blur between pointerdown
    // and click. Replacing the pressed text node cancels that click in WebKit.
    const label=conflict?'Refresh':trying?'Trying again…':'Try again';
    if(button.textContent!==label)button.textContent=label;
+   if(first)host.onProblem?.();
   }
   root.addEventListener('click',click);document.addEventListener('focusin',focus);
   render(host.getSaveState());const unsubscribe=host.subscribeSaveState(render);

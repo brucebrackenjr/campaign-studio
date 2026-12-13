@@ -101,7 +101,7 @@ test('a source-ready current campaign opens Production without a historical run'
     wordingNotice=()=>'';`);
   const html=h.run('production()');
   assert.match(html,/Your source images are saved/);
-  assert.match(html, /class="pr-preview-advice" role="status"><\/span>/);
+  assert.match(html, /class="pr-preview-advice"><\/span>/);
   assert.match(html,/18 campaign previews/);
   assert.match(html,/6 previews/);
   assert.match(html,/finished images are created when you download/i);

@@ -7,7 +7,8 @@ const MotifVisuals = (() => {
     nodeKeys = new WeakMap();
   let running = 0,
     bytes = 0,
-    warmTimer = null;
+    warmTimer = null,
+    advicePage = null;
   const limit = 48 * 1024 * 1024;
   function fontKey(product, market, ratio, wording) {
     const placements = product?.framing?.[market]?.[ratio]?.text_placements;
@@ -201,17 +202,24 @@ const MotifVisuals = (() => {
     return `<img data-visual-url="${esc(url)}" alt="${esc(alt)}">`;
   }
   function mount(root = document) {
-    // The live region is present before any image fails. Update it once per
-    // outage, including when only the Production cards have been replaced.
+    // The live region outlives gallery replacement. Keep one announcement
+    // through tab switches while the same set of photos is unavailable.
     const scope = root.closest?.("main") || root;
     const advice = scope.querySelector?.(".pr-preview-advice");
+    const live = typeof document !== "undefined" && document.getElementById?.("preview-status");
+    const view = advice ? JSON.stringify([C.id, page]) : null;
+    if (live?.textContent && view !== advicePage) live.textContent = "";
+    advicePage = view;
     function syncAdvice() {
       if (!advice) return;
       const message = scope.querySelector("img[data-visual-url]:not([src])[title]")
         ? "Some previews couldn’t load. Reopen this view to retry." : "";
       if (advice.textContent !== message) advice.textContent = message;
+      if (live && live.textContent !== message &&
+          (message || !scope.querySelector("img[data-visual-url]:not([src])")))
+        live.textContent = message;
     }
-    if (advice?.textContent) syncAdvice();
+    if (advice?.textContent || live?.textContent) syncAdvice();
     for (const placeholder of $$("img[data-visual-url]", root)) {
       if (
         placeholder.dataset.visualMounted &&
@@ -244,7 +252,7 @@ const MotifVisuals = (() => {
           }
         }
         placeholder.replaceWith(node);
-        if (advice?.textContent && placeholder.title) syncAdvice();
+        if (live?.textContent || (advice?.textContent && placeholder.title)) syncAdvice();
         prune();
       };
       const release = () => {

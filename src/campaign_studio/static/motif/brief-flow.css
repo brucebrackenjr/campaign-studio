@@ -592,6 +592,7 @@
   display: none;
 }
 .bf-preview {
+  container: campaign-preview / inline-size;
   border: 1px solid var(--bf-line);
   background: #f0f2e9;
   border-radius: 6px;
@@ -648,6 +649,25 @@
 .bf-formats button[aria-pressed="true"] {
   background: white;
   box-shadow: 0 1px 2px #20301e1c;
+}
+.bf-preview-label .pr-select-label,
+.bf-copy-title .pr-select-label {
+  max-width: 100%;
+}
+.bf-preview-label select,
+.bf-copy-title select {
+  min-width: 0;
+}
+@container campaign-preview (max-width: 310px) {
+  .bf-preview-label {
+    flex-wrap: wrap;
+  }
+  .bf-preview .bf-preview-target {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .bf-formats button {
+    flex: 1;
+  }
 }
 .bf-preview-stage {
   height: clamp(310px, calc(100dvh - 430px), 470px);

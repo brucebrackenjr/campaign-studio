@@ -650,7 +650,21 @@ function mountProjectViews() {
   const recovery = $("#project-save-recovery");
   if (recovery) projectViews.push(MotifSave.mountRecovery(recovery, {
     ...host,
-    onResolved() {
+    onProblem() {
+      const active = document.activeElement;
+      if (!active?.closest?.("#brief-root")) return;
+      const bounds = active.getBoundingClientRect();
+      if (bounds.top < recovery.getBoundingClientRect().bottom + 6 || bounds.bottom > innerHeight - 6)
+        active.scrollIntoView({ block: "center", behavior: "instant" });
+    },
+    onResolved(id) {
+      // Brief previews may replace the original field or palette chip.
+      const field = id && document.getElementById(id);
+      if (field?.closest("#brief-root") && !field.disabled) {
+        field.focus({ preventScroll: true });
+        field.scrollIntoView({ block: "nearest", behavior: "instant" });
+        return;
+      }
       const target = $("#main h1") || $("#main");
       target?.setAttribute("tabindex", "-1");
       target?.focus({ preventScroll: true });

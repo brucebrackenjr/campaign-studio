@@ -378,7 +378,12 @@ test("queued gallery images lose priority when Production replaces the gallery",
 
 test("a failed preview updates a mounted live region once and a new view clears it", async () => {
   const { visuals, context } = cache();
-  let text = "", changes = 0;
+  let text = "", changes = 0, announcements = 0, spoken = "";
+  const live = {
+    get textContent() { return spoken; },
+    set textContent(value) { spoken = value; announcements++; },
+  };
+  context.document = {getElementById:id=>id==="preview-status" ? live : null};
   const advice = {
     get textContent() { return text; },
     set textContent(v) { text = v; changes++; },
@@ -395,7 +400,15 @@ test("a failed preview updates a mounted live region once and a new view clears 
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(changes,1);
   assert.match(text,/Reopen this view/);
+  assert.equal(spoken,text);
+  // Replacing the gallery during one outage does not repeat the announcement.
+  text = "";
+  visuals.mount(root);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(announcements,1);
+  assert.equal(spoken,text);
   images.length = 0;
   visuals.mount(root);
+  assert.equal(spoken,"");
   assert.equal(text,"");
 });

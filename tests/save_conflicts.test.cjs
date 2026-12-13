@@ -165,3 +165,32 @@ test("Handoff descriptions retain the unload warning while dirty, busy, or faile
   h.context.handoffDescriptionSave={queue:{dirty:()=>false,busy:()=>false}};
   const closing=h.event();h.windowEvents.beforeunload(closing);assert.equal(closing.prevented,false);
 });
+
+test("a failed Campaign save keeps the retry reachable and returns to the chosen palette color",async()=>{
+  const h=environment(),root=recoveryRoot();
+  let notify, attempts=0, restored;
+  const doc=h.context.document;
+  const chip={id:"bf-current-default-2"};
+  doc.activeElement=chip;
+  const error={phase:"error",problem:{phase:"error",message:"Try again."}};
+  h.context.MotifSave.mountRecovery(root,{
+    getSaveState:()=>error,subscribeSaveState(callback){notify=callback;return()=>{};},
+    onSave(){attempts++;},onResolved(target){restored=target;},
+  });
+  const button=root.querySelector("[data-save-recover]");
+  root.contains=node=>node===button;
+  button.focus=()=>{doc.activeElement=button;};
+  const click=()=>root.events.click({target:{closest:()=>button}});
+  doc.activeElement=doc.body;
+  click();await tick();
+  assert.equal(doc.activeElement,button);
+  notify({...error,phase:"saving",busy:true});
+  assert.equal(button["aria-disabled"],"true");
+  click();await tick();assert.equal(attempts,1);
+  notify(error);
+  assert.equal(button["aria-disabled"],"false");
+  click();await tick();
+  notify({phase:"saved"});
+  assert.equal(restored,chip.id);
+  assert.equal(attempts,2);
+});

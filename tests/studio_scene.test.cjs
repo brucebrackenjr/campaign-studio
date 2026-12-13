@@ -1011,6 +1011,28 @@ test("an expanded retry footer keeps a previously visible Reset in view", t => {
   assert.equal(panel.scrollTop,27);
 });
 
+test("a shorter panel after a failed retry brings Reset back only while retry owns focus", t => {
+  const {scene, globals} = harness(t);
+  const retry = {}, field = {}, message = {textContent:"Retrying preview…"};
+  const footer = {querySelector: selector => selector.includes("status") ? message : retry};
+  const reset = {getBoundingClientRect: () => ({top:560,bottom:602})};
+  const panel = {
+    querySelector: () => reset, scrollHeight:483, scrollTop:116,
+    getBoundingClientRect: () => ({top:245,bottom:505}), contains: el => el === field,
+  };
+  globals.$ = () => footer;
+  globals.document = {activeElement:retry};
+  scene.owner.root.querySelector = () => panel;
+  scene.state.pendingTextReset = true;
+  delete scene.status;
+  scene.status("Preview unavailable",true);
+  assert.equal(panel.scrollTop,483);
+  globals.document.activeElement = field;
+  panel.scrollTop = 26;
+  scene.status("Preview unavailable",true);
+  assert.equal(panel.scrollTop,26);
+});
+
 test("a refused Reset and a dropped connection each keep their own recovery advice", async t => {
   for (const network of [false, true]) {
     const {scene, requests, messages} = harness(t);
@@ -1035,6 +1057,7 @@ test("Retry preview shows progress without losing the focused button or starting
   const flags = new Map();
   const retry = {
     dataset: {sceneAction:"retry"},
+    focus() { globals.document.activeElement = this; },
     setAttribute:(key,value)=>flags.set(key,value),
     removeAttribute:key=>flags.delete(key),
   };
@@ -1052,11 +1075,22 @@ test("Retry preview shows progress without losing the focused button or starting
   assert.equal(flags.get("aria-busy"),"true");
   assert.equal(flags.get("aria-disabled"),"true");
   assert.match(text.textContent,/Retrying preview/);
+  // A mouse press in WebKit drops focus before the click reaches the button.
+  globals.document.activeElement = {};
   const second = click();
+  assert.equal(globals.document.activeElement,retry);
   assert.equal(requests.length,1);
   requests[0].reject(new TypeError("Offline"));
   await Promise.all([first,second,scene.previewWork]);
   assert.match(text.textContent,/Motif is running/);
   assert.equal(flags.size,0);
   assert.equal(globals.document.activeElement,retry);
+  const field = {};
+  globals.document.activeElement = {};
+  const third = click();
+  assert.equal(globals.document.activeElement,retry);
+  globals.document.activeElement = field;
+  requests[1].reject(new TypeError("Offline"));
+  await Promise.all([third,scene.previewWork]);
+  assert.equal(globals.document.activeElement,field);
 });

@@ -35,6 +35,16 @@
 .pr-card-facts .pr-output-summary{margin-left:auto}
 
 .mf-producer-shell #project-save-recovery:empty{display:none}
+.mf-brief-page #project-save-recovery:not(:empty) {
+  position: sticky;
+  top: 6px;
+  z-index: 8;
+}
+.mf-brief-page #project-save-recovery .mf-save-recovery {
+  overflow-wrap: anywhere;
+}
+.mf-save-recovery button[aria-disabled="true"] { cursor: progress; opacity: .75 }
+.mf-brief-page #project-save-recovery:not(:empty) + #brief-root :focus { scroll-margin-top: 9rem }
 
 .hlb .bf-tab-row .wf-sequence-actions{max-width:none}
 .hlb .bf-tab-row .wf-sequence-actions .bf-button{font-size:12px;font-weight:400;min-height:36px;padding:6px 10px;background:transparent;border-color:transparent}
@@ -150,6 +160,7 @@ button[data-estimate-wait]::before {
 /* Keep the recovery advice readable without hover or a label on each tile. */
 .pr-stage-detail:has(+ .pr-preview-advice:not(:empty)) { display:none }
 .pr-page-head .pr-preview-advice { font-weight:650; color:#79400e }
+#preview-status { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
 
 @media (max-width:800px) {
   .mf-producer-shell .hlb .bf-tab-row { flex-wrap:wrap; gap:6px }

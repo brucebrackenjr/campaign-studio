@@ -546,13 +546,16 @@ class StudioScene {
     // Keep a visible Reset in view without scrolling away from a field.
     const controls = this.owner.root.querySelector?.(".ws-control-body");
     const reset = controls?.querySelector('[data-scene-action="reset-text"]');
-    const keepReset = message && reset &&
-      reset.getBoundingClientRect().bottom <= controls.getBoundingClientRect().bottom + 1;
     // Keep the focused control through repeated failures. On success,
     // return keyboard users to the selected tool without stealing focus
     // from a field they moved to while the request was in flight.
     const retryButton = foot.querySelector?.('[data-scene-action="retry"]');
     const returnFocus = retryButton && retryButton === document.activeElement;
+    // A viewport resize while Retry is busy can push Reset below the panel.
+    const keepReset = message && reset && (
+      (returnFocus && this.state.pendingTextReset) ||
+      reset.getBoundingClientRect().bottom <= controls.getBoundingClientRect().bottom + 1
+    );
     foot.hidden = !message;
     if (retry && retryButton) {
       const text = foot.querySelector('[data-ws-slot="status"]');
@@ -1391,6 +1394,8 @@ class StudioScene {
         }
         break;
       case "retry":
+        // WebKit can drop keyboard focus on a pointer click, even mid-retry.
+        action.focus({ preventScroll: true });
         if (!this.pending) this.refresh();
         break;
       case "upload":
