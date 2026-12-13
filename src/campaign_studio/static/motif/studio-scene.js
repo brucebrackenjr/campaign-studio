@@ -259,7 +259,13 @@ class StudioScene {
         return true;
       },
       changed: (state) => {
-        if (scene.current()) paintStudioSave(state);
+        // An interruption on localhost rarely triggers a browser online event.
+        // Limit the fallback to one timer for the exact outstanding edit.
+        clearTimeout(scene.resumeTimer);
+        if (!scene.current()) return;
+        if (state.error?.scheduleSceneRetry)
+          scene.resumeTimer = setTimeout(() => scene.resumeLocalSave(), 3000);
+        paintStudioSave(state);
       },
       send: async (attempt) => {
         if (!(await saveProject()))
@@ -274,16 +280,29 @@ class StudioScene {
         if (!scene.current()) throw new Error("The editing target changed.");
         attempt.request ||= scene.body(attempt.captured);
         try {
+          if (attempt.interrupted) {
+            // A different local server may now own this port. Only resume
+            // against the original workspace, retaining the original version.
+            const session = await readLocalSession();
+            if (!session) throw new TypeError("No local session");
+            if (!session.sameWorkspace)
+              throw new Error("The workspace changed. Reopen the original workspace before trying again.");
+            if (!scene.current()) throw new Error("The editing target changed.");
+            $('meta[name="campaign-token"]').content = session.token;
+          }
           return await api(
             `/api/campaigns/${scene.owner.campaign}/scene/save`,
             attempt.request,
           );
         } catch (error) {
           // Only the local scene endpoint records a receipt for this exact edit.
-          if (error.name === "TypeError" && !error.status)
+          if (error.name === "TypeError" && !error.status) {
+            const scheduleSceneRetry = !attempt.interrupted;
+            attempt.interrupted = true;
             throw Object.assign(new Error(
               "Lost connection to Motif. Keep this tab open and check that Motif is running.",
-            ), { sceneDisconnected: true });
+            ), { sceneDisconnected: true, scheduleSceneRetry });
+          }
           throw error;
         }
       },
@@ -352,6 +371,8 @@ class StudioScene {
       return;
     }
     if (this.lengthIssue()) {
+      const progress = this.owner.root.querySelector?.("[data-preview-wait]");
+      if (progress) progress.textContent = "";
       this.status(this.lengthIssue());
       return;
     }
@@ -444,12 +465,13 @@ class StudioScene {
     } finally {
       this.readController = null;
       clearTimeout(wait);
-      if (progress && this.current()) progress.textContent = "";
       this.pending = false;
       if (this.current() && (this.queued || sequence !== this.sequence)) {
         this.queued = false;
+        // A newer read continues the same visible wait. Clearing the status
+        // here flashes it off between the two responses.
         this.schedulePreview();
-      }
+      } else if (progress && this.current()) progress.textContent = "";
     }
   }
   schedulePreview() {
@@ -977,6 +999,9 @@ class StudioScene {
       event.isPrimary === false ||
       event.target.closest("button:not([data-mf-corner])") ||
       !this.ready ||
+      // Until the reset preview arrives, the visible lettering has no reliable
+      // hit bounds. A drag must never fall through to the photograph.
+      this.state.pendingTextReset ||
       this.uploading
     )
       return;
@@ -1029,6 +1054,12 @@ class StudioScene {
   pointerMove(event) {
     const g = this.gesture;
     if (!g || g.pointer !== event.pointerId) return;
+    // A mouse release outside the window can arrive as a move without
+    // buttons and with unrelated coordinates. Keep the last held position.
+    if (event.pointerType === "mouse" && event.buttons === 0) {
+      this.pointerEnd(event);
+      return;
+    }
     const point = this.point(event),
       dx = point.x - g.point.x,
       dy = point.y - g.point.y;
@@ -1116,6 +1147,7 @@ class StudioScene {
     }
     if (
       !this.ready ||
+      this.state.pendingTextReset ||
       event.ctrlKey ||
       event.metaKey ||
       event.altKey ||
@@ -1499,6 +1531,7 @@ class StudioScene {
       while (this.owner.scenes.size > 6)
         this.owner.scenes.delete(this.owner.scenes.keys().next().value);
     }
+    clearTimeout(this.resumeTimer);
     clearTimeout(this.owner.savedTimer);
     clearTimeout(this.contrastTimer);
     clearTimeout(this.edgeTimer);

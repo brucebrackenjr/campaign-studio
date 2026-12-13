@@ -647,6 +647,7 @@ def routes(templates, settings):
             context={
                 "csrf": request.app.state.csrf,
                 "workspace_id": request.app.state.workspace_id,
+                "workspace_name": workspace(request).storage.root.name,
                 "text_limits": browser_contract(),
                 "campaign_id": campaign_id,
                 "page": {"studio": "review"}.get(page, page) if campaign_id else "library",

@@ -290,7 +290,7 @@ The selected format thumbnail updates from the local canvas after a completed mo
 
 You can keep editing another product while a photograph is being generated. When generation finishes, Studio refreshes a blocked or outdated preview using your latest edits. You keep your place, and refreshing the preview costs no additional AI request.
 
-A slow save or preview shows its progress in the editor. If the browser reports that it is back online after an interrupted Studio edit, Motif retries the same local edit. You can also use **Try again**. A preview failure has its own **Retry preview** action.
+A slow save or preview shows its progress in the editor. If a connection drops during a Studio save, Motif checks the workspace and retries the same edit once after three seconds. If the browser comes back online, it can resume an interrupted save sooner. You can also use **Try again**. A preview failure has its own **Retry preview** action.
 
 Navigation waits for pending saves. If a save fails, the proposed edits remain available and the interface offers a retry. If the campaign was updated elsewhere, Motif pauses saving and offers **Refresh** to load the latest changes, warning that this window’s unsaved edits will be discarded. A lost response is checked before retrying the same request. Studio uses Pillow's text layers and geometry for local browser composition; ordinary saves do not write finished images to the campaign folder.
 
@@ -366,7 +366,7 @@ Autumn Winds-a1b2c3d4/
             └── ...
 ```
 
-Handoff starts with all available images selected and includes newly available images as you fix wording or add missing photos. Changing a checkbox or clearing the selection keeps your choices fixed. **Select all available** restores automatic selection. Use **Clear selection**, the image checkboxes, and **Select all available** to choose outputs across products, markets, formats, and gallery pages. The single **Download ZIP** button downloads that selection and is disabled when nothing is selected. Filters affect the view, not the selected set. A Studio round trip or a refresh of the same Handoff tab preserves your choices, including an empty selection. A different campaign starts with all available images selected.
+Handoff starts with all available images selected and includes newly available images as you fix wording or add missing photos. Changing a checkbox or clearing the selection keeps your choices fixed. **Select all available** restores automatic selection. Use **Clear selection**, the image checkboxes, and **Select all available** to choose outputs across products, markets, formats, and gallery pages. The single **Download ZIP** button downloads that selection and is disabled when nothing is selected. Filters affect the view, not the selected set. Your selection survives a Studio round trip, a refresh, or using Back or Forward to return to this Handoff page. A different campaign starts with all available images selected.
 
 Download ZIP renders the selected saved images into temporary storage and sends the completed package to the browser. Its temporary files and stream close after the response. No ZIP archive, output folder, or export-history record is retained in the workspace. Preview campaign report uses temporary previews of the current saved composition; it creates no files in the campaign.
 

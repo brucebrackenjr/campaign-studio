@@ -39,7 +39,7 @@
 <div class="image"><a href="{{ output.file }}"><img src="{{ output.file }}" alt="{{ output.accessible_description or ('Image description not supplied. ' ~ name ~ ', ' ~ language ~ ', ' ~ size ~ '.') }}" aria-describedby="description-{{ output.product_id }}-{{ market }}-{{ ratio|replace(':','x') }}"></a></div>
 {% else %}<div class="missing"><strong>Image unavailable</strong><p>{{ output.omission }}</p></div>{% endif %}
 <div class="info">
-<h3>{{ name }}</h3><p class="muted">{{ language }} · {{ size }} {{ ratio }}<br>{{ output.width }} × {{ output.height }} PNG</p>
+<h3>{{ name }}</h3><p class="muted">{{ language }} · {{ size }} {{ ratio }}{% if output.file %}<br>{{ output.width }} × {{ output.height }} PNG{% endif %}</p>
 
 <p class="desc" id="description-{{ output.product_id }}-{{ market }}-{{ ratio|replace(':','x') }}"><b>Image description:</b> {{ output.accessible_description or 'Not supplied.' }}</p>
 <p class="muted"><b>Origin:</b> {% if source.imagery_origin %}{{ source.imagery_origin }} · {% endif %}{{ source.provenance.label }}</p>

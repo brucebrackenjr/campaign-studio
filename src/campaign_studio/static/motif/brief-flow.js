@@ -71,7 +71,7 @@
   }
   function preview(v) {
     const p = v.products.find((p) => p.id === v.productId);
-    return `<aside class="bf-preview ${v.preview?.note ? "bf-preview-noted" : ""}" aria-label="Product Preview"><div class="bf-preview-label"><strong>Product Preview</strong>${v.tab === "brand" ? marketSelect(v) : `<span>${languages[v.language]}</span>`}</div><div class="bf-preview-target"><select data-bf-field="previewProduct" aria-label="Preview product">${v.products.map((p) => `<option value="${esc(p.id)}" ${p.id === v.productId ? "selected" : ""}>${esc(p.name)}</option>`).join("") || '<option value="">No product selected</option>'}</select><div class="bf-formats" role="group" aria-label="Preview format">${["1:1", "9:16", "16:9"].map((r) => `<button type="button" data-bf-action="format:${r}" aria-label="Preview ${r}" aria-pressed="${v.ratio === r}">${r}</button>`).join("")}</div></div><div class="bf-preview-stage" data-bf-preview-stage>${previewStage(v.preview)}</div><div class="bf-preview-caption" data-bf-preview-caption>${previewCaption(v)}</div>${v.tab === "brand" && v.customPreviewColors ? `<p class="bf-hint">This image uses custom text colors. ${button("Use default for this image", "use-preview-default", "bf-small bf-quiet")}</p>` : ""}</aside>`;
+    return `<aside class="bf-preview ${v.preview?.note ? "bf-preview-noted" : ""}" aria-label="Product Preview"><div class="bf-preview-label"><strong>Product Preview</strong>${v.tab === "brand" ? marketSelect(v) : `<span>${languages[v.language]}</span>`}</div><div class="bf-preview-target"><select data-bf-field="previewProduct" aria-label="Preview product">${v.products.map((p) => `<option value="${esc(p.id)}" ${p.id === v.productId ? "selected" : ""}>${esc(p.name)}</option>`).join("") || '<option value="">No product selected</option>'}</select><div class="bf-formats" role="group" aria-label="Preview format">${["1:1", "9:16", "16:9"].map((r) => `<button type="button" data-bf-action="format:${r}" aria-label="Preview ${r}" aria-pressed="${v.ratio === r}">${r}</button>`).join("")}</div></div><div class="bf-contrast-hint" role="status" data-bf-contrast>${previewContrast(v.preview)}</div><div class="bf-preview-stage" data-bf-preview-stage>${previewStage(v.preview)}</div><div class="bf-preview-caption" data-bf-preview-caption>${previewCaption(v)}</div>${v.tab === "brand" && v.customPreviewColors ? `<p class="bf-hint">This image uses custom text colors. ${button("Use default for this image", "use-preview-default", "bf-small bf-quiet")}</p>` : ""}</aside>`;
   }
   function previewStage(p) {
     if (["ready", "source"].includes(p?.phase) && p.url)
@@ -96,15 +96,18 @@
     const [title, body] = messages[p?.phase] || messages.empty;
     return `<div class="bf-preview-empty" role="status"><strong>${esc(title)}</strong>${body ? `<p>${esc(body)}</p>` : ""}${p?.phase === "failed" ? button("Retry preview", "retry-preview", "bf-small") : ""}</div>`;
   }
+  function previewContrast(pv) {
+    const low = pv?.phase === "ready" && pv.kind === "composition" && pv.lowContrast;
+    if (!low?.length) return "";
+    const subject = low.length > 1 ? "The headline and call to action blend"
+      : low[0] === "cta" ? "The call to action blends" : "The headline blends";
+    return subject + " into the photo. Try another text color or move the text in Studio.";
+  }
   function previewCaption(v) {
     const p = v.products.find((p) => p.id === v.productId),
       pv = v.preview || {};
     if (pv.kind === "source") return `<strong>Product photo</strong><br>${esc(pv.note)}`;
-    const low = pv.phase === "ready" && pv.kind === "composition" && pv.lowContrast;
-    const hint = low?.length
-      ? `<strong class="bf-contrast-hint" role="status">${low.length > 1 ? "The headline and call to action blend" : low[0] === "cta" ? "The call to action blends" : "The headline blends"} into the photo. Try another text color or move the text in Studio.</strong>`
-      : "";
-    return `${pv.kind === "typography" ? "No image exists for this product yet." : p ? `${esc(languages[v.language])} · ${esc(v.ratio)}` : "Select a product, language, and format."}${pv.note ? `<br>${esc(pv.note)}` : ""}${hint}`;
+    return `${pv.kind === "typography" ? "No image exists for this product yet." : p ? `${esc(languages[v.language])} · ${esc(v.ratio)}` : "Select a product, language, and format."}${pv.note ? `<br>${esc(pv.note)}` : ""}`;
   }
   function inlineMessage(message, kind = "error", action) {
     return message
@@ -391,6 +394,7 @@
       const stage = root.querySelector("[data-bf-preview-stage]");
       if (!stage || !onPreview) return;
       if (!["IMG", "CANVAS"].includes(stage.firstElementChild?.tagName)) stage.innerHTML = previewStage({ phase: "pending" });
+      const hint = root.querySelector("[data-bf-contrast]");
       try {
         let result = await onPreview(request), im, layers;
         for (let attempt = 0; ; attempt++) {
@@ -426,9 +430,11 @@
         } else stage.innerHTML = previewStage(value.preview);
         root.querySelector("[data-bf-preview-caption]").innerHTML =
           previewCaption(value);
+        if (hint) hint.textContent = previewContrast(value.preview);
       } catch {
         if (dead || mine !== sequence) return;
         value.preview = { phase: "failed" };
+        if (hint) hint.textContent = "";
         stage.innerHTML = previewStage(value.preview);
       }
     }

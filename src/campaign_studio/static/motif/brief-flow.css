@@ -700,9 +700,10 @@
   font-weight: 650;
   color: #43553d;
 }
-.bf-preview-caption .bf-contrast-hint {
-  display: block;
-  margin-top: 4px;
+.bf-contrast-hint:empty { display: none; }
+.bf-contrast-hint {
+  margin: 0 0 8px;
+  font-weight: 650;
   font-size: 13px;
   line-height: 1.4;
   color: #79400e;

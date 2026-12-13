@@ -211,7 +211,9 @@ function creationFeedback(message) {
 }
 function clearToast() {
   clearTimeout(toastTimer);
-  $("#toast").classList.remove("show");
+  const status = $("#toast");
+  status.classList.remove("show");
+  status.textContent = "";
 }
 function render({ preserveModal = false } = {}) {
   if (studioWorkspace) { viewModel(); refreshStudioTargets(); return; }
@@ -393,7 +395,7 @@ async function finishPendingNavigation() {
   else openModal(destination.action);
 }
 
-async function navigate(target) {
+async function navigate(target, handoff = null) {
   if (typeof retainNavigationView === "function") retainNavigationView();
   if (studioWorkspace && !await leaveStudioWorkspace({ keepEntry: target !== "review" })) return;
   if (target !== "campaign" && typeof guardBrandNavigation === "function" &&
@@ -403,6 +405,7 @@ async function navigate(target) {
     if (estimate?.status === "pending" && estimate.finished) {
       const owner = draft, dialog = modal;
       estimate.destination = target;
+      showEstimateWait(estimate, target);
       await estimate.finished;
       if (draft !== owner || page !== "production" || modal !== dialog) return;
       target = estimate.destination;
@@ -430,10 +433,12 @@ async function navigate(target) {
   if (target === "review") {
     reviewTab = "products";
   }
+  if (handoff && page === "handoff") restoreHandoffView(draft.campaign_id, handoff);
   closeModal();
   updateURL();
   render();
   scrollTo(0, 0);
+  return true;
 }
 const originalModalView = modalView;
 // Add service-backed recovery dialogs to the existing presentation entry point.
@@ -953,6 +958,7 @@ async function prepareCurrentPlan(retry = false) {
       blockedProposal = error.proposal;
   } finally {
     if (held) projectQueue.release(held);
+    showEstimateWait(preparation);
     finish();
     if (productionPreparation === preparation && preparation.status === "pending") productionPreparation = null;
     if (draft?.campaign_id === campaign && page === "production") refreshProductionStatus();
@@ -1118,10 +1124,12 @@ async function dispatchAction(data) {
     // A second tab click can change the destination of the same waiting
     // navigation. Only that navigation can flush saves and switch pages.
     if (draft && page === "production" && !modal &&
-        /^nav:(campaign|production|review|handoff)$/.test(data.action)) {
+        /^nav:(campaign|copy|production|review|handoff)$/.test(data.action)) {
       const estimate = currentPreparation();
-      if (estimate?.status === "pending" && estimate.destination)
+      if (estimate?.status === "pending" && estimate.destination) {
         estimate.destination = data.action.slice(4);
+        showEstimateWait(estimate, estimate.destination);
+      }
     }
     // Inventory is a read-only request. Cancel it without taking ownership of
     // the earlier action's busy flag; its own finally releases that guard.
@@ -1170,7 +1178,20 @@ async function dispatchAction(data) {
   )
     return;
   if (guardImageCleanup(data.action)) return;
+  // The dialog can be replaced before the request settles. Only restore
+  // controls belonging to this click, never those in the next dialog.
+  const waiting = ["confirmPartial", "retryExport"].includes(action)
+    ? $$("#overlay button:not(:disabled)") : [];
+  const retryDialog = action === "retryExport" && modal === "export-failure" && exportRecovery?.kind === "zip"
+    ? $("#overlay .modal") : null;
+  const previousTitle = retryDialog?.querySelector("#dialog-title")?.textContent;
+  const retryBody = retryDialog?.querySelector(".modal-body");
   try {
+    for (const button of waiting) button.disabled = true;
+    if (retryBody) {
+      retryDialog.querySelector("#dialog-title").textContent = "Preparing your ZIP…";
+      retryBody.hidden = true;
+    }
     busy = true;
     if (["exportZip", "confirmPartial", "retryExport"].includes(action) && typeof freezeHandoffSelection === "function") freezeHandoffSelection(true);
     switch (action) {
@@ -1739,6 +1760,11 @@ async function dispatchAction(data) {
       else toast(error.message);
     }
   } finally {
+    for (const button of waiting) button.disabled = false;
+    if (retryBody) {
+      retryDialog.querySelector("#dialog-title").textContent = previousTitle;
+      retryBody.hidden = false;
+    }
     if (["exportZip", "confirmPartial", "retryExport"].includes(action) && typeof freezeHandoffSelection === "function") freezeHandoffSelection(false);
     creationSubmitting = false;
     if (modal === "new" && $('[data-action="create"]')) $('[data-action="create"]').textContent = "Create campaign →";
@@ -1778,7 +1804,7 @@ document.addEventListener("keydown", event => {
         document.body.dataset.campaign,
         document.body.dataset.page,
         typeof history === "undefined" ? null : studioLocation?.gallery || history.state?.view?.gallery,
-        true,
+        typeof history === "undefined" ? null : history.state?.handoff,
       );
       await restoreStudioNavigation(studioLocation);
       restorePendingRename();

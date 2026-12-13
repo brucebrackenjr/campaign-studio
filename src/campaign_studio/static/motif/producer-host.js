@@ -214,7 +214,9 @@ async function producerAction(button) {
       // Opening before the plan releases its save lock gives the editor a
       // stale source and prevents Done from committing the next edit.
       const owner = draft;
+      if (estimate.destination) return;
       estimate.productAction = button;
+      showEstimateWait(estimate, button);
       await estimate.finished;
       if (page !== "production" || draft !== owner || modal || busy ||
           estimate.destination || estimate.productAction !== button) return;

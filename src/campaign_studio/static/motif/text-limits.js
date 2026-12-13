@@ -44,8 +44,9 @@
     return candidates.map(([purpose, value]) => purposeIssue(purpose, value)).find(Boolean) || null;
   }
   const ownedInvalid = new WeakMap();
-  let live = null;
-  function announce(message) {
+  let live = null, announcedField = null;
+  function announce(input, message) {
+    announcedField = input;
     if (!live) {
       live = document.createElement("span");
       live.className = "mf-text-limit-live";
@@ -118,7 +119,7 @@
         hint.className = shared ? "mf-campaign-shared" : "mf-campaign-limit";
         if (help && hint.textContent !== help) {
           hint.textContent = help;
-          if (spoken && shared) announce(help);
+          if (spoken && shared) announce(input, help);
         }
       }
       if (help) descriptions.add(hintId);
@@ -126,7 +127,7 @@
     }
     input.setAttribute("aria-describedby", [...descriptions].join(" "));
     if (spoken && (over || wasInvalid))
-      announce(over ? `${contract.labels[purpose]}: ${length.toLocaleString()} of ${limit.toLocaleString()} characters. Shorten this field.` : `${contract.labels[purpose]} is within the limit.`);
+      announce(input, over ? `${contract.labels[purpose]}: ${length.toLocaleString()} of ${limit.toLocaleString()} characters. Shorten this field.` : `${contract.labels[purpose]} is within the limit.`);
   }
   function guardFields(ids) {
     for (const id of ids) {
@@ -145,6 +146,10 @@
     return true;
   }
   function scan() {
+    if (announcedField && !announcedField.isConnected) {
+      announcedField = null;
+      live.textContent = "";
+    }
     document.querySelectorAll("input[id],textarea[id]").forEach(input => update(input));
   }
   document.addEventListener("input", event => update(event.target, true));

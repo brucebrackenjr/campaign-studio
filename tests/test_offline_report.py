@@ -109,6 +109,10 @@ def test_complete_and_partial_report_preserves_content_and_safe_origins(
     assert len([name for name in payloads if name.endswith(".png")]) == (6 if partial else 12)
     assert ("Partial campaign package" if partial else "Complete campaign package") in text
     assert html.count("<strong>Image unavailable</strong>") == (6 if partial else 0)
+    cards = [section.split("</article>")[0] for section in html.split('<article class="card">')[1:]]
+    assert len(cards) == len(public["outputs"])
+    for card in cards:
+        assert (" PNG</p>" in card) == ("Image unavailable" not in card)
     for item in public["outputs"]:
         if not item.get("file"):
             assert item["omission"] and item["omission"] in text

@@ -196,8 +196,17 @@
 .ws-workspace .ws-save-recovery { color: #a72e20; font-size: 13px; line-height: 1.5; }
 .ws-workspace .ws-save-recovery p { margin: 6px 0; }
 .ws-workspace .ws-save-recovery button { display: block; margin-top: 8px; }
-.ws-workspace .ws-progress { color: #49603c; font-size: 13px; font-weight: 600; line-height: 1.45; }
-.ws-workspace .ws-progress span:not(:empty) { display: block; margin-top: 2px; }
+/* Keep the slow-operation status beside the tool name. A delayed read or
+   a drag against the edge must not move the control under the pointer. */
+.ws-workspace .ws-controls-heading {
+  display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center;
+}
+.ws-workspace .ws-controls-heading .ws-eyebrow { grid-column: 1 / -1; }
+.ws-workspace .ws-progress {
+  color: #49603c; font-size: 12px; font-weight: 600; line-height: 1.35;
+  text-align: right; padding-top: 5px;
+}
+.ws-workspace .ws-progress span:has(~ span:not(:empty)) { display: none; }
 .ws-workspace .ws-contrast { flex: none; padding: 8px 14px; border-top: 1px solid #d4dbc9; color: #814415; background: #fff7e8; font-size: 13px; line-height: 1.35; }
 .ws-workspace .ws-control-footer:not(:has([role="status"]:not(:empty), button:not([hidden]))) { display: none; }
 

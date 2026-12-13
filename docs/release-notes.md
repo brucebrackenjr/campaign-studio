@@ -2,7 +2,7 @@
 
 - Refresh Studio to return to the same gallery page, filters, and comparison. All Products and All Images share previews across all three formats. Visible previews load in reading order.
 - Selection labels move clear of adjacent text and logos when space allows. Editing handles remain available even when a label cannot fit.
-- **Reset text layout** updates the font and color controls immediately. When the text would cover the logo, Motif tries the other left corner. It can also place the text just below the logo for better contrast without changing your brand color.
+- **Reset text layout** updates the font and color controls immediately. When the text would cover the logo, Motif tries the other left corner. It can also place the text just below the logo for better contrast without changing your brand color. A drag while the layout is resetting can no longer move the photo by mistake.
 - In a small Story preview, you can grab either line next to a resize handle without resizing the other line. You can also drag a nearby logo without moving the headline. The handles sit farther from the lettering.
 - When you reopen a product while a new estimate is loading, Motif opens the editor with your saved changes once the check finishes. Switching between a photo and generation reuses verified image files and replaces the unused estimate.
 - A slow rename shows **Saving campaign name…**. If another tab saves first, one message explains how to recover.
@@ -10,10 +10,10 @@
 - New campaign warns about a matching name. Import explains malformed JSON, and you can start editing while the Workbench list refreshes.
 - Brand keeps the uploaded logo’s filename. Attaching or removing a logo starts a save immediately when no wording decision is pending. Replacing a sample placeholder preserves credits you entered.
 - Campaign and Studio flag text that blends into the photo. Compact Story outlines keep the resize controls apart. A hint appears when a drag reaches the image edge.
-- Studio shows slow saves and previews, explains connection failures, and retries interrupted local edits when the browser comes back online. The browser’s Back and Forward buttons move between the gallery and its editor.
-- Refreshing Handoff keeps your selection, even if you cleared it. A different workspace stops a download and explains how to reopen the original. Partial reports distinguish unavailable images, and single-image reports use singular labels.
+- Studio shows slow saves and previews, explains connection failures, and checks the original workspace before retrying an interrupted local edit. The browser’s Back and Forward buttons move between the gallery and its editor. If a save fails, you stay on the same edit until you resolve it.
+- Refreshing Handoff or returning to it with Back or Forward after switching campaigns keeps your selection, even if you cleared it. A different workspace stops a download and explains how to reopen the original. Partial reports show file dimensions only for available images, and single-image reports use singular labels.
 - Newly attached product photos show their original filenames in the editor. Production shows the new photo as soon as you replace it, even when preparing a generation plan for another product.
-- You can restore a previous photo after switching to generation, reviewing an estimate, and reloading. If you leave Production while an estimate is loading, Motif finishes the check and continues to the last destination you chose.
+- You can restore a previous photo after switching to generation, reviewing an estimate, and reloading. If you leave Production while an estimate is loading, Motif highlights the waiting action, finishes the check, and continues to the last destination you chose.
 - When generation fails just as you press Stop, the recovery dialog explains the outcome once.
 - If a ZIP transfer is interrupted, you can retry from Handoff even after restarting Motif on the same workspace.
 

@@ -523,7 +523,7 @@ test("Production opens the product with the reconciled source after a pending es
     selected=[0];formats=[0];page="production";modal="";
     dispatchAction=async data=>{opened.push([data.action, draft.products[0].source.path])};
   `);
-  const open = h.run('producerAction({dataset:{prAction:"edit",prId:"a"}})');
+  const open = h.run('producerAction({setAttribute(){},removeAttribute(){},dataset:{prAction:"edit",prId:"a"}})');
   assert.deepEqual(h.plain('opened'), []);
   h.run('draft.products[0].source.path="planned";finish()');
   await open;
@@ -546,8 +546,8 @@ test("a delayed estimate opens only the last editor and respects navigation", as
       C={products:draft.products};selected=[0];formats=[0];page="production";
       dispatchAction=async data=>{opened.push(data.action)};
     `);
-    const first = h.run('producerAction({dataset:{prAction:"edit",prId:"a"}})');
-    const second = h.run('producerAction({dataset:{prAction:"edit",prId:"b"}})');
+    const first = h.run('producerAction({setAttribute(){},removeAttribute(){},dataset:{prAction:"edit",prId:"a"}})');
+    const second = h.run('producerAction({setAttribute(){},removeAttribute(){},dataset:{prAction:"edit",prId:"b"}})');
     if (navigate) h.run('productionPreparation.destination="review"');
     h.run('productionPreparation.status="error";finish()');
     await Promise.all([first,second]);

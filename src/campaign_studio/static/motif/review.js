@@ -145,7 +145,8 @@ async function exportFailure(error, target, snapshot, kind, allowPartial, operat
   // Never probe or cancel the old job after a rejected session or workspace change.
   if (error.code === "workspace_changed" || error.code === "session") operationId = null;
   let progress = null;
-  if (operationId) {
+  // Losing connectivity does not invalidate the receipt for a later retry.
+  if (operationId && await sameDeliverySession()) {
     try { progress = await api(`${target}/progress/${operationId}`); } catch {}
   }
   const interrupted = kind === "zip" && !error.status && !error.code &&
@@ -163,9 +164,11 @@ function exportRequiresRefresh(recovery) {
 function exportFailureModal() {
   const recovery = exportRecovery, progress = recovery?.progress;
   if (recovery?.code === "workspace_changed") {
+    const original = $('meta[name="campaign-workspace-name"]')?.content;
+    const detail = original ? `Original folder: ${original}` : "";
     return dialog(
       "The workspace changed.",
-      notice("Reopen the original workspace before trying again.", "", "block"),
+      notice("Reopen the original workspace. Restart Motif with the original data folder, then reload this tab and return to Handoff.", detail, "block"),
       btn("Close", "cancelExport", "primary"),
     );
   }
@@ -206,7 +209,7 @@ function exportFailureModal() {
 }
 async function cancelExport() {
   const previous = exportRecovery;
-  if (previous?.operationId) {
+  if (previous?.operationId && await sameDeliverySession()) {
     try {
       await api(`${previous.target}/cancel`, { operation_id: previous.operationId });
     } catch (error) {
@@ -225,9 +228,18 @@ async function retryExport() {
   if (exportRequiresRefresh(previous)) { window.MotifSave.refreshPage(); return; }
   if (!await flushCurrentWork()) return;
   const changed = deliveryVersion() !== previous.snapshot;
-  if (changed && previous.operationId) await api(`${previous.target}/cancel`, { operation_id: previous.operationId });
+  if (changed && previous.operationId && await sameDeliverySession()) await api(`${previous.target}/cancel`, { operation_id: previous.operationId });
   if (previous.kind === "zip") await downloadZIP(previous.allowPartial, changed ? null : previous.operationId, previous.outputIds, previous.capturedIds);
   else await previewReport(previous.allowPartial);
+}
+async function sameDeliverySession() {
+  try {
+    const session = await readLocalSession();
+    return session?.sameWorkspace && session.token === $('meta[name="campaign-token"]')?.content;
+  } catch { return false; }
+}
+function deliveryCount(completed, total) {
+  return total === 1 ? (completed ? "Preparing ZIP…" : "Creating image…") : `Creating images: ${completed} of ${total}.`;
 }
 function watchDeliveryProgress(campaign, operationId, button) {
   let stopped = false, timer;
@@ -236,15 +248,21 @@ function watchDeliveryProgress(campaign, operationId, button) {
   if (button?.parentElement && typeof document.createElement === "function") {
     detail = document.createElement("p"); detail.className = "small muted";
     detail.setAttribute("role", "status"); detail.setAttribute("aria-live", "polite");
+    detail.className += " delivery-progress-detail";
     button.parentElement.append(detail);
   }
   async function poll() {
+    // A replacement server can reject a request before the browser receives
+    // the rejection. Verify the session before sending it any progress IDs.
+    if (stopped) return;
+    const same = await sameDeliverySession();
+    if (stopped || !same) return;
     try {
       const progress = await api(`/api/campaigns/${campaign}/delivery/progress/${operationId}`);
       if (!stopped && detail) detail.textContent = progress.message || "";
       if (!stopped && button && stages.has(progress.stage)) {
         button.textContent = progress.stage === "Creating finished images" && Number.isInteger(progress.completed)
-          ? `Creating images: ${progress.completed} of ${progress.total}.`
+          ? deliveryCount(progress.completed, progress.total)
           : progress.stage + (progress.stage === "Download ready" ? "" : "…");
       }
     } catch { /* The operation may not yet be registered, or its response is closing. */ }
@@ -275,11 +293,12 @@ async function downloadZIP(allowPartial, retryOperationId = null, outputIds = nu
   const button = $("#overlay [data-action='confirmPartial'], #overlay [data-action='retryExport']") ||
     $("[data-action='exportZip']");
   const label = button?.textContent;
-  if (button) {
+  const showCount = () => {
+    if (!button) return;
     const completed = retryOperationId && exportRecovery?.operationId === retryOperationId ? exportRecovery.progress?.completed || 0 : 0;
-    button.textContent = `Creating images: ${completed} of ${outputIds?.length ?? model.manifest.metrics.completed_images}.`;
+    button.textContent = deliveryCount(completed, count);
     button.setAttribute("aria-busy", "true");
-  }
+  };
   const operationId = retryOperationId || crypto.randomUUID().replaceAll("-", "");
   try {
     const payload = {
@@ -291,6 +310,7 @@ async function downloadZIP(allowPartial, retryOperationId = null, outputIds = nu
     // Poll only while this request is rendering. A rejected session must
     // finish the workspace check before another attempt can start polling.
     const submit = async () => {
+      showCount();
       const stopProgress = watchDeliveryProgress(campaign, operationId, button);
       try {
         return await apiResponse(`${target}/zip`, payload);
@@ -298,7 +318,9 @@ async function downloadZIP(allowPartial, retryOperationId = null, outputIds = nu
         stopProgress();
       }
     };
-    const response = await withSessionRenewal(submit);
+    const response = await withSessionRenewal(submit, () => {
+      if (button) button.textContent = "Checking workspace…";
+    });
     if (response.headers.get("Content-Type")?.split(";")[0] !== "application/zip")
       throw new Error("Motif did not receive the ZIP. Try the download again.");
     const blob = await response.blob();

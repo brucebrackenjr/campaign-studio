@@ -1506,6 +1506,7 @@ test("a slow rename shows progress and leaves recovery to the save banner", asyn
     finish();
     await action;
     assert.equal(h.get("#toast").classList.removed,true);
+    assert.equal(h.get("#toast").textContent, "");
     assert.deepEqual(h.notices,[]);
   }
 });

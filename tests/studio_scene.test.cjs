@@ -32,7 +32,11 @@ function harness(t) {
     }),
     useData(data) { globals.model = data; },
     recordPhase(state) { phases.push(state); },
-    $() { throw new Error("Unexpected DOM access in state-only test"); },
+    readLocalSession: async () => ({sameWorkspace: true, token: "current"}),
+    $(selector) {
+      if (selector === 'meta[name="campaign-token"]') return {};
+      throw new Error("Unexpected DOM access in state-only test");
+    },
   };
   const context = vm.createContext(globals);
   for (const file of ["framing.js", "studio-autosave.js", "studio-scene.js"])
@@ -819,4 +823,87 @@ test("contrast advice ignores padding and considers only the solid text strokes"
   assert.equal(geometry.lowContrast([...dark,...dark], [...light,...clear]),false);
   assert.equal(geometry.lowContrast([...dark,...dark], [...light,...dark]),false);
   assert.equal(geometry.lowContrast(dark,clear),false);
+});
+
+test("a drag on visible lettering cannot move the photo while Reset measures new text bounds", async t => {
+  const { scene } = harness(t);
+  scene.ready = true;
+  await resetText(scene);
+  const before = plain(scene.state.framing);
+  scene.point = () => assert.fail("Pending reset must not start a canvas gesture");
+  scene.pointerDown({ button: 0, isPrimary: true, target: { closest() { return null; } } });
+  scene.keyDown(keyEvent("ArrowRight"));
+  assert.ok(!scene.gesture);
+  assert.deepEqual(plain(scene.state.framing), before);
+});
+
+test("a superseded slow preview keeps one status until its replacement finishes", async (t) => {
+  const { scene, requests, timers } = harness(t);
+  const progress = { textContent: "" };
+  scene.owner.root.querySelector = selector => selector === "[data-preview-wait]" ? progress : null;
+  const first = scene.refresh();
+  [...timers.values()][0]();
+  assert.equal(progress.textContent, "Updating preview…");
+  scene.sequence++;
+  requests[0].reject(new TypeError("Superseded"));
+  await first;
+  assert.equal(progress.textContent, "Updating preview…");
+  const replacement = [...timers.values()][0]();
+  assert.equal(progress.textContent, "Updating preview…");
+  requests[1].reject(new TypeError("Offline"));
+  await replacement;
+  assert.equal(progress.textContent, "");
+});
+
+
+test("a local disconnect retries once even if the browser never goes offline", async t => {
+  for (const outcome of ["saved", "offline", "replaced", "conflict", "closed"]) {
+    const {scene, requests, timers, globals, acknowledge} = harness(t);
+    scene.state.values.message = "Keep the edit";
+    const sent = scene.queue.flush(); await tick();
+    requests[0].reject(new TypeError("No reply"));
+    await assert.rejects(sent, /Lost connection/);
+    assert.equal(timers.size, 1);
+    if (outcome === "replaced") globals.readLocalSession = async () => ({sameWorkspace: false});
+    if (outcome === "closed") {
+      scene.events = {abort(){}};
+      scene.resizeObserver = {disconnect(){}};
+      scene.dispose();
+      assert.equal(timers.size, 0);
+      continue;
+    }
+    [...timers.values()][0](); await tick();
+    if (outcome === "replaced") {
+      assert.equal(requests.length, 1);
+      assert.match(scene.queue.state().error.message, /workspace changed/);
+    } else {
+      assert.equal(requests.length, 2);
+      assert.deepEqual(requests[1].request, requests[0].request);
+      if (outcome === "saved") acknowledge(1, "v2");
+      if (outcome === "offline") requests[1].reject(new TypeError("Still down"));
+      if (outcome === "conflict") requests[1].reject(Object.assign(new Error("Stale"),{status:409}));
+      await tick();
+    }
+    assert.equal(scene.queue.dirty(), outcome !== "saved");
+    assert.equal(timers.size, 0);
+  }
+});
+
+test("a mouse move with no buttons finishes a captured drag at its last held position", t => {
+  const {scene} = harness(t);
+  scene.output = {hasPointerCapture: () => false};
+  scene.gesture = {pointer: 7, id: "cta", point:{x:0,y:0}};
+  scene.state.framing.text_placements.cta = {left:0,top:0.7};
+  scene.point = () => assert.fail("unheld pointer coordinates must be ignored");
+  const changes = [];
+  scene.changed = change => changes.push(change);
+  const released = {pointerId:7, pointerType:"mouse", buttons:0, clientX:0, clientY:-85};
+  scene.pointerMove({...released, pointerId:8});
+  assert.equal(changes.length, 0);
+  scene.pointerMove(released);
+  scene.pointerEnd(released);
+  assert.equal(scene.gesture, null);
+  assert.equal(changes.length, 1);
+  assert.equal(changes[0].immediate, true);
+  assert.equal(scene.state.framing.text_placements.cta.top, 0.7);
 });

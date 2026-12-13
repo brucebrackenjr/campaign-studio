@@ -6,7 +6,7 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
 function harness(){
   const calls=[],updates=[],microtasks=[],saves=[];
   const context=vm.createContext({
-    AbortController,setTimeout,clearTimeout,
+    AbortController,setTimeout,clearTimeout,document:{querySelectorAll:()=>[]},
     draft:{campaign_id:'one',products:[{id:'product',source:{path:'old.png'},copy_overrides:{}}],name:'Original'},
     copy:structuredClone,projectBuffers:{form_drafts:{}},modalProduct:null,
     model:{version:'v1',unplanned_draft:true,plan:{digest:'old'},run:{id:'old',state:'complete'}},
@@ -194,12 +194,21 @@ test('a later workflow click replaces the destination without bypassing the pend
   const pending=h.run('prepareCurrentPlan()');
   h.saves.shift().resolve();await flush();
   h.context.busy=true;
+  const waiting = new Map();
+  h.context.document.querySelectorAll = selector => [{
+    setAttribute(name, value) { if (name === "aria-busy") waiting.set(selector, value); },
+    removeAttribute(name) { if (name === "aria-busy") waiting.delete(selector); },
+  }];
   const nav=h.run('navigate("review")');await flush();
+  assert.match([...waiting.keys()][0], /nav:review.*data-pr-action="studio"/);
   await h.run('dispatchAction({action:"nav:campaign"})');
+  assert.equal(waiting.size, 1);
+  assert.match([...waiting.keys()][0], /nav:campaign/);
   assert.deepEqual(events,[]);
   assert.equal(h.context.page,'production');
   h.calls[0].resolve({version:'v2',plan:{digest:'current'},unplanned_draft:false,project:{authored:{brief:structuredClone(h.context.draft)}}});
   await pending;await nav;
+  assert.equal(waiting.size, 0);
   assert.deepEqual(events,['flush']);
   assert.equal(h.context.page,'campaign');
 });

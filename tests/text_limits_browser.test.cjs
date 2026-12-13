@@ -15,7 +15,7 @@ function control(){
  };
  const input=make('campaign-name');
  const document={body:{append:node=>live.push(node)},getElementById:id=>elements.get(id),querySelectorAll:()=>[...elements.values()].filter(n=>n.id&&n.attributes),addEventListener:(event,fn)=>{listener=fn;},createElement:()=>({textContent:'',style:{setProperty(){}},setAttribute(){},getBoundingClientRect(){return{width:this.textContent.length*7}},append(...nodes){this.children=nodes;for(const node of nodes){node.parentElement=this;elements.set(node.id,node)}}})};
- const context=vm.createContext({scheduleStudioSave(){},document,window:{},MutationObserver:class{observe(){}}});
+ const context=vm.createContext({scheduleStudioSave(){},document,window:{},MutationObserver:class{constructor(scan){document.scan=scan}observe(){}}});
  vm.runInContext(readFileSync('src/campaign_studio/static/motif/text-limits.js','utf8'),context);
  return{window:context.window,api:context.window.MotifTextLimits,document,input,elements,attributes:input.attributes,make,live,type:(value,field=input)=>{field.value=value;listener({target:field});}};
 }
@@ -162,4 +162,15 @@ test('a shared name is a hint and never prevents a save or masks the length limi
  assert.equal(h.api.guardFields(['new-name']),false);
  h.type('Summer',field);
  assert.equal(hint.hidden,true);
+});
+
+test('removing a dialog clears only its own live length warning',()=>{
+ const h=control(),name=h.make('rename-name');
+ name.isConnected=true;
+ h.type('x'.repeat(29),name);
+ h.document.scan();
+ assert.match(h.live[0].textContent,/29 of 25/);
+ name.isConnected=false;
+ h.document.scan();
+ assert.equal(h.live[0].textContent,'');
 });

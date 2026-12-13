@@ -47,6 +47,28 @@ function acknowledgePlanSources(before, result) {
   dirty = true;
   model.unplanned_draft = true;
 }
+// A plan can hold the save queue for several seconds. Acknowledge the
+// requested action immediately without disabling a change of destination.
+function showEstimateWait(estimate, target) {
+  for (const button of estimate.waitButtons || []) {
+    button.removeAttribute("data-estimate-wait");
+    button.removeAttribute("aria-busy");
+  }
+  estimate.waitButtons = [];
+  if (!target) return;
+  if (typeof target === "string") {
+    const action = { review: "studio", copy: "previous-copy" }[target];
+    const selector = `button[data-action="nav:${target}"]` +
+      (action ? `,button[data-pr-action="${action}"]` : "");
+    estimate.waitButtons = [...document.querySelectorAll(selector)];
+  } else {
+    estimate.waitButtons = [target];
+  }
+  for (const button of estimate.waitButtons) {
+    button.setAttribute("data-estimate-wait", "");
+    button.setAttribute("aria-busy", "true");
+  }
+}
 function currentPreparation() {
   return productionPreparation?.campaign === draft?.campaign_id &&
     (productionPreparation.status === "pending" || productionPreparation.basis === JSON.stringify(currentBriefValue()))

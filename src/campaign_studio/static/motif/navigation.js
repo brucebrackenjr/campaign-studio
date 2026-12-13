@@ -19,8 +19,7 @@ function retainHandoffView() {
   };
   history.replaceState({ ...history.state, handoff }, "", location.href);
 }
-function restoreHandoffView(id) {
-  const saved = history.state?.handoff;
+function restoreHandoffView(id, saved = history.state?.handoff) {
   if (saved?.campaign === id && saved.workspace === $('meta[name="campaign-workspace"]')?.content &&
       Array.isArray(saved.ids) && saved.ids.every(value => typeof value === "string"))
     setCustomSelection(saved.ids);
@@ -47,14 +46,20 @@ function traverseNavigation(index) {
     history.go(index - history.state.motifIndex);
   });
 }
-async function restoreNavigation(view) {
+async function restoreNavigation(view, handoff) {
   if (!view || !["library", "campaign", "production", "review", "handoff"].includes(view.page)) return false;
   if (draft?.campaign_id !== view.campaign && view.page !== "library") {
     if (studioWorkspace && !await leaveStudioWorkspace()) return false;
     if (draft && !await flushCurrentWork()) return false;
     if (typeof guardBrandNavigation === "function" && guardBrandNavigation({ kind: "history" })) return false;
-    await openCampaign(view.campaign, view.page);
-  } else await navigate(view.page);
+    // During save checks history.state is still the departing entry.
+    // Supply the destination explicitly before the new campaign renders.
+    await openCampaign(view.campaign, view.page, null, handoff);
+  } else if (!await navigate(view.page, handoff)) {
+    // Editor and gallery share a route. A failed save must keep the editor
+    // history entry even though its page and campaign match the destination.
+    return false;
+  }
   if (page !== view.page || (page !== "library" && draft?.campaign_id !== view.campaign)) return false;
   tab = view.tab; lang = view.lang;
   reviewTab = view.reviewTab; selected = [...view.selected]; formats = [...view.formats];
@@ -79,7 +84,7 @@ async function browserNavigation(event) {
   try {
     await traverseNavigation(navigationIndex);
     history.replaceState({ ...history.state, view: navigationView() }, "", location.href);
-    if (await restoreNavigation(target.view)) {
+    if (await restoreNavigation(target.view, target.handoff)) {
       const restored = target.studio && await restoreStudioNavigation(target.studio);
       await traverseNavigation(target.motifIndex);
       navigationIndex = target.motifIndex;

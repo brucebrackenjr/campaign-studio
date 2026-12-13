@@ -61,3 +61,24 @@
 .export-select input { width: 20px; height: 20px; margin: 0; accent-color: #34563b; }
 .export-select:has(input:disabled) { color: #68735e; cursor: default; }
 .export-select:focus-within { outline: 3px solid #df3c26; outline-offset: 2px; }
+
+/* Show which action will run when the pending Production estimate finishes.
+   Keep the label, button width, and keyboard focus in place. */
+button[data-estimate-wait] { position:relative; cursor:progress }
+button[data-estimate-wait]::before {
+  content:""; position:absolute; bottom:3px; left:10%; width:36%; height:3px;
+  border-radius:2px; background:currentColor; pointer-events:none;
+  animation:estimate-wait .75s ease-in-out infinite alternate;
+}
+@keyframes estimate-wait { to { transform:translateX(120%) } }
+@media(prefers-reduced-motion:reduce) {
+  button[data-estimate-wait]::before { animation:none; width:80% }
+}
+
+/* A disabled retry still carries the live download progress. */
+.modal-foot .delivery-progress-detail:empty { display:none }
+.modal-foot button:disabled[aria-busy="true"] { opacity:1; cursor:progress }
+.modal-foot:has(.delivery-progress-detail) { flex-wrap:wrap }
+.modal-foot .delivery-progress-detail { flex-basis:100%; margin:0 }
+.modal-foot > button.primary:only-child { margin-inline-start:auto }
+.modal-body .notice .grow { min-width:0; overflow-wrap:anywhere }

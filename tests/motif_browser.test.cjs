@@ -676,6 +676,7 @@ test("failed export retries the same captured composition and temporary job", as
 
 test("an export retry refused after another tab saves offers Refresh without resending the stale version", async () => {
   const h = harness();
+  h.context.sameDeliverySession = async () => true;
   h.context.model.manifest.metrics = { completed_images: 6 };
   h.context.damagedFiles = () => false;
   h.context.dialog = (title, body, actions) => title + body + actions;
@@ -754,7 +755,8 @@ test("a font-unavailable ZIP response offers the reinstall remedy and Close with
   assert.match(html,/>Close<\/button>/);
   assert.doesNotMatch(html,/retryExport|Retry failed images|Retry ZIP download|2 of 6|We couldn’t create/);
   assert.equal(JSON.stringify(h.context.model),before);
-  const closing = h.run("cancelExport()");
+  h.context.sameDeliverySession = async () => true;
+  const closing = h.run("cancelExport()"); await flush();
   assert.match(h.pending[0].url,/\/delivery\/cancel$/);
   h.pending.shift().resolve({status:"cancelled"});
   await closing;
@@ -1169,6 +1171,7 @@ test('export progress uses verified counts and reports continuing or retrying wi
  h.context.document.createElement=()=>({setAttribute(){},remove(){this.removed=true}});
  let progress={stage:'Creating finished images',completed:14,total:30,message:'There was a problem creating Lantern · Story · English. Continuing with the other images, then trying this one again.'};
  h.context.api=async()=>progress;h.context.button=button;
+ h.context.sameDeliverySession = async () => true;
  h.run('stopProgress=watchDeliveryProgress(C.id,"operation",button)');
  await h.timers.shift()();
  assert.equal(button.textContent,'Creating images: 14 of 30.');
@@ -1180,6 +1183,7 @@ test('export progress uses verified counts and reports continuing or retrying wi
 });
 test('changed campaign cancels the retained export and starts a new composition snapshot',async()=>{
  const h=harness();h.context.calls=[];
+ h.context.sameDeliverySession = async () => true;
  h.run(`exportRecovery={target:deliveryPath(),snapshot:'older',kind:'zip',allowPartial:false,operationId:'old-job'};
    api=async(path,body)=>calls.push({path,body});downloadZIP=async(partial,id)=>calls.push({partial,id});`);
  await h.run('retryExport()');
@@ -1377,6 +1381,7 @@ test("a different workspace never receives progress or cancellation for the orig
   const html = h.run("exportFailureModal()");
   assert.match(html, /The workspace changed/);
   assert.match(html, /Reopen the original workspace/);
+  assert.match(html, /Restart Motif with the original data folder/);
   assert.doesNotMatch(html, /retryExport/);
   await h.run("cancelExport()");
   assert.deepEqual(calls, []);
@@ -1392,6 +1397,7 @@ test("Cancel export dismisses an interrupted transfer while the server is still 
   assert.equal(h.context.modal, "");
   assert.equal(h.run("exportRecovery"), null);
   h.run('modal="export-failure";exportRecovery={operationId:"job",target:"/delivery",interrupted:true}');
+  h.context.sameDeliverySession = async () => true;
   h.context.api = async () => { throw Object.assign(Error("Local error"), {status: 500}); };
   await assert.rejects(h.run("cancelExport()"), /Local error/);
   assert.equal(h.context.modal, "export-failure");
@@ -1442,4 +1448,51 @@ test("an interrupted workspace check after rejection never probes a ZIP job", as
     await h.run('cancelExport()');
     assert.deepEqual(calls, []);
   }
+});
+
+test("an interrupted estimate gives local connection guidance and preserves explicit cancellation", async () => {
+  const h = zipHarness();
+  for (const message of ["Failed to fetch", "Load failed", "NetworkError when attempting to fetch resource."]) {
+    h.context.fetch = async () => { throw new TypeError(message); };
+    await assert.rejects(h.run('apiResponse("/plan", {})'), error =>
+      error.name === "TypeError" && error.message.includes("Check that Motif is running") && error.cause.message === message);
+  }
+  const cancelled = Object.assign(new Error("Stopped"), {name: "AbortError"});
+  h.context.fetch = async () => { throw cancelled; };
+  await assert.rejects(h.run('apiResponse("/plan", {})'), error => error === cancelled);
+});
+
+test("ZIP progress waits for the same live session and ignores a late check after completion", async () => {
+  for (const mode of ["same", "other", "renewed", "late", "offline"]) {
+    const h = harness(), calls = [];
+    let finish;
+    h.get('meta[name="campaign-token"]').content = "original";
+    h.context.readLocalSession = () => new Promise(resolve => { finish = resolve; });
+    h.context.api = async path => { calls.push(path); return {}; };
+    h.run('stopProgress=watchDeliveryProgress(C.id,"original-job",null)');
+    const pending = h.timers.shift()();
+    assert.deepEqual(calls, []);
+    if (mode === "late") h.run("stopProgress()");
+    finish(mode === "offline" ? null : {sameWorkspace: mode !== "other", token: mode === "renewed" ? "new" : "original"});
+    await pending;
+    assert.equal(calls.length, mode === "same" ? 1 : 0);
+    h.run("stopProgress()");
+  }
+});
+
+
+test("a workspace change after the first progress poll prevents further checks and cancellation there", async () => {
+  const h = harness(), calls = [];
+  h.context.api = async path => { calls.push(path); return {}; };
+  let original = true;
+  h.context.sameDeliverySession = async () => original;
+  h.run('stopProgress=watchDeliveryProgress(C.id,"old-job",null)');
+  await h.timers.shift()();
+  assert.equal(calls.length, 1);
+  original = false;
+  await h.timers.shift()();
+  h.run('stopProgress();modal="export-failure";exportRecovery={operationId:"old-job",target:"/delivery",interrupted:true}');
+  await h.run("cancelExport()");
+  assert.equal(calls.length, 1);
+  assert.equal(h.context.modal, "");
 });
