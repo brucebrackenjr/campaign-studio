@@ -27,22 +27,27 @@
   function missingImageContent() {
     return '<span class="pr-add-image-plus" aria-hidden="true">+</span><strong>Add image</strong>';
   }
+  function productButton(p, label, action, style = 'pr-small') {
+    const name = label.replace(/ ↗$/, '');
+    const accessible = p.name ? ` aria-label="${esc(name)} – ${esc(p.name)}"` : '';
+    return button(label, action, style, byId(p.id) + accessible);
+  }
   function productArtwork(p, active) {
     if(p.image) return visual(p.image, `${p.name} – product photo`);
     if(p.mode==='concept' || active) return `<div class="pr-concept-art"><span class="${active&&p.sourceLabel==='Generating image…'?'pr-source-wait':''}" aria-hidden="true">✳</span><strong>${esc(p.sourceLabel || 'Image will be generated.')}</strong></div>`;
-    return `<div class="pr-missing-art"><strong>Add product image</strong><div class="pr-missing-actions">${button('Select existing image','choose','pr-small',byId(p.id))}${button('Generate new image','choose-concept','pr-small',byId(p.id))}</div></div>`;
+    return `<div class="pr-missing-art"><strong>Add product image</strong><div class="pr-missing-actions">${productButton(p, 'Select existing image', 'choose')}${productButton(p, 'Generate new image', 'choose-concept')}</div></div>`;
   }
   function productCards(v) {
     return `<div class="pr-products" style="--pr-count:${Math.min(v.products.length,5)}">${v.products.map(p=>`<article class="pr-product-card">
       <div class="pr-product-photo">${productArtwork(p,v.mutationsBlocked)}</div>
-      <div class="pr-product-info"><div class="pr-card-facts">${!p.image&&!v.mutationsBlocked&&p.mode!=='concept'?`<span class="pr-source-label">${esc(p.sourceLabel||'Photo needed')}</span>`:''}${p.outputSummary?`<span class="pr-output-summary">${esc(p.outputSummary)}</span>`:''}</div><h2>${esc(p.name)}</h2><p>${esc(p.description)}</p><div class="pr-card-actions">${button('Edit product','edit','pr-small',byId(p.id))}${p.image?button('View photo ↗','source','pr-small pr-quiet',byId(p.id)):''}${p.regeneratable?button('Regenerate image','regenerate','pr-small pr-quiet',byId(p.id)):''}</div></div>
+      <div class="pr-product-info"><div class="pr-card-facts">${!p.image&&!v.mutationsBlocked&&p.mode!=='concept'?`<span class="pr-source-label">${esc(p.sourceLabel||'Photo needed')}</span>`:''}${p.outputSummary?`<span class="pr-output-summary">${esc(p.outputSummary)}</span>`:''}</div><h2>${esc(p.name)}</h2><p>${esc(p.description)}</p><div class="pr-card-actions">${productButton(p, 'Edit product', 'edit')}${p.image?productButton(p, 'View photo ↗', 'source', 'pr-small pr-quiet'):''}${p.regeneratable?productButton(p, 'Regenerate image', 'regenerate', 'pr-small pr-quiet'):''}</div></div>
     </article>`).join('')}</div>`;
   }
   function production(v) {
     const count=v.products.length,total=count*v.markets.length*3;
     const top=heading('Choose your campaign imagery.','','Use existing photos, or generate missing source images. Finished formats are created when you download.',`<div class="wf-sequence-actions">${button('← Copy & Rules','previous-copy','pr-small wf-previous')}${button('Next: Studio →','studio','pr-primary',v.savedCount?'':'disabled aria-describedby="wf-studio-availability"')}</div>`);
     if(!count) return top+`<section class="pr-empty"><div class="pr-eyebrow">START WITH A PRODUCT</div><h2>Bring the photo. Or bring the idea.</h2><p>Choose an existing image, or describe a new image to generate.</p>${button('Add your first product','add','pr-primary')}${formatSet()}<p id="wf-studio-availability" class="wf-studio-availability">Add a source image to open Studio.</p></section>`;
-    return top+`<div class="pr-workspace"><section class="pr-product-board" aria-label="Campaign products">${v.error?`<div class="pr-inline-error" role="alert"><div><strong>${esc(v.error.title)}</strong><p>${esc(v.error.detail)}</p></div>${button(v.error.actionLabel||'Edit product','edit','pr-small',byId(v.error.productId))}</div>`:''}${productCards(v)}</section>${productionSidebar(v)}</div>`;
+    return top+`<div class="pr-workspace"><section class="pr-product-board" aria-label="Campaign products">${v.error?`<div class="pr-inline-error" role="alert"><div><strong>${esc(v.error.title)}</strong><p>${esc(v.error.detail)}</p></div>${productButton(v.products.find(p => p.id === v.error.productId) || { id: v.error.productId }, v.error.actionLabel || 'Edit product', 'edit')}</div>`:''}${productCards(v)}</section>${productionSidebar(v)}</div>`;
   }
   function productionSidebar(v) {
     const panel=actionPanel(v),keyAlreadyVisible=/data-pr-action="(?:key|update-key)"/.test(panel);
@@ -66,7 +71,7 @@
     const missing=v.products.filter(p=>!p.image&&p.mode!=='concept'&&p.sourceLabel!=='Replace the unavailable photo');
     let content=credentialPanel(v);
     if(content) {} // A current credential problem owns the next action.
-    else if(missing.length) content=`<h2>Add product images.</h2><p>Select a photo, or choose to generate one.</p><ul class="pr-needed-products">${missing.map(p=>`<li><strong>${esc(p.name)}</strong>${button('Choose image','choose','pr-small',byId(p.id))}</li>`).join('')}</ul>`;
+    else if(missing.length) content=`<h2>Add product images.</h2><p>Select a photo, or choose to generate one.</p><ul class="pr-needed-products">${missing.map(p=>`<li><strong>${esc(p.name)}</strong>${productButton(p, 'Choose image', 'choose')}</li>`).join('')}</ul>`;
     else if(v.planState==='complete') content=`<h2>Your source images are saved.</h2><p>${v.savedCount} campaign preview${v.savedCount===1?'':'s'}.</p>${button('Open Studio →','studio','pr-primary pr-wide')}<p class="pr-operation-detail">The finished images are created when you download.</p>`;
     else if(v.planState==='error'&&v.planError?.proposal) content='';
     else if(v.planState==='error') content=`<h2>${v.planError?.proposal||v.planError?.fields?.length?'Check the campaign details.':'Couldn’t prepare the estimate.'}</h2>${!v.planError?.proposal?`<p>${esc(v.planError?.message||'Finish saving your changes before preparing this estimate.')}</p>`:''}${v.planError?.fields?.length?button('Edit these details','plan-input','pr-primary pr-wide'):v.planError?.proposal?'':button('Try again','review-plan','pr-primary pr-wide')}`;

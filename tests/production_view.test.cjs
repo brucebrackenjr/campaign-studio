@@ -90,6 +90,16 @@ test('reviewed missing concept means one source request, while the same board ow
   assert.doesNotMatch(html,/<table|To create|To update/);
 });
 
+test('Production identifies each product in button names and escapes user wording', () => {
+  const h = harness();
+  h.run(`draft.products[0].name='Lamp "North" & <Co>';model.plan_brief=copy(draft);model.source_urls={a:'image-a'}`);
+  const html = h.run('productionView(productionContext())');
+  assert.match(html, /aria-label="Edit product – Lamp &quot;North&quot; &amp; &lt;Co&gt;">Edit product</);
+  assert.match(html, /aria-label="View photo – Lamp &quot;North&quot; &amp; &lt;Co&gt;">View photo ↗</);
+  assert.match(html, /data-pr-id="c" aria-label="Edit product – Product c">Edit product</);
+  assert.doesNotMatch(html, /<Co>/);
+});
+
 test('a source-ready current campaign opens Production without a historical run', () => {
   const h=harness();
   h.run(readFileSync('src/campaign_studio/static/motif/presentation.js','utf8'));
@@ -246,7 +256,7 @@ test('blocking source and brand reasons retain their specific existing field rem
   const html=h.run('production()');
   assert.match(html,/Replace the unavailable photo/);
   assert.match(html,/Product photograph cannot be read\. Replace it\./);
-  assert.match(html,/data-action="planInput:0"[^>]*>Edit product/);
+  assert.match(html,/data-action="planInput:0" aria-label="Edit product – Product a">Edit product/);
   assert.match(html,/data-action="planInput:1"[^>]*>Open Campaign/);
   assert.doesNotMatch(html,/data-pr-action="start"/);
 });
@@ -254,8 +264,8 @@ test('blocking source and brand reasons retain their specific existing field rem
 test('missing photo exposes both exact choices and active work prevents either mutation', () => {
   const h=harness();h.run("draft.products[0].source.path='';model.plan_brief=copy(draft)");
   let html=h.run('productionView(productionContext())');
-  assert.match(html,/data-pr-action="choose" data-pr-id="a">Select existing image/);
-  assert.match(html,/data-pr-action="choose-concept" data-pr-id="a">Generate new image/);
+  assert.match(html,/data-pr-action="choose" data-pr-id="a" aria-label="Select existing image – Product a">Select existing image/);
+  assert.match(html,/data-pr-action="choose-concept" data-pr-id="a" aria-label="Generate new image – Product a">Generate new image/);
   h.run("model.run.state='running';operation={run_id:'run1',active:true}");
   html=h.run('productionView(productionContext())');
   assert.doesNotMatch(html,/data-pr-action="choose(?:-concept)?" data-pr-id=/);
@@ -302,7 +312,7 @@ test('selected generation stays selected while unspecified images offer both sta
   h.run("draft.products[0].source.path='';model.plan_brief=copy(draft)");
   html=h.run('productionView(productionContext())');
   const panel=html.match(/<aside class="pr-action-panel">[\s\S]*?<\/aside>/)[0];
-  assert.match(panel, /Add product images.*Product a.*Choose image/s);
+  assert.match(panel, /Add product images.*Product a.*aria-label="Choose image – Product a">Choose image/s);
   assert.doesNotMatch(panel, /Try again|Correct this input|schema|data-pr-action="start"/);
 });
 
@@ -437,7 +447,7 @@ test('regeneration action is limited to server-admitted generated sources and hi
  h.run("model.plan.generation_products=[];model.run.state='complete';model.composition_version='v1';model.regeneratable_products=['a'];model.source_urls={a:'old-a',b:'old-b'};model.manifest={outputs:[{id:'a/en-US/1x1',product_id:'a',url:'old-a'}]};");
  let html=h.run('productionView(productionContext())');
  assert.equal((html.match(/data-pr-action="regenerate"/g)||[]).length,1);
- assert.match(html,/data-pr-action="regenerate" data-pr-id="a"/);
+ assert.match(html,/data-pr-action="regenerate" data-pr-id="a" aria-label="Regenerate image – Product a"/);
  h.run("operation={run_id:'run1',active:true}");
  html=h.run('productionView(productionContext())');assert.doesNotMatch(html,/data-pr-action="regenerate"/);
 });

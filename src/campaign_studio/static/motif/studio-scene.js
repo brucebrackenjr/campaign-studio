@@ -554,7 +554,7 @@ class StudioScene {
           if (staleRead && (this.queue.state().pending || this.queue.busy())) {
             // This tab may already have committed the edit. Save recovery
             // owns the next action until the server confirms its receipt.
-            this.status("");
+            this.status("Preview out of date.");
           } else if (staleRead && !updating) {
             this.queue.conflict(error);
           } else {

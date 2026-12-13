@@ -165,8 +165,15 @@ function paintStudioSave(state) {
   }
   if (state.phase === "conflict") {
     owner.scene?.status("");
-    for (const target of owner.root.querySelectorAll?.("[data-ws-target]") || [])
+    for (const target of owner.root.querySelectorAll?.("[data-ws-target]") || []) {
       target.disabled = true;
+      // A failed thumbnail may predate the conflict. Its tooltip and
+      // accessible description must agree with the now disabled button.
+      if (target.dataset.wsTarget === "format" && target.title) {
+        target.title = "Preview unavailable.";
+        target.setAttribute("aria-description", target.title);
+      }
+    }
     for (const selector of ["#text-status", "#frame-status", "[data-lg-status]"]) {
       const previewStatus = owner.root.querySelector(selector);
       if (previewStatus) previewStatus.textContent = "";

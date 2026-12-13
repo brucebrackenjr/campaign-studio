@@ -251,7 +251,7 @@ function planInputErrors(findings = model?.plan?.findings || []) {
     const text = [finding.evidence, finding.remedy].filter(Boolean).join(" ");
     if (seen.has(text)) return "";
     seen.add(text);
-    return `<div class="pr-input-issue"><strong>${esc(product?.name || "Campaign details")}</strong><p>${esc(text)}</p>${btn(product ? "Edit product" : "Open Campaign", field ? `planInput:${index}` : "nav:campaign", "pr-button pr-small")}</div>`;
+    return `<div class="pr-input-issue"><strong>${esc(product?.name || "Campaign details")}</strong><p>${esc(text)}</p>${btn(product ? "Edit product" : "Open Campaign", field ? `planInput:${index}` : "nav:campaign", "pr-button pr-small", product ? `aria-label="Edit product – ${esc(product.name)}"` : "")}</div>`;
   }).join("");
   return items ? `<section class="pr-input-issues" role="status">${items}</section>` : "";
 }

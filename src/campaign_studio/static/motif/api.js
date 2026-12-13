@@ -387,11 +387,14 @@ async function openCampaign(id, target = null, gallery = null, handoff = null, a
   render();
   const context = model.project?.authored.ui_context;
   if (brandLink) {
-    ($('#brief-root [data-bf-action="upload-logo"]') || $("#bf-tab-brand"))?.focus();
+    const logo = $('#brief-root [data-bf-action="upload-logo"]') || $("#bf-tab-brand");
+    logo?.focus({ preventScroll: true });
+    logo?.scrollIntoView({ block: "center" });
   } else if (photoLink) {
-    const edit = Array.from(document.querySelectorAll('[data-pr-action="edit"]'))
+    const edit = Array.from(document.querySelectorAll('.pr-product-card [data-pr-action="edit"]'))
       .find(el => "#product-" + encodeURIComponent(el.dataset.prId) === attachment);
-    edit?.focus();
+    edit?.focus({ preventScroll: true });
+    edit?.scrollIntoView({ block: "center" });
   } else {
     await reopenProjectEditor(savedGallery && context ? { ...context, language: savedGallery.lang } : context);
   }

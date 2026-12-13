@@ -296,3 +296,19 @@ test("Refresh takes over keyboard focus from an obsolete preview retry",()=>{
   assert.equal(doc.activeElement,recovery.querySelector('button'));
   assert.equal(doc.activeElement.textContent,'Refresh');
 });
+
+test("a stale tab never directs the user to select a disabled format", () => {
+  const {h,paint}=studioRetry();
+  const failed=node("button"), available=node("button"), market=node("select");
+  failed.dataset.wsTarget = available.dataset.wsTarget = "format";
+  market.dataset.wsTarget = "market";
+  failed.title="Preview could not be updated. Select this format to retry.";
+  failed.setAttribute("aria-description",failed.title);
+  h.context.studioWorkspace.root.querySelectorAll=()=>[failed,available,market];
+  paint("conflict");
+  assert.ok([failed,available,market].every(control=>control.disabled));
+  assert.equal(failed.title,"Preview unavailable.");
+  assert.equal(failed["aria-description"],failed.title);
+  assert.equal(available.title,undefined);
+  assert.equal(market.title,undefined);
+});

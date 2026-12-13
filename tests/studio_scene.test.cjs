@@ -1277,6 +1277,7 @@ test("an unresolved receipt owns the recovery message and retries before new lay
   await preview;
   assert.equal(phases.at(-1).phase, "error");
   assert.ok(!messages.some(m => m.message.includes("another tab") || m.retry));
+  assert.equal(messages.at(-1).message, "Preview out of date.");
   scene.state.pendingTextReset = true;
   const retry = scene.queue.flush(); await tick();
   assert.deepEqual(requests[2].request, requests[0].request);

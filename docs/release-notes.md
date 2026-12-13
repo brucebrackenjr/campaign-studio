@@ -1,6 +1,7 @@
 # Motif v0.4.2 – Studio and campaign refinements
 
-- If another tab has changed the campaign and Studio cannot load the image, **Refresh** opens the latest version. If you open a missing attachment in its own tab, Motif links you back to Brand for a logo or the affected product in Production for a photo.
+- If another tab has changed the campaign and Studio cannot load the image, **Refresh** opens the latest version. If you open a missing attachment in its own tab, Motif links you back to Brand for a logo or the affected product in Production for a photo. The keyboard focus stays in view, and Production buttons identify the product for screen readers.
+- While Studio waits for confirmation of a save, it flags an outdated preview. A disabled thumbnail no longer suggests clicking it to retry.
 - When Production finishes, Studio checks for changes from other tabs before updating the canvas. A delayed save reply can no longer pair an older edit with a newer version. After **Retry preview** succeeds, pressing Enter again leaves the text layout intact.
 - Refresh Studio to return to the same gallery page, filters, and comparison. All Products and All Images share previews across all three formats. Visible previews load in reading order.
 - Selection labels move clear of adjacent text and logos when space allows. Editing handles remain available even when a label cannot fit.
