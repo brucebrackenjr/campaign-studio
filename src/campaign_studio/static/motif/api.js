@@ -381,6 +381,16 @@ async function openCampaign(id, target = null, gallery = null, handoff = null, a
   const superseded = () => opening !== campaignOpening || studioWorkspace !== editor ||
     model?.value?.campaign_id !== previous?.value?.campaign_id ||
     (previous?.value?.campaign_id === id && model !== previous);
+  const notice = editor?.root?.querySelector(".ws-notice");
+  if (notice?.classList.contains("is-opening")) clearToast();
+  const destination = notice && saved.find(item => item.id === id)?.name;
+  const message = destination ? `Opening ${destination}…` : "Opening campaign…";
+  const delay = notice && setTimeout(() => {
+    if (superseded()) return;
+    clearToast();
+    notice.classList.add("is-opening");
+    notice.textContent = message;
+  }, 300);
   let result;
   try {
     result = await readCampaignForOpen(id);
@@ -390,7 +400,14 @@ async function openCampaign(id, target = null, gallery = null, handoff = null, a
       await refreshCatalog();
       if (page === "library") render();
     }
+    if (destination) error.message = `Couldn’t open ${destination}. ${error.message}`;
     throw error;
+  } finally {
+    clearTimeout(delay);
+    if (notice && opening === campaignOpening && notice.textContent === message) {
+      notice.classList.remove("is-opening");
+      notice.textContent = "";
+    }
   }
   if (superseded()) return;
   // A failed read must leave the original canvas mounted. Check again for

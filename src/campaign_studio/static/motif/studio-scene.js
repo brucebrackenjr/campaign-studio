@@ -613,6 +613,10 @@ class StudioScene {
         }
         const saving = this.queue?.currentSave?.();
         if (!saving) {
+          if (this.departure) {
+            this.departure.preview = true;
+            return;
+          }
           // Both Leave and Stay prevent beforeunload. A trusted control click
           // or edit resumes the same queue as the gallery. Back resumes it too.
           const resume = typeof MotifVisuals !== "undefined" && MotifVisuals.pendingResume;

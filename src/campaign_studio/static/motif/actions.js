@@ -176,9 +176,13 @@ function chooseEditorFormat({ product, format, replacement = false, canApply, is
 }
 let toastTimer;
 function toast(message) {
-  clearTimeout(toastTimer);
-  $("#toast").textContent = message;
-  $("#toast").classList.add("show");
+  clearToast();
+  const inline = studioWorkspace?.root?.querySelector(".ws-notice");
+  if (inline) inline.textContent = message;
+  else {
+    $("#toast").textContent = message;
+    $("#toast").classList.add("show");
+  }
   toastTimer = setTimeout(clearToast, 7000);
 }
 async function saveCampaignName() {
@@ -211,6 +215,11 @@ function creationFeedback(message) {
 }
 function clearToast() {
   clearTimeout(toastTimer);
+  const inline = studioWorkspace?.root?.querySelector(".ws-notice");
+  if (inline) {
+    inline.textContent = "";
+    inline.classList.remove("is-opening");
+  }
   const status = $("#toast");
   status.classList.remove("show");
   status.textContent = "";

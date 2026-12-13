@@ -48,6 +48,7 @@ function harness() {
             this.removed = true;
           },
           add() {},
+          contains() { return false; },
         },
         textContent: "",
         childNodes: [],
@@ -103,7 +104,7 @@ function harness() {
   run(readFileSync("src/campaign_studio/static/motif/storage.js", "utf8"));
   run(readFileSync("src/campaign_studio/static/motif/actions.js", "utf8"));
   run("projectQueue={isDirty:()=>dirty};ensureProductionPlan=()=>{};");
-  run("realCloseModal = closeModal");
+  run("realCloseModal = closeModal; realToast = toast");
   context.pending = pending;
   context.notices = notices;
   run(
@@ -795,11 +796,28 @@ test("opening stops on a repeated conflict or any unrelated failure", async () =
   }
 });
 
+test("Studio messages leave the format controls clear and expire with the normal notice", () => {
+  const h = harness();
+  const inline = h.get(".ws-notice"), global = h.get("#toast");
+  h.context.studioWorkspace = { root: { querySelector: h.get } };
+  h.run("realToast('Try again')");
+  assert.equal(inline.textContent, "Try again");
+  assert.equal(global.textContent, "");
+  h.timers.at(-1)();
+  assert.equal(inline.textContent, "");
+  h.context.studioWorkspace = null;
+  h.run("realToast('Workbench message')");
+  assert.equal(global.textContent, "Workbench message");
+  h.run("clearToast()");
+  assert.equal(global.textContent, "");
+});
+
 test("a failed campaign switch keeps the current Studio tool until a clean handoff", async () => {
   const other = "62220994-1d32-5713-80d2-ac0b6ff0baf3";
   for (const outcome of ["failed", "blocked", "success", "replaced"]) {
-    const h = harness(), editor = {}, original = h.run("model");
+    const h = harness(), editor = { root: { querySelector: h.get } }, original = h.run("model");
     h.context.studioWorkspace = editor;
+    h.run(`saved = [{id:'${other}',name:'Autumn Winds'}]`);
     let closed = 0, attempts = 0;
     h.context.closeModal = () => { if (h.context.studioWorkspace) closed++; };
     h.context.leaveStudioWorkspace = async () => {
@@ -811,17 +829,22 @@ test("a failed campaign switch keeps the current Studio tool until a clean hando
     const opening = h.run(`openCampaign('${other}', 'production')`);
     assert.equal(closed, 0);
     assert.equal(attempts, 0);
+    const notice = h.get(".ws-notice");
+    assert.equal(notice.textContent, "");
+    h.timers.at(-1)();
+    assert.equal(notice.textContent, "Opening Autumn Winds…");
     h.pending.shift().resolve(campaign("other", other));
     await flush();
     const pending = h.pending.shift();
     if (outcome === "failed") {
       pending.reject(Object.assign(Error("Unavailable"), {status:503}));
-      await assert.rejects(opening, /Unavailable/);
+      await assert.rejects(opening, /Couldn’t open Autumn Winds. Unavailable/);
     } else {
       if (outcome === "replaced") h.context.studioWorkspace = {};
       pending.resolve({run_id:"other",active:false});
       await opening;
     }
+    assert.equal(notice.textContent, "");
     assert.equal(attempts, ["success", "blocked"].includes(outcome) ? 1 : 0);
     assert.equal(h.run("model") === original, outcome !== "success");
     assert.equal(h.context.studioWorkspace === editor, ["failed", "blocked"].includes(outcome));

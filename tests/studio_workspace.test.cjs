@@ -228,6 +228,21 @@ test('source-backed invalid layout keeps every repair tool and format reachable;
   assert.equal(f.run('studioTextAvailable()'),false);
 });
 
+test('a rejected departure resumes the preview only on the retained scene', async () => {
+  for (const retained of [true, false]) {
+    const f = fixture(), owner = f.run('studioWorkspace');
+    let previews = 0;
+    const scene = owner.scene = { current: () => retained, schedulePreview: () => previews++ };
+    f.context.flushStudioSave = async () => {
+      scene.departure.preview = true;
+      return false;
+    };
+    assert.equal(await f.run('leaveStudioWorkspace()'), false);
+    assert.equal(scene.departure, null);
+    assert.equal(previews, retained ? 1 : 0);
+  }
+});
+
 test('leaving Studio refreshes layout findings once without another save and rejects obsolete reads or newer typing',async()=>{
  for(const scenario of ['current','newer typing','newer model','newer owner','different version']){
   const f=fixture(),owner=f.run('studioWorkspace'),pending=[];let adopted=0;

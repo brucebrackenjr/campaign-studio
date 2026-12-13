@@ -24,6 +24,8 @@ JavaScript tests use Node’s built-in runner without npm dependencies. Provider
 
 ## Version 0.4.2 checks
 
+In a 980 × 690 browser window, open a product in Studio and choose Text. Check that all three format buttons fit and respond along their lower edges. Slow the next campaign switch, confirm the destination appears, and edit the current headline. Check the edit after switching back. If the switch fails, click the message and verify that the selected format stays put. Then click another format and verify it opens.
+
 - Reset the Winter sleigh blanket in both languages, including Landscape. Inspect the headline and call to action against the sky, trees, and fence in Studio and in the PNGs. Resize Studio in each browser and check the Spanish Orchard label, adjacent text, and handles.
 - Hold a rename response long enough to see **Saving campaign name…**. Save a newer edit in another tab and confirm the older tab shows a single conflict message.
 - Delay the Workbench refresh after an import and immediately edit a product. Check malformed JSON, a duplicate name, credit on a replacement photo, and the logo filename after refresh. Remove the logo and refresh again.

@@ -144,6 +144,19 @@ test("uncertain retry keeps the exact description request and sends newer CTA on
   assert.equal(scene.queue.dirty(), false);
 });
 
+test("a departing editor defers the background preview without blocking layout reads", async (t) => {
+  const { scene, timers } = harness(t);
+  let reads = 0;
+  scene.refresh = () => { reads++; };
+  scene.departure = {};
+  scene.schedulePreview();
+  await timers.get(scene.previewTimer)();
+  assert.equal(reads, 0);
+  assert.equal(scene.departure.preview, true);
+  scene.refresh();
+  assert.equal(reads, 1);
+});
+
 test("a stale-version refusal pauses saves without dropping cross-tool input", async (t) => {
   const { scene, requests, phases, timers } = harness(t);
   scene.state.framing.zoom = 1.3;

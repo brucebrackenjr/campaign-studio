@@ -64,7 +64,29 @@
 .ws-safety input{accent-color:#d83f2b;width:16px;height:16px}
 @media(max-height:820px){.ws-workspace{padding-top:12px;padding-bottom:16px;grid-template-rows:62px minmax(0,1fr);gap:12px}.ws-controls-heading{padding:10px 14px 8px}.ws-control-body{padding:10px 14px}.ws-field{margin-bottom:9px}.ws-control-rule{margin:14px 0}.ws-field textarea{min-height:62px}.ws-controls-heading h2{font-size:27px}.ws-control-footer{padding:10px 12px}.ws-center{grid-template-rows:minmax(0,1fr) 72px;gap:10px}.ws-thumb{width:48px;height:48px}}
 @media(max-width:1380px){.ws-layout{grid-template-columns:146px minmax(0,1fr) 280px;gap:16px}.ws-tools button{padding:12px 8px}.ws-formats button{min-width:130px;padding:7px 10px}.ws-formats button[aria-pressed=true]{padding:6px 9px}}
-@media(max-width:1100px){.ws-workspace{overflow:auto;height:auto;min-height:calc(100dvh - 64px)}.ws-layout{grid-template-columns:126px minmax(400px,1fr) 270px;min-height:560px}.ws-heading-actions{gap:5px}}
+@media(max-width:1100px){
+  .ws-workspace{padding-inline:16px}
+  .ws-layout{grid-template-columns:126px minmax(0,1fr) 270px;gap:12px}
+  .ws-heading-actions{gap:5px}
+  .ws-formats{gap:8px}
+  .ws-formats button{min-width:0;gap:6px;padding:6px 8px}
+  .ws-formats button[aria-pressed=true]{padding:5px 7px}
+  .ws-thumb{width:42px;height:42px}
+}
+@media(max-width:900px){
+  .ws-workspace{padding-inline:12px}
+  .ws-layout{grid-template-columns:110px minmax(0,1fr) 252px;gap:10px}
+  .ws-heading{gap:10px}
+  .ws-heading h1{font-size:29px}
+  .ws-tools button{padding-inline:5px;gap:6px}
+  .ws-formats{gap:6px}
+  .ws-formats button{gap:4px;padding:5px 4px}
+  .ws-formats button[aria-pressed=true]{padding:4px 3px}
+  .ws-thumb{width:32px;height:32px}
+}
+@media(max-width:900px),(max-height:700px){.ws-tools small{display:none}}
+@media(max-width:779px){.ws-workspace{height:auto;min-width:780px}.ws-layout{min-height:500px}}
+@media(min-width:780px){.ws-workspace{overflow:auto}.ws-layout{min-height:310px}}
 
 .ws-range input:not(:disabled){appearance:none;-webkit-appearance:none;height:6px;border:0;background:#dfe8d6;border-radius:10px}
 .ws-range input:not(:disabled)::-webkit-slider-thumb{appearance:none;-webkit-appearance:none;width:16px;height:16px;border:0;border-radius:50%;background:#d83f2b;cursor:grab}

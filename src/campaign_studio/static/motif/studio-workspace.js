@@ -558,7 +558,22 @@ async function studioApplied(data, accept) {
 async function leaveStudioWorkspace({ keepEntry = false } = {}) {
   const owner = studioWorkspace;
   if (!owner) return true;
-  if (!await resolveStudioChanges()) return false;
+  const scene = owner.scene;
+  // A flush may invalidate a preview. Avoid starting a replacement for
+  // a departing canvas, but resume it if saving or leaving is interrupted.
+  const departure = {};
+  if (scene) scene.departure = departure;
+  try {
+    if (!await resolveStudioChanges()) return false;
+    return await finishStudioDeparture(owner, keepEntry);
+  } finally {
+    if (scene && scene.departure === departure) {
+      scene.departure = null;
+      if (departure.preview && scene.current()) scene.schedulePreview();
+    }
+  }
+}
+async function finishStudioDeparture(owner, keepEntry) {
   // Metadata acknowledgements intentionally skip source checks and layout planning.
   // Refresh that read-only projection once before showing the gallery or Handoff.
   const previous = model;

@@ -232,10 +232,26 @@
 .ws-workspace .ws-progress > span:has(~ span:not(:empty)),
 .ws-workspace .ws-progress:has([data-resume-preview]:not([hidden])) > span,
 .ws-workspace .ws-paused:has([data-resume-preview][hidden]) { display: none; }
+/* Keep Studio notices in the header, clear of every editable layer and format. */
+.ws-workspace .ws-notice:empty { display: none; }
+.ws-workspace .ws-notice {
+  flex: 0 1 auto; min-width: 0; max-width: 40%; padding: 8px 12px;
+  color: #832d1a; background: #fff1eb; border-left: 3px solid #b33921;
+  font-size: 13px; line-height: 1.35; font-weight: 600; overflow-wrap: anywhere;
+}
+.ws-workspace .ws-notice.is-opening { color: #30482a; background: #edf1e4; border-color: #56734e; }
+.ws-workspace:has(.ws-notice:not(:empty)) {
+  grid-template-rows: minmax(68px,auto) minmax(0,1fr);
+}
+@media(max-height:820px) {
+  .ws-workspace:has(.ws-notice:not(:empty)) { grid-template-rows: minmax(62px,auto) minmax(0,1fr); }
+}
+.ws-heading:has(.ws-notice:not(:empty)) > div:first-child { min-width: 0; overflow-wrap: anywhere; }
+.ws-heading:has(.ws-notice:not(:empty)) .ws-heading-actions { flex: none; }
 .opening-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
 .ws-workspace .ws-progress:has([data-resume-preview]:not([hidden])) { padding-top: 0; }
 .ws-workspace .ws-paused { color: #814415; line-height: 1.25; }
-.ws-workspace .ws-paused span { display: block; }
+.ws-workspace .ws-paused span { display: block; margin-block: 3px; }
 .ws-workspace [data-resume-preview] {
   color: #1c6256; background: transparent; border: 0; padding: 4px 6px; margin-right: -6px;
   line-height: 1.2; text-decoration: underline;
