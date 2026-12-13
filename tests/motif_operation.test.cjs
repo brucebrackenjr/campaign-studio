@@ -114,6 +114,31 @@ function harness() {
   return { run, use, pending, timers, notices, get, handlers, context };
 }
 
+test("Escape leaves the layered Logo tool while nested and fallback dialogs own their keys", () => {
+  const h = harness();
+  h.run('modal = "logo"');
+  let dialog = null, exits = 0;
+  h.context.document.querySelector = selector => selector === "#overlay [role=dialog]" ? dialog : h.get(selector);
+  h.context.cancelStudioTool = () => { exits++; };
+  const escape = () => {
+    let prevented = false;
+    h.handlers.keydown({key: "Escape", preventDefault() { prevented = true; }});
+    return prevented;
+  };
+  assert.equal(escape(), false);
+  h.context.studioWorkspace = {scene: null};
+  assert.equal(escape(), false);
+  h.context.studioWorkspace.scene = {};
+  h.context.localDialog = {};
+  assert.equal(escape(), false);
+  h.context.localDialog = null;
+  dialog = {};
+  assert.equal(escape(), false);
+  dialog = null;
+  assert.equal(escape(), true);
+  assert.equal(exits, 1);
+});
+
 test("Compare editor actions bind their own pane without changing the language or other pane", async () => {
   const h = harness();
   h.context.opened = [];

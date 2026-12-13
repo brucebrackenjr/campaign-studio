@@ -33,6 +33,41 @@ test('all logo attachment entry points share labels and disabled state during up
   }
 });
 
+test("a loaded logo preview survives a Firefox decode interruption only for the current image", async () => {
+  const { context } = harness();
+  const url = "/preview.png", src = "http://localhost/preview.png";
+  for (const phase of ["current", "retired", "replaced", "stale", "loading", "empty", "broken"]) {
+    let attempts = 0;
+    const image = {
+      complete: phase !== "loading", naturalWidth: phase === "empty" ? 0 : 1920,
+      src, currentSrc: phase === "stale" ? src + "?old" : src,
+      getAttribute: () => phase === "replaced" ? "/other.png" : url,
+      async decode() {
+        if (++attempts === 1 || phase === "broken") throw Error("Invalid image request.");
+      },
+    };
+    const decoded = context.decodeLogoDisplay(image, url, () => phase !== "retired");
+    if (phase === "current") await decoded;
+    else await assert.rejects(decoded, /Invalid image request/);
+    assert.equal(attempts, ["current", "broken"].includes(phase) ? 2 : 1, phase);
+  }
+});
+
+test("a compact fallback logo stays above the headline with separate 26px grips", () => {
+  const context = vm.createContext({});
+  for (const name of ["direct-manipulation", "logo-controls"])
+    vm.runInContext(readFileSync("src/campaign_studio/static/motif/" + name + ".js", "utf8"), context);
+  const { embeddedLogoFrame } = context.MotifLogo.geometry;
+  for (const width of [344, 364, 384, 498, 728]) {
+    const canvas = { width, height: width * 9 / 16 };
+    const rect = { left: width * .055, top: canvas.height * .03, width: width * .17, height: width * 218 / 1920 };
+    const frame = embeddedLogoFrame(rect, canvas);
+    assert.ok(frame.top + frame.height < 259 / 1920 * width);
+    assert.ok(frame.height - 12 >= 27 && frame.width >= 64);
+  }
+  assert.equal(embeddedLogoFrame({ left: 10, top: 8, width: 6, height: 4 }, { width: 384, height: 216 }).height, 64);
+});
+
 test("small-logo selection expands screen controls without changing artwork or resize anchors", () => {
   const context=vm.createContext({});
   vm.runInContext(readFileSync('src/campaign_studio/static/motif/direct-manipulation.js','utf8'),context);

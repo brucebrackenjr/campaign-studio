@@ -1091,7 +1091,12 @@ document.addEventListener("pointerdown", () => {
   $("#overlay.tab-navigation")?.classList.remove("tab-navigation");
 }, true);
 document.addEventListener("keydown", (event) => {
-  if (modal === "logo" || localDialog) return;
+  if (localDialog) return;
+  // The fallback logo dialog handles its own keys. The layered tool shares
+  // Studio’s Escape action once the canvas has finished canceling a drag.
+  if (modal === "logo" && (
+    event.key !== "Escape" || !studioWorkspace?.scene || $("#overlay [role=dialog]")
+  )) return;
   if (
     ["Enter", " "].includes(event.key) &&
     event.target.matches('[role="button"][data-action]')

@@ -258,6 +258,18 @@ p > #campaign-open-notice { padding-inline: 8px; line-height: inherit; font-size
 }
 /* Keep keyboard focus visible even when Reset ends at the panel edge. */
 .ws-workspace [data-scene-action="reset-text"]:focus-visible { outline-offset: -4px; }
+/* Fit the attached logo and its reset action in the fallback controls. */
+@media (max-height: 840px), (max-width: 900px) {
+  .ws-workspace.mf-logo-modal .ws-controls-heading { padding-block: 6px; }
+  .ws-workspace.mf-logo-modal .ws-control-body { padding: 7px 10px; gap: 6px; }
+  .ws-workspace.mf-logo-modal .ws-reset-control { padding-top: 0; }
+  .ws-workspace.mf-logo-modal .mf-logo-tools { gap: 6px; }
+  .ws-workspace .mf-logo-tools .mf-logo-asset { padding: 7px; gap: 4px; }
+  .ws-workspace .mf-logo-tools .mf-logo-asset-art { height: 40px; padding: 6px; }
+  .ws-workspace .mf-logo-tools .mf-logo-instructions h3 { margin: 0; font-size: 12px; }
+  .ws-workspace .mf-logo-tools .mf-logo-key-row { margin-top: 4px; line-height: 1.25; }
+  .ws-workspace .mf-logo-tools .mf-logo-instructions > .small { margin-top: 4px; }
+}
 /* Compact the Text controls before allowing the panel to scroll.
    Keep two lines for copy, full-size swatches, and a visible Reset. */
 @media(max-height:750px), (max-width:900px) {
@@ -358,12 +370,42 @@ p > #campaign-open-notice { padding-inline: 8px; line-height: inherit; font-size
   box-shadow: none;
 }
 
+/* The CTA can have less than 2px of empty space above its first
+   painted row. Straddle the border without moving its corner grips. */
+.ws-workspace:has([data-ws-format="16:9"][aria-pressed="true"]):has([data-scene-block="cta"][aria-pressed="true"])
+  :is(.ws-scene-output, #text-output) .mf-direct-selection { outline-offset: -1px; }
+
+/* A logo can end less than 2px above the headline. Keep the outline
+   and the visible grips within its vertical span. Move the buttons with
+   their grips, leaving at least 27px between the two 26px targets. */
+.ws-workspace :is(.ws-scene-output[data-mode="logo"] .mf-direct-selection, .mf-logo-selection) {
+  outline-offset: -2px;
+  box-shadow: none;
+}
+.ws-workspace :is(.ws-scene-output[data-mode="logo"] .mf-direct-selection, .mf-logo-selection):focus-visible {
+  outline-color: #174d40;
+  box-shadow: none;
+}
+.ws-workspace :is(.ws-scene-output[data-mode="logo"] .mf-direct-handle, .mf-logo-handle):is(.nw,.ne) {
+  top: clamp(0px, 50% - 13.5px, 6px);
+}
+.ws-workspace :is(.ws-scene-output[data-mode="logo"] .mf-direct-handle, .mf-logo-handle):is(.sw,.se) {
+  top: calc(100% - clamp(0px, 50% - 13.5px, 6px));
+}
+.ws-workspace.mf-logo-modal .mf-logo-selection.is-top-edge .mf-logo-selection-label {
+  bottom: auto; top: 0; left: calc(100% + 7px);
+}
+.ws-workspace .mf-logo-selection.is-top-edge.is-right-edge .mf-logo-selection-label {
+  left: auto; right: calc(100% + 7px);
+}
+.ws-workspace .mf-logo-selection.is-top-edge.is-wide .mf-logo-selection-label { visibility: hidden; }
+
 /* Show keyboard focus on the visible grip, inside the padded hit target. */
-.ws-workspace :is(.ws-scene-output, #text-output) .mf-direct-handle:focus-visible {
+.ws-workspace :is(.ws-scene-output .mf-direct-handle, #text-output .mf-direct-handle, .mf-logo-handle):focus-visible {
   outline: none;
   background: transparent;
 }
-.ws-workspace :is(.ws-scene-output, #text-output) .mf-direct-handle:focus-visible::after {
+.ws-workspace :is(.ws-scene-output .mf-direct-handle, #text-output .mf-direct-handle, .mf-logo-handle):focus-visible::after {
   background: #fff;
   border-color: #fff;
   outline: 2px solid #174d40;
