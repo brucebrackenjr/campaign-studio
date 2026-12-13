@@ -51,8 +51,18 @@ const MotifVisuals = (() => {
     updateAdvice?.();
     if (check.again) checkGallery?.();
   }
-  window.addEventListener?.("focus", () => checkGallery?.());
-  window.addEventListener?.("online", () => checkGallery?.());
+  // A render, focus, and reconnect can all describe one visit in the same turn.
+  let scheduled = false;
+  function scheduleGalleryCheck() {
+    if (scheduled || !checkGallery) return;
+    scheduled = true;
+    Promise.resolve().then(() => {
+      scheduled = false;
+      checkGallery?.();
+    });
+  }
+  window.addEventListener?.("focus", scheduleGalleryCheck);
+  window.addEventListener?.("online", scheduleGalleryCheck);
   const staleHint = "This campaign changed. Reload the page to see the latest previews.";
   const limit = 48 * 1024 * 1024;
   function fontKey(product, market, ratio, wording) {
@@ -157,8 +167,16 @@ const MotifVisuals = (() => {
   // before resuming work on a retained page, including keyboard activation.
   function resumeAfterPrompt(event) {
     if (!pendingUnload?.defaultPrevented || !event.isTrusted) return;
-    if (event.type === "input" || event.target?.closest?.("button, a[href], [role=button]"))
+    if (event.type !== "input" && !event.target?.closest?.("button, a[href], [role=button]")) return;
+    // Capture sees the trusted action before the field or button handles it.
+    // Let that edit supersede an older preview before restarting reads.
+    const prompt = pendingUnload;
+    setTimeout(() => {
+      if (pendingUnload !== prompt) return;
       resume();
+      // The control may already have mounted a fully cached gallery.
+      checkGallery?.();
+    }, 0);
   }
   for (const type of ["input", "click"])
     window.addEventListener?.(type, resumeAfterPrompt, { capture: true, passive: true });
@@ -286,7 +304,7 @@ const MotifVisuals = (() => {
         scope.querySelector(missing + "[title]")
           ? "Some previews couldn’t load. Reopen this view to retry."
           : gallery && identity && identity === uncheckedSnapshot
-            ? "Motif couldn’t check for changes. Reopen this view to check again." : "";
+            ? "Motif couldn’t check for changes. It will check again when you return or reconnect." : "";
       if (advice.textContent !== message) advice.textContent = message;
       if (live && live.textContent !== message &&
           (message || !scope.querySelector("img[data-visual-url]:not([src])")))
@@ -297,9 +315,7 @@ const MotifVisuals = (() => {
     if (gallery && identity) {
       const campaign = C.id, version = model.composition_version || model.version;
       checkGallery = () => checkVersion(identity, campaign, version);
-      const mounted = checkGallery;
-      // Combine synchronous renders without holding up image decoding.
-      Promise.resolve().then(() => { if (mounted === checkGallery) mounted(); });
+      scheduleGalleryCheck();
     }
     if (staleSnapshot || uncheckedSnapshot || advice?.textContent || live?.textContent) syncAdvice();
     for (const placeholder of $$("img[data-visual-url]", root)) {
@@ -322,7 +338,7 @@ const MotifVisuals = (() => {
         for (const attribute of [...node.attributes])
           if (attribute.name !== "src") node.removeAttribute(attribute.name);
         for (const attribute of [...placeholder.attributes])
-          if (!["src", "title", "data-preview-stale"].includes(attribute.name))
+          if (!["src", "title", "data-preview-stale", "aria-describedby"].includes(attribute.name))
             node.setAttribute(attribute.name, attribute.value);
         node.dataset.visualMounted = "true";
         nodeKeys.set(node, entry.id);
@@ -350,8 +366,10 @@ const MotifVisuals = (() => {
           .catch((error) => {
             if (placeholder.isConnected && placeholder.dataset.visualUrl === url &&
                 (!productionPhoto.test(url) || key(url) === entry.id)) {
-              if (error instanceof StalePreview && identity === snapshot() && identity === staleSnapshot)
+              if (error instanceof StalePreview && identity === snapshot() && identity === staleSnapshot) {
                 placeholder.dataset.previewStale = "true";
+                if (live) placeholder.setAttribute?.("aria-describedby", "preview-status");
+              }
               placeholder.title = placeholder.dataset.previewStale
                 ? staleHint : "Preview unavailable. Reopen this view to retry.";
               updateAdvice?.();

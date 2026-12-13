@@ -77,12 +77,15 @@ test('Brand preview renders current fields without waiting for or forcing Campai
 });
 
 test('typing during an active preview coalesces the newest fields and ignores the old response', async () => {
-  const h=harness();previewView(h);h.publishSaveState({phase:'saving'});
+  const h=harness();previewView(h);
   h.c.saveProject=()=>assert.fail('a preview cannot start another save');
   h.run("changeBriefField(briefHost,'message','First');flushBriefPreview(briefHost)");
   await h.waitForRequests(1);
+  h.publishSaveState({phase:'saving'});
   h.run("changeBriefField(briefHost,'message','Latest');flushBriefPreview(briefHost);model.version='v3';refreshBriefFlow()");
-  await respondPreview(h,h.pending[0]);await h.waitForRequests(2);
+  await respondPreview(h,h.pending[0]);
+  h.publishSaveState({phase:'saved'});
+  await h.waitForRequests(2);
   assert.equal(h.pending[1].body.version,'v3');
   assert.equal(h.pending[1].body.brief.markets['en-US'].copy.message,'Latest');
   await respondPreview(h,h.pending[1]);await h.run('briefHost.flight');
@@ -919,7 +922,8 @@ test('a confirmed Campaign replacement waits for its own save receipt before ret
  let review=h.run('confirmCampaignCopyChanges()');h.run('finishCampaignCopy(false)');await review;
  h.run('changeBriefField(briefHost,"message","Campaign replacement")');
  review=h.run('confirmCampaignCopyChanges()');h.run('finishCampaignCopy(true)');await review;
- h.publishSaveState({phase:'saving'});h.run('flushBriefPreview(briefHost)');await h.waitForRequests(1);
+ h.run('flushBriefPreview(briefHost)');await h.waitForRequests(1);
+ h.publishSaveState({phase:'saving'});
  const flight=h.run('briefHost.flight');
  h.pending[0].reject(Object.assign(Error('The brief changed'),{status:409,code:'stale_brief'}));
  await new Promise(resolve=>setImmediate(resolve));
@@ -934,8 +938,10 @@ test('a confirmed Campaign replacement waits for its own save receipt before ret
 
 test('an expired preview waits for a pending save failure without adopting an external version',async()=>{
  for(const phase of ['conflict','error']) {
-  const h=harness();previewView(h);h.publishSaveState({phase:'saving'});
-  h.run('flushBriefPreview(briefHost)');await h.waitForRequests(1);const flight=h.run('briefHost.flight');
+  const h=harness();previewView(h);
+  h.run('flushBriefPreview(briefHost)');await h.waitForRequests(1);
+  h.publishSaveState({phase:'saving'});
+  const flight=h.run('briefHost.flight');
   h.pending[0].reject(Object.assign(Error('The brief changed'),{status:409,code:'stale_brief'}));
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(h.pending.length,1);
@@ -1309,9 +1315,9 @@ test('a stale Campaign preview waits for the matching save receipt without offer
 
 test('a genuine conflicting save never asks the user to retry the same stale preview', async () => {
   const h = harness(), view = previewView(h);
-  h.publishSaveState({phase:'saving'});
   h.run('flushBriefPreview(briefHost)');
   await h.waitForRequests(1);
+  h.publishSaveState({phase:'saving'});
   const flight=h.run('briefHost.flight');
   h.pending[0].reject(Object.assign(Error('Changed'), {status:409,code:'stale_brief'}));
   h.publishSaveState({phase:'conflict',problem:{phase:'conflict'}});
@@ -1427,4 +1433,67 @@ test('blocked removal explains itself while a Campaign preview is still loading'
   assert.equal(h.pending.length, 1);
   assert.equal(h.run('briefHost.vm.preview.phase'), 'ready');
   assert.match(h.run('briefHost.vm.paletteMessage'), /Choose a different default/);
+});
+
+test('a queued save retires the first receipt before the Campaign preview starts', async () => {
+  const h = harness();
+  previewView(h);
+  const subscribe = h.c.subscribeSaveState;
+  const waiting = new EventEmitter();
+  h.c.subscribeSaveState = fn => { waiting.emit('waiting'); return subscribe(fn); };
+  let subscribed = once(waiting, 'waiting');
+  h.publishSaveState({phase:'saving'});
+  h.run("changeBriefField(briefHost,'brandName','Latest');flushBriefPreview(briefHost)");
+  const flight = h.run('briefHost.flight');
+  await subscribed;
+  assert.equal(h.pending.length, 0);
+  subscribed = once(waiting, 'waiting');
+  h.c.model.version = 'v2';
+  h.publishSaveState({phase:'dirty'});
+  h.publishSaveState({phase:'saving'});
+  await subscribed;
+  assert.equal(h.pending.length, 0);
+  h.c.model.version = 'v3';
+  h.publishSaveState({phase:'saved'});
+  await h.waitForRequests(1);
+  assert.equal(h.pending[0].body.version, 'v3');
+  assert.equal(h.pending[0].body.brief.brand.name, 'Latest');
+  await respondPreview(h, h.pending[0]);
+  await flight;
+  assert.equal(h.pending.length, 1);
+});
+
+test('a click outside the palette clears a blocked removal even without a focus change', async () => {
+  const h = harness();
+  const listeners = new Map();
+  const main = {
+    addEventListener(type, fn) { if (!listeners.has(type)) listeners.set(type, fn); },
+    removeEventListener(type, fn) { if (listeners.get(type) === fn) listeners.delete(type); },
+  };
+  h.c.root = {closest: selector => selector === 'main' ? main : null,
+    addEventListener(){}, removeEventListener(){}};
+  h.c.$ = () => h.c.root;
+  h.run("draft.brand.palette.push('#123456');MotifBriefFlow.mount=()=>({render(){},destroy(){},showPaletteHint(){}});mountBriefFlow()");
+  h.c.$ = () => ({focus(){},scrollIntoView(){}});
+  await h.run("briefAction(briefHost,'remove-color:0')");
+  listeners.get('click')({target:{closest:()=>true}});
+  assert.match(h.run('briefHost.vm.paletteMessage'), /different default/);
+  listeners.get('click')({target:{closest:()=>false}});
+  assert.equal(h.run('briefHost.vm.paletteMessage'), '');
+  h.run('destroyBriefFlow()');
+  assert.equal(listeners.has('click'), false);
+});
+
+test("moving through unedited palette fields keeps the blocked removal message and does not save", async () => {
+  const h = harness();
+  let writes = 0;
+  h.c.markDirty = () => { writes++; };
+  h.run("draft.brand.palette.push('#123456')");
+  await h.run("briefAction(briefHost,'remove-color:0')");
+  h.run("changeBriefField(briefHost,'palette-0','#FFFFFF',{commit:true})");
+  assert.match(h.run('briefHost.vm.paletteMessage'), /different default/);
+  assert.equal(writes, 0);
+  h.run("changeBriefField(briefHost,'palette-1','#112233')");
+  assert.equal(h.run('briefHost.vm.paletteMessage'), '');
+  assert.equal(writes, 1);
 });

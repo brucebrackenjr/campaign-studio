@@ -167,6 +167,7 @@ function destroyBriefFlow() {
   briefHost.saveView?.destroy();
   briefHost.root?.removeEventListener("focusout", briefHost.copyBlur);
   briefHost.root?.removeEventListener("focusin", briefHost.paletteFocus);
+  briefHost.paletteScope?.removeEventListener("click", briefHost.paletteFocus, true);
   briefHost.view.destroy();
   briefHost = null;
 }
@@ -185,6 +186,9 @@ function mountBriefFlow() {
     clearPaletteNotice(context);
   };
   context.root.addEventListener("focusin", context.paletteFocus);
+  // WebKit can activate a preview control without moving focus to it.
+  context.paletteScope = context.root.closest?.("main") || context.root;
+  context.paletteScope.addEventListener("click", context.paletteFocus, true);
   context.view = MotifBriefFlow.mount(context.root, {
     onField: (key, value, meta) => changeBriefField(context, key, value, meta),
     onAction: action => briefAction(context, action).catch(error => toast(error.message)),
@@ -245,13 +249,7 @@ function refreshBriefFlow(context = briefHost, { factsOnly = false } = {}) {
   renderBriefModel(context);
   if (!briefPreviewPaused() && ["brand", "copy"].includes(tab) && (context.vm.preview.phase === "pending" ||
       (tab === "brand" && currentBriefValue().brand.logo_path && !context.vm.logo)))
-    context.timer = setTimeout(async () => {
-      // A save already in flight can retire the version we would read.
-      // Don't wait for the typing delay or start a save just for a preview.
-      const generation = context.generation;
-      if (getSaveState()?.phase === "saving") await waitForBriefSaveReceipt(context);
-      if (generation === context.generation) flushBriefPreview(context);
-    }, 120);
+    context.timer = setTimeout(() => flushBriefPreview(context), 120);
 }
 async function refreshBriefSources(version, savedBrief) {
   const owner = model, authored = draft;
@@ -383,14 +381,16 @@ async function requestBriefPreview(context, request) {
   for (;;) {
     body = { ...request.body, version: model.version };
     expected = await briefRequestDigest(body);
-    // A digest or a delayed save can finish during navigation. WebKit rejects
-    // new fetches from the departing page, even when the error is caught.
-    const resume = window.MotifVisuals?.pendingResume;
-    if (resume) {
-      await resume;
-      if (current() && body.version !== model.version) continue;
+    // A save can start during hashing, and one receipt can immediately
+    // start another write. Never wait for typing or start a save here.
+    while (current()) {
+      const resume = window.MotifVisuals?.pendingResume;
+      if (resume) await resume;
+      else if (getSaveState()?.phase === "saving") await waitForBriefSaveReceipt(context);
+      else break;
     }
     if (!current()) throw Error("Superseded preview");
+    if (body.version !== model.version) continue;
     try {
       result = await api(`/api/motif/campaigns/${encodeURIComponent(context.owner)}/brief-preview`, body);
       break;
@@ -640,6 +640,9 @@ function changeBriefField(context, key, value, { commit = false } = {}) {
   }
   if (key === "previewProduct") { context.productId = value; refreshBriefFlow(context); return; }
   const raw = currentBriefValue(), normalize = MotifBriefFlow.normalizeHex;
+  // Tabbing between unchanged swatches should preserve the reason removal was blocked.
+  if (commit && context.paletteMessage && key.startsWith("palette-") &&
+      value === raw.brand.palette[Number(key.slice(8))] && (normalize(value) || value) === value) return;
   context.paletteMessage = "";
   context.paletteTarget = null;
   if (key === "defaultColor") {

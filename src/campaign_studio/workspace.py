@@ -386,6 +386,34 @@ class Workspace:
     def plan(self, campaign_id: str) -> Plan:
         return self.current_composition(campaign_id)["plan"]
 
+    def attached_image(self, campaign_id: str, product_id: str | None = None) -> str | None:
+        """Read only the active logo or supplied scene for an attachment preview."""
+        from campaign_studio.cleanup import require_campaign_available
+        from campaign_studio.composition_migration import migrate_current
+        from campaign_studio.storage import StorageError
+
+        require_campaign_available(self.storage, campaign_id)
+        document = migrate_current(self.state, campaign_id)
+        if not document:
+            return None
+        brief = document["authored"]["brief"]
+        if product_id is None:
+            reference = brief.get("brand", {}).get("logo_path")
+        else:
+            matches = [p for p in brief.get("products", []) if p.get("id") == product_id]
+            if len(matches) != 1:
+                return None
+            source = matches[0].get("source") or {}
+            if source.get("role") != "finished_scene":
+                return None
+            reference = source.get("path")
+        if not reference:
+            return None
+        try:
+            return self.storage.project(campaign_id).require(reference)
+        except StorageError:
+            return None
+
     def retained_product_source(
         self, campaign_id: str, product_id: str, *, verify_bytes=True
     ) -> dict | None:

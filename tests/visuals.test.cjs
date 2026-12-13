@@ -262,7 +262,12 @@ test("no timer resumes a slow unload, but staying and interacting resumes the qu
   context.window.click({ type: "click", isTrusted: true });
   context.window.input({ type: "input", isTrusted: false });
   assert.equal(requests.length, 0);
+  // The trusted edit, rather than elapsed time, authorizes resumption.
+  let afterEdit;
+  context.setTimeout = fn => { afterEdit = fn; };
   context.window.input({ type: "input", isTrusted: true });
+  assert.equal(requests.length, 0);
+  afterEdit();
   await queued.ready;
   assert.equal(requests.length, 1);
   context.window.pagehide();
@@ -475,6 +480,9 @@ test("a warm gallery checks only the saved marker and ignores checks for an old 
   await new Promise(resolve => setImmediate(resolve));
   assert.ok(!advice.textContent);
   context.window.focus();
+  context.window.online();
+  context.window.focus();
+  await Promise.resolve();
   reads[2].finish("v3");
   await new Promise(resolve => setImmediate(resolve));
   assert.match(advice.textContent, /Reload the page/);
@@ -540,10 +548,80 @@ test("a missing marker leaves cached tiles unverified until the next check", asy
   visuals.mount(root);
   await new Promise(resolve => setImmediate(resolve));
   assert.match(advice.textContent, /couldn’t check for changes/);
+  assert.match(advice.textContent, /reconnect/);
   assert.equal(live.textContent, advice.textContent);
   context.fetch = async () => ({ ok: true, json: async () => ({ version: "v1" }) });
   context.window.online();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(advice.textContent, "");
   assert.equal(live.textContent, "");
+});
+
+test("resuming after a canceled reload cannot release a later navigation", async () => {
+  const { visuals, context } = cache();
+  let afterEdit;
+  context.setTimeout = fn => { afterEdit = fn; };
+  context.window.beforeunload({ defaultPrevented: true });
+  const paused = visuals.pendingResume;
+  context.window.input({ type: "input", isTrusted: true });
+  context.window.beforeunload({ defaultPrevented: true });
+  afterEdit();
+  assert.equal(visuals.pendingResume, paused);
+  context.window.pageshow();
+  await paused;
+});
+
+test("a cached gallery opened by the first click after a canceled reload checks the version once", async () => {
+  const { visuals, context } = cache();
+  const advice = {}, live = {};
+  const root = { querySelector: s => s === ".pr-preview-advice" ? advice : null };
+  let checks = 0;
+  Object.assign(context, {
+    page: "review", reviewTab: "all", document: { getElementById: () => live }, $$: () => [],
+    studioWorkspace: null, MARKET: { en: "en-US" }, lang: "en",
+    fetch: async () => { checks++; return { ok: true, json: async () => ({ version: "v2" }) }; },
+  });
+  context.model.version = "v1";
+  context.window.beforeunload({ defaultPrevented: true });
+  const resumed = visuals.pendingResume;
+  context.window.click({ type: "click", isTrusted: true, target: { closest: () => true } });
+  visuals.mount(root);
+  await resumed;
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(checks, 1);
+  assert.match(advice.textContent, /Reload the page/);
+  assert.equal(live.textContent, advice.textContent);
+});
+
+test("synchronous gallery focus events share a check, while a later focus checks again", async () => {
+  const {visuals, context} = cache();
+  const reads = [], advice = {};
+  const root = {querySelector: s => s === ".pr-preview-advice" ? advice : null};
+  Object.assign(context, {
+    page: "review", reviewTab: "all", document: {getElementById: () => null}, $$: () => [],
+    studioWorkspace: null, MARKET: {en: "en-US"}, lang: "en",
+    fetch: () => new Promise(resolve => reads.push(() =>
+      resolve({ok: true, json: async () => ({version: "v1"})}))),
+  });
+  context.model.version = "v1";
+  visuals.mount(root);
+  await Promise.resolve();
+  reads[0]();
+  await new Promise(resolve => setImmediate(resolve));
+  context.window.focus();
+  context.window.focus();
+  context.window.online();
+  await Promise.resolve();
+  reads[1]();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(reads.length, 2);
+  context.window.focus();
+  await Promise.resolve();
+  assert.equal(reads.length, 3);
+  context.window.focus();
+  await Promise.resolve();
+  reads[2]();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(reads.length, 4);
+  reads[3]();
 });

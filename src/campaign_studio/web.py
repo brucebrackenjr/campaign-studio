@@ -24,9 +24,11 @@ from campaign_studio.exporting import delivery_paths, public_manifest, require_e
 from campaign_studio.handoff import DeliveryAction, Handoff, MetadataAction, PackageAction
 from campaign_studio.imaging import (
     FontProblem,
+    ImageProblem,
     crop_box,
     load_image,
     require_font,
+    require_visible_logo,
     save_srgb,
     text_blocks,
 )
@@ -359,14 +361,22 @@ def routes() -> APIRouter:
     @router.get("/campaigns/{campaign_id}/logo")
     async def logo_image(request: Request, campaign_id: CampaignID):
         workspace = services(request)
-        try:
-            plan = workspace.plan(campaign_id)
-        except ValidationError as error:
-            raise ActionError("logo", "No logo is selected yet.", 404) from error
-        asset = plan.assets.get("logo")
-        if not asset:
-            raise ActionError("logo", "No logo is selected yet.", 404)
-        return FileResponse(workspace.storage.path(asset.reference))
+
+        def read_logo():
+            # Inspect the actual attachment, independent of unfinished copy or colors.
+            reference = workspace.attached_image(campaign_id)
+            if not reference:
+                raise ActionError("logo", "No logo is selected yet.", 404)
+            try:
+                payload = workspace.storage.path(reference).read_bytes()
+                image, kind = load_image(io.BytesIO(payload))
+                with image:
+                    require_visible_logo(image)
+            except (StorageError, OSError, ImageProblem) as error:
+                raise ActionError("logo", "The selected logo is unavailable.", 404) from error
+            return Response(payload, media_type="image/png" if kind == "PNG" else "image/jpeg")
+
+        return await asyncio.to_thread(read_logo)
 
     @router.post("/api/uploads")
     async def upload(request: Request):
@@ -1192,16 +1202,21 @@ def routes() -> APIRouter:
             prepared = source and source["role"] == "prepared_product"
         else:
             try:
-                current = workspace.preview_composition(campaign_id)
-            except ValidationError as error:
-                raise ActionError(
-                    "missing_source", "This product has no available source preview.", 404
-                ) from error
-            plan = current["plan"]
-            asset = current["sources"].get(product_id)
-            reference = asset.reference if asset else None
-            product = next((p for p in plan.brief.products if p.id == product_id), None)
-            prepared = product and product.source.role == "prepared_product"
+                current = await asyncio.to_thread(workspace.preview_composition, campaign_id)
+            except ValidationError:
+                # An incomplete draft can still show the original supplied photograph.
+                # Generated and prepared scenes still need a verified composition.
+                reference = await asyncio.to_thread(
+                    workspace.attached_image, campaign_id, product_id
+                )
+                prepared = False
+            else:
+                asset = current["sources"].get(product_id)
+                reference = asset.reference if asset else None
+                product = next(
+                    (p for p in current["plan"].brief.products if p.id == product_id), None
+                )
+                prepared = product and product.source.role == "prepared_product"
         if reference is None:
             raise ActionError(
                 "missing_source", "This product has no available source preview.", 404
@@ -1211,7 +1226,12 @@ def routes() -> APIRouter:
             raise ActionError("format", "Choose a supported format.", 404)
 
         def render():
-            image, _ = load_image(workspace.storage.path(reference))
+            try:
+                image, _ = load_image(workspace.storage.path(reference))
+            except (StorageError, OSError, ImageProblem) as error:
+                raise ActionError(
+                    "missing_source", "This product has no available source preview.", 404
+                ) from error
             if not prepared:
                 image = image.crop(crop_box(image.size, selected))
             image.thumbnail((480, 480))

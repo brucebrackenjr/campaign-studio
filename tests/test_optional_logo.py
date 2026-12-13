@@ -229,3 +229,92 @@ def test_official_bundled_inputs_install_sources_without_rendering_finished_imag
             assert current["logo_issue"] is None
             assert not any(f["rule"] == "logo_presence" for f in current["manifest"]["findings"])
             assert not list(app.state.workspace.storage.root.rglob("Outputs"))
+
+
+def test_unfinished_palette_keeps_logo_and_supplied_photo_available(unbranded):
+    client, ws, url, brief = unbranded
+    cid = brief.campaign_id
+    logo = f"/campaigns/{cid}/logo"
+    photo = f"/campaigns/{cid}/sources/product-1/1x1"
+    assert client.get(logo).status_code == 404
+    original = ws.storage.path(brief.brand.logo_path).read_bytes()
+    value = brief.model_dump(mode="json")
+    value["brand"]["palette"].append("")
+    version = uuid4().hex
+    write(
+        ws.storage, cid, {"authored": {"brief": value}, "version": version, "composition_schema": 1}
+    )
+    with pytest.raises(ValidationError):
+        ws.current_composition(cid)
+    assert client.get(logo).content == original
+    response = client.get(photo)
+    assert response.status_code == 200 and response.headers["content-type"] == "image/png"
+    assert client.get(f"/campaigns/{cid}/sources/other/1x1").status_code == 404
+    stored = client.get(url + "/authored").json()
+    assert stored["version"] == version
+    assert stored["authored"]["brief"]["brand"]["palette"][-1] == ""
+    assert ws.storage.path(brief.brand.logo_path).read_bytes() == original
+
+
+def test_attachment_previews_require_owned_images_even_in_an_unfinished_draft(unbranded):
+    client, ws, _, brief = unbranded
+    cid = brief.campaign_id
+    _, other = write_sample(ws.storage, 3, True)
+    value = brief.model_dump(mode="json")
+    value["brand"]["palette"].append("")
+    value["brand"]["logo_path"] = other.brand.logo_path
+    value["products"][0]["source"]["path"] = other.products[0].source.path
+    write(
+        ws.storage,
+        cid,
+        {"authored": {"brief": value}, "version": uuid4().hex, "composition_schema": 1},
+    )
+    logo = f"/campaigns/{cid}/logo"
+    assert client.get(logo).status_code == 404
+    assert client.get(f"/campaigns/{cid}/sources/product-1/1x1").status_code == 404
+    value["brand"]["logo_path"] = brief.brand.logo_path
+    write(
+        ws.storage,
+        cid,
+        {"authored": {"brief": value}, "version": uuid4().hex, "composition_schema": 1},
+    )
+    ws.storage.path(brief.brand.logo_path).write_bytes(b"damaged")
+    assert client.get(logo).status_code == 404
+
+
+def test_unfinished_draft_only_previews_its_active_supplied_scene(unbranded):
+    client, ws, _, brief = unbranded
+    cid = brief.campaign_id
+    photo = f"/campaigns/{cid}/sources/product-1/1x1"
+    value = brief.model_dump(mode="json")
+    value["brand"]["palette"].append("")
+    product = value["products"][0]
+
+    def persist():
+        version = uuid4().hex
+        write(
+            ws.storage,
+            cid,
+            {"authored": {"brief": value}, "version": version, "composition_schema": 1},
+        )
+        return version
+
+    version = persist()
+    assert client.get(photo).status_code == 200
+    paths = export_urls({"value": value, "version": version})
+    response = client.post(paths["zip"], json=paths["body"])
+    assert response.status_code == 422
+    value["products"] = []
+    value["brand"]["logo_path"] = ""
+    persist()
+    assert client.get(photo).status_code == 404
+    assert client.get(f"/campaigns/{cid}/logo").status_code == 404
+    value["products"] = [product]
+    for role in ("concept", "prepared_product"):
+        product["source"]["role"] = role
+        persist()
+        assert client.get(photo).status_code == 404
+    product["source"]["role"] = "finished_scene"
+    persist()
+    ws.storage.path(product["source"]["path"]).write_bytes(b"damaged")
+    assert client.get(photo).status_code == 404

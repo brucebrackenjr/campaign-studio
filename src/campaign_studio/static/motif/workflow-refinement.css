@@ -100,7 +100,7 @@ img[data-visual-url]:not([src]) { opacity:0 }
 
 /* The old version cannot supply a missing tile. A new view alone will not help. */
 :where(div, span, button):has(> img[data-visual-url]:not([src])[data-preview-stale])::after {
-  content:"Reload page";
+  content:"Preview outdated";
 }
 
 /* Show which action will run when the pending Production estimate finishes.
