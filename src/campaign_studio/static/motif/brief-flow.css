@@ -469,6 +469,15 @@
   border-radius: 4px;
   cursor: pointer;
 }
+.bf-color-control input[data-bf-empty] {
+  background: linear-gradient(135deg, white 47%, #b53822 48% 52%, white 53%);
+}
+.bf-color-control input[data-bf-empty]::-webkit-color-swatch {
+  background: transparent !important;
+}
+.bf-color-control input[data-bf-empty]::-moz-color-swatch {
+  background: transparent !important;
+}
 .bf-color-control input[type="text"] {
   width: 100%;
   min-width: 0;

@@ -111,7 +111,10 @@ function briefViewModel(context) {
     preview = { phase: "source", kind: "source", url: assetURL(selected.source.path, selected.id),
       alt: selected.name + " – product photo", note: "Add a headline in Copy & Rules to preview the layout." };
   }
+  const textProblem = window.MotifTextLimits?.authoredIssue?.({ brief: value });
+  if (textProblem) preview = { phase: "invalid", message: textProblem };
   return {
+    textProblem,
     id: value.campaign_id, name: value.name, tab, language: MARKET[lang],
     ratio: context.ratio, productId: context.productId, brandName: value.brand.name,
     audience: value.audience, direction: value.creative_direction,
@@ -182,12 +185,12 @@ function mountBriefFlow() {
   context.root.addEventListener("focusout", context.copyBlur);
   context.paletteFocus = event => {
     if (context.rendering || !context.paletteMessage ||
-        event.target.closest('.bf-palette, .bf-palette-head, .bf-palette + [role="status"]')) return;
+        event.target.closest?.('.bf-palette, .bf-palette-head, .bf-palette + [role="status"]')) return;
     clearPaletteNotice(context);
   };
   context.root.addEventListener("focusin", context.paletteFocus);
   // WebKit can activate a preview control without moving focus to it.
-  context.paletteScope = context.root.closest?.("main") || context.root;
+  context.paletteScope = context.root.ownerDocument || context.root;
   context.paletteScope.addEventListener("click", context.paletteFocus, true);
   context.view = MotifBriefFlow.mount(context.root, {
     onField: (key, value, meta) => changeBriefField(context, key, value, meta),
@@ -247,8 +250,7 @@ function refreshBriefFlow(context = briefHost, { factsOnly = false } = {}) {
   clearTimeout(context.timer);
   context.vm = next;
   renderBriefModel(context);
-  if (!briefPreviewPaused() && ["brand", "copy"].includes(tab) && (context.vm.preview.phase === "pending" ||
-      (tab === "brand" && currentBriefValue().brand.logo_path && !context.vm.logo)))
+  if (!briefPreviewPaused() && ["brand", "copy"].includes(tab) && needsBriefPreview(context.vm))
     context.timer = setTimeout(() => flushBriefPreview(context), 120);
 }
 async function refreshBriefSources(version, savedBrief) {
@@ -278,17 +280,21 @@ async function refreshBriefSources(version, savedBrief) {
     // retry it. The next normal refresh can obtain the server-owned facts.
   }
 }
+function needsBriefPreview(vm) {
+  return !vm.textProblem && (vm.preview.phase === "pending" ||
+    (vm.tab === "brand" && vm.hasLogo && !vm.logo));
+}
 function flushBriefPreview(context) {
   if (!ownsBrief(context) || briefPreviewPaused()) return;
   if (briefPreviewFlight) { context.queued = true; return; }
-  if (context.vm.preview.phase !== "pending" && !(tab === "brand" && currentBriefValue().brand.logo_path && !context.vm.logo)) return;
+  if (!needsBriefPreview(context.vm)) return;
   clearTimeout(context.timer);
   let identity;
   const flight = (async () => {
     // Preview the current fields immediately. The autosave queue keeps its own
     // debounce; temporary pixels do not need a preceding database write.
     if (!ownsBrief(context) || briefPreviewPaused() || !["brand", "copy"].includes(tab)) return;
-    if (context.vm.preview.phase !== "pending" && !(tab === "brand" && currentBriefValue().brand.logo_path && !context.vm.logo)) return;
+    if (!needsBriefPreview(context.vm)) return;
     clearTimeout(context.timer);
     context.queued = false;
     const body = briefPreviewBody(context);

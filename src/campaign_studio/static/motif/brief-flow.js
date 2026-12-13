@@ -42,7 +42,9 @@
     { defaultAction = false, compact = false } = {},
   ) {
     const normalized = normalizeHex(value);
-    return `<div class="bf-color-control"><input type="color" value="${normalized || "#FFFFFF"}" data-bf-picker="${esc(key)}" aria-label="Choose ${esc(label)}"><input type="text" id="bf-${esc(key)}" data-bf-field="${esc(key)}" value="${esc(value)}" aria-label="${esc(label)} hex value" maxlength="24" spellcheck="false" autocapitalize="characters" aria-invalid="${!normalized}">${defaultAction ? button("Use color", "use-default", "bf-small") : ""}</div>`;
+    const unfinished = compact && !normalized;
+    const help = unfinished ? ` aria-describedby="bf-${esc(key)}-help"` : "";
+    return `<div class="bf-color-control">${unfinished ? `<span hidden id="bf-${esc(key)}-help">Enter six hex digits, choose a color, or remove this entry.</span>` : ""}<input type="color"${unfinished ? " data-bf-empty" : ""} value="${normalized || "#FFFFFF"}" data-bf-picker="${esc(key)}" aria-label="Choose ${esc(label)}"><input type="text" id="bf-${esc(key)}" data-bf-field="${esc(key)}" value="${esc(value)}" aria-label="${esc(label)} hex value" maxlength="24" spellcheck="false" autocapitalize="characters" aria-invalid="${!normalized}"${help}>${defaultAction ? button("Use color", "use-default", "bf-small") : ""}</div>`;
   }
   function campaign(v) {
     return `<div class="bf-layout"><section class="bf-panel"><h2>The brief</h2><div class="bf-pair">${field("Campaign name", "campaignName", v.name)}${field("Brand name", "brandName", v.brandName)}${field("Who is this for?", "audience", v.audience, { area: true })}${field("What should the photography feel like?", "direction", v.direction, { area: true })}${field("Copy origin", "copyOrigin", v.copyOrigin)}${field("Copy usage rights", "copyRights", v.copyRights, { hint: "Record only rights that are known." })}</div></section><aside class="bf-panel"><div class="bf-kicker">THE DELIVERABLES</div><div class="bf-stat">${v.products.length * v.markets.length * 3} <small>planned images</small></div><p class="bf-hint">Every selected product and market gets all three formats.</p><div class="bf-rule"></div><h3>Markets</h3><div class="bf-language-facts">${v.markets.map((m) => `<span class="bf-chip">✓ ${languages[m]}</span>`).join("")}</div><div class="bf-rule"></div><div class="bf-deliverables">${[
@@ -71,7 +73,7 @@
   }
   function preview(v) {
     const p = v.products.find((p) => p.id === v.productId);
-    return `<aside class="bf-preview ${v.preview?.note ? "bf-preview-noted" : ""}" aria-label="Product Preview"><div class="bf-preview-label"><strong>Product Preview</strong>${v.tab === "brand" ? marketSelect(v) : `<span>${languages[v.language]}</span>`}</div><div class="bf-preview-target"><select data-bf-field="previewProduct" aria-label="Preview product">${v.products.map((p) => `<option value="${esc(p.id)}" ${p.id === v.productId ? "selected" : ""}>${esc(p.name)}</option>`).join("") || '<option value="">No product selected</option>'}</select><div class="bf-formats" role="group" aria-label="Preview format">${["1:1", "9:16", "16:9"].map((r) => `<button type="button" data-bf-action="format:${r}" aria-label="Preview ${r}" aria-pressed="${v.ratio === r}">${r}</button>`).join("")}</div></div><div class="bf-contrast-space" data-measure="${esc(contrastAdvice(["message", "cta"]))}"><div class="bf-contrast-hint" role="status" data-bf-contrast>${previewContrast(v.preview)}</div></div><div class="bf-preview-stage" data-bf-preview-stage>${previewStage(v.preview)}</div><div class="bf-preview-caption" data-bf-preview-caption>${previewCaption(v)}</div>${v.tab === "brand" && v.customPreviewColors ? `<p class="bf-hint">This image uses custom text colors. ${button("Use default for this image", "use-preview-default", "bf-small bf-quiet")}</p>` : ""}</aside>`;
+    return `<aside class="bf-preview ${v.preview?.note ? "bf-preview-noted" : ""}" aria-label="Product Preview"><div class="bf-preview-label"><strong>Product Preview</strong>${v.tab === "brand" ? marketSelect(v) : `<span>${languages[v.language]}</span>`}</div><div class="bf-preview-target"><select data-bf-field="previewProduct" aria-label="Preview product">${v.products.map((p) => `<option value="${esc(p.id)}" ${p.id === v.productId ? "selected" : ""}>${esc(p.name)}</option>`).join("") || '<option value="">No product selected</option>'}</select><div class="bf-formats" role="group" aria-label="Preview format">${["1:1", "9:16", "16:9"].map((r) => `<button type="button" data-bf-action="format:${r}" aria-label="Preview ${r}" aria-pressed="${v.ratio === r}">${r}</button>`).join("")}</div></div><div class="bf-contrast-space" data-measure="${esc(contrastAdvice(["message", "cta"]))}"><div class="bf-contrast-hint" role="status" data-bf-contrast>${previewContrast(v.preview)}</div></div><div class="bf-preview-stage" data-bf-preview-stage>${v.retainPreview ? "" : previewStage(v.preview)}</div><div class="bf-preview-caption" data-bf-preview-caption>${previewCaption(v)}</div>${v.tab === "brand" && v.customPreviewColors ? `<p class="bf-hint">This image uses custom text colors. ${button("Use default for this image", "use-preview-default", "bf-small bf-quiet")}</p>` : ""}</aside>`;
   }
   function previewStage(p) {
     if (["ready", "source"].includes(p?.phase) && p.url)
@@ -128,11 +130,13 @@
   }
   function paletteHint(v) {
     if (v.paletteAction) return inlineMessage(v.paletteMessage, "error", v.paletteAction);
-    const copy = v.paletteMessage || "Six hex digits, with or without #. Matching colors are kept once.";
+    const copy = v.paletteMessage || (v.palette.some(color => !normalizeHex(color))
+      ? "Choose a color, enter six hex digits, or remove the unfinished entry."
+      : "Six hex digits, with or without #. Matching colors are kept once.");
     return `<p class="bf-palette-hint${v.paletteMessage ? " bf-palette-warning" : ""}" role="status">${esc(copy)}</p>`;
   }
   function brand(v) {
-    return `<div class="bf-layout bf-brand-layout"><section class="bf-panel"><div class="bf-brand-heading"><h2>One recognizable signature.</h2></div><div class="bf-brand-grid"><div>${field("Brand name", "brandName", v.brandName)}<div class="bf-field"><span class="bf-label">Brand logo</span><div class="bf-logo-card"><div class="bf-logo-art">${v.logo?.url ? `<img src="${esc(v.logo.url)}" alt="Selected logo">` : v.hasLogo ? '<span class="bf-hint">Logo attached</span>' : '<span class="bf-hint">No logo attached</span>'}</div>${button(v.logoStatus === "pending" ? "Checking logo…" : v.hasLogo ? "Replace logo" : "Attach logo", "upload-logo", "bf-small", v.logoStatus === "pending" ? "disabled" : "")}${v.logoStatus === "pending" ? button("Cancel upload", "cancel-logo-upload", "bf-small bf-quiet") : v.hasLogo ? button("Remove logo", "remove-logo", "bf-small bf-quiet") : ""}<input type="file" accept="image/png,image/jpeg" data-bf-upload hidden><p class="bf-hint">PNG or JPEG · up to 20 MiB / 40 MP<br>Transparency is optional.</p></div>${v.logo ? `<p class="bf-logo-facts">${esc(v.logo.filename)}<br>${esc(v.logo.type)} · ${v.logo.width} × ${v.logo.height}${v.logo.opaque ? " · original background kept" : ""}</p>` : ""}</div></div><div><div class="bf-field"><label for="bf-defaultColor">Default text color</label>${colorControl("defaultColor", "default text color", v.defaultDraft ?? v.color)}${defaultColorHelp(v)}</div><div class="bf-palette-head"><h3>Brand palette</h3><div class="bf-row"><span>${v.palette.length} / 8 colors</span>${v.palette.length < 8 ? button("＋ Add color", "add-color", "bf-small bf-quiet") : ""}</div></div><div class="bf-palette">${v.palette.map((c, i) => `<div class="bf-palette-cell">${colorControl("palette-" + i, "palette color " + (i + 1), c, { compact: true })}<div class="bf-palette-meta">${normalizeHex(c) === v.color ? `<span class="bf-default" id="bf-current-default-${i}" tabindex="-1"><span aria-hidden="true">●</span> Default</span>` : `<button type="button" data-bf-action="make-default:${i}">Make default</button>`}<button type="button" data-bf-action="remove-color:${i}" aria-label="Remove palette color ${i + 1}">×</button></div></div>`).join("")}</div>${paletteHint(v)}<p class="bf-font-note"><strong>Noto Sans by default.</strong> Choose Noto Sans or Barlow Condensed per Message and CTA in Studio. Existing custom styles stay.</p>${inlineMessage(v.logoMessage, v.logoStatus === "accepted" ? "info" : "error")}${v.fitted ? `<div class="bf-inline-message info">${esc(v.fitted)}</div>` : ""}</div></div></section>${preview(v)}</div>`;
+    return `<div class="bf-layout bf-brand-layout"><section class="bf-panel"><div class="bf-brand-heading"><h2>One recognizable signature.</h2></div><div class="bf-brand-grid"><div>${field("Brand name", "brandName", v.brandName)}<div class="bf-field"><span class="bf-label">Brand logo</span><div class="bf-logo-card"><div class="bf-logo-art">${v.retainLogo ? "" : v.logo?.url ? `<img src="${esc(v.logo.url)}" alt="Selected logo">` : v.hasLogo ? '<span class="bf-hint">Logo attached</span>' : '<span class="bf-hint">No logo attached</span>'}</div>${button(v.logoStatus === "pending" ? "Checking logo…" : v.hasLogo ? "Replace logo" : "Attach logo", "upload-logo", "bf-small", v.logoStatus === "pending" ? "disabled" : "")}${v.logoStatus === "pending" ? button("Cancel upload", "cancel-logo-upload", "bf-small bf-quiet") : v.hasLogo ? button("Remove logo", "remove-logo", "bf-small bf-quiet") : ""}<input type="file" accept="image/png,image/jpeg" data-bf-upload hidden><p class="bf-hint">PNG or JPEG · up to 20 MiB / 40 MP<br>Transparency is optional.</p></div>${v.logo ? `<p class="bf-logo-facts">${esc(v.logo.filename)}<br>${esc(v.logo.type)} · ${v.logo.width} × ${v.logo.height}${v.logo.opaque ? " · original background kept" : ""}</p>` : ""}</div></div><div><div class="bf-field"><label for="bf-defaultColor">Default text color</label>${colorControl("defaultColor", "default text color", v.defaultDraft ?? v.color)}${defaultColorHelp(v)}</div><div class="bf-palette-head"><h3>Brand palette</h3><div class="bf-row"><span>${v.palette.length} / 8 colors</span>${v.palette.length < 8 ? button("＋ Add color", "add-color", "bf-small bf-quiet") : ""}</div></div><div class="bf-palette">${v.palette.map((c, i) => `<div class="bf-palette-cell">${colorControl("palette-" + i, "palette color " + (i + 1), c, { compact: true })}<div class="bf-palette-meta">${normalizeHex(c) && normalizeHex(c) === v.color ? `<span class="bf-default" id="bf-current-default-${i}" tabindex="-1"><span aria-hidden="true">●</span> Default</span>` : `<button type="button" data-bf-action="make-default:${i}"${normalizeHex(c) ? "" : ' disabled'}>Make default</button>`}<button type="button" data-bf-action="remove-color:${i}" aria-label="Remove palette color ${i + 1}">×</button></div></div>`).join("")}</div>${paletteHint(v)}<p class="bf-font-note"><strong>Noto Sans by default.</strong> Choose Noto Sans or Barlow Condensed per Message and CTA in Studio. Existing custom styles stay.</p>${inlineMessage(v.logoMessage, v.logoStatus === "accepted" ? "info" : "error")}${v.fitted ? `<div class="bf-inline-message info">${esc(v.fitted)}</div>` : ""}</div></div></section>${preview(v)}</div>`;
   }
   function copyView(v) {
     const cc = v.copy[v.language],
@@ -211,7 +215,18 @@
         activeField = !destination && root.contains(active) ? active?.dataset?.bfField : null,
         activeAction = !destination && root.contains(active) ? active?.dataset?.bfAction : null,
         selection = active?.selectionStart;
-      root.innerHTML = renderBrief(v);
+      // WebKit can clamp the page to the temporary height of the empty form.
+      // Preserve the reader's position only while updating the same panel.
+      const samePanel = previous && previous.id === v.id && previous.tab === v.tab;
+      const top = samePanel && scope.scrollY;
+      // Parsing a duplicate src can start a request even when the decoded
+      // node immediately replaces it. A save can also expire that old URL.
+      const oldLogo = root.querySelector(".bf-logo-art img");
+      const retainLogo = v.tab === "brand" && v.logo?.reference &&
+        previous?.id === v.id && previous.logo?.reference === v.logo.reference &&
+        oldLogo?.naturalWidth && oldLogo.getAttribute("src") === v.logo.url;
+      root.innerHTML = renderBrief({ ...v, retainPreview: keepVisual, retainLogo });
+      if (retainLogo) root.querySelector(".bf-logo-art")?.replaceChildren(oldLogo);
       const stage = root.querySelector("[data-bf-preview-stage]");
       if (keepVisual && stage?.replaceChildren) stage.replaceChildren(oldVisual);
       if (stage && v.preview?.phase === "pending" && paintedLayers?.key === v.previewLayerKey)
@@ -245,6 +260,8 @@
           } catch {}
         }
       }
+      if (top > 0 && scope.scrollY !== top)
+        scope.scrollTo({ top, behavior: "instant" });
     }
     function releasePointer() {
       pointerTarget = null;

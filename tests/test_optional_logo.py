@@ -231,7 +231,15 @@ def test_official_bundled_inputs_install_sources_without_rendering_finished_imag
             assert not list(app.state.workspace.storage.root.rglob("Outputs"))
 
 
-def test_unfinished_palette_keeps_logo_and_supplied_photo_available(unbranded):
+def test_unfinished_palette_keeps_logo_and_supplied_photo_available(unbranded, monkeypatch):
+    from unittest.mock import Mock
+
+    from campaign_studio import preview_cache, web
+
+    monkeypatch.setattr(preview_cache, "preview_cache", preview_cache.PreviewCache())
+    decode = Mock(wraps=web.load_image)
+    monkeypatch.setattr(web, "load_image", decode)
+
     client, ws, url, brief = unbranded
     cid = brief.campaign_id
     logo = f"/campaigns/{cid}/logo"
@@ -247,13 +255,18 @@ def test_unfinished_palette_keeps_logo_and_supplied_photo_available(unbranded):
     with pytest.raises(ValidationError):
         ws.current_composition(cid)
     assert client.get(logo).content == original
+    assert client.get(logo).content == original
+    assert decode.call_count == 1
     response = client.get(photo)
     assert response.status_code == 200 and response.headers["content-type"] == "image/png"
     assert client.get(f"/campaigns/{cid}/sources/other/1x1").status_code == 404
     stored = client.get(url + "/authored").json()
     assert stored["version"] == version
     assert stored["authored"]["brief"]["brand"]["palette"][-1] == ""
-    assert ws.storage.path(brief.brand.logo_path).read_bytes() == original
+    path = ws.storage.path(brief.brand.logo_path)
+    assert path.read_bytes() == original
+    path.write_bytes(b"X" * len(original))
+    assert client.get(logo).status_code == 404
 
 
 def test_attachment_previews_require_owned_images_even_in_an_unfinished_draft(unbranded):

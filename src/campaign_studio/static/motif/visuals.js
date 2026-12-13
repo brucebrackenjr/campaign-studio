@@ -162,6 +162,11 @@ const MotifVisuals = (() => {
     resume();
     if (event?.persisted) checkGallery?.();
   });
+  function campaignSaved() {
+    // A user who cancels Reload may simply wait for the pending save.
+    // Resume on its acknowledgment, after the new version is available.
+    if (pendingUnload?.defaultPrevented && !pageHidden && page === "campaign") resume();
+  }
   // Both choices prevent beforeunload. Scrolling and raw keystrokes can
   // reach a departing document. Wait for an edit or an activated control
   // before resuming work on a retained page, including keyboard activation.
@@ -400,6 +405,6 @@ const MotifVisuals = (() => {
       }, 400);
     }
   }
-  return { image, mount, key, load, fontKey, get pendingResume() { return suspended; } };
+  return { image, mount, key, load, fontKey, campaignSaved, get pendingResume() { return suspended; } };
 })();
 window.MotifVisuals = MotifVisuals;

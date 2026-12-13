@@ -566,6 +566,13 @@ function handoffLogoNotice() {
 }
 function handoff() {
   const campaign = campaignMetricDisplay();
+  const colorIssue = model?.composition_issues?.find(issue =>
+    issue.path?.[0] === "brand" && ["palette", "text_color"].includes(issue.path[1]));
+  if (!model?.manifest && colorIssue)
+    return head("Check your brand colors.", colorIssue.path[1] === "text_color"
+      ? "Choose a default text color from the brand palette before exporting."
+      : "Complete or remove the unfinished palette color in Campaign before exporting.",
+    btn("Edit brand colors →", "brandEdit", "primary"), "", "wf-stage-header");
   if (!model?.manifest)
     return `${head("A good handoff starts with saved work.", "Your brief is safe. Create campaign images before exporting.", btn("Review production plan →", "plan", "primary"), "", "wf-stage-header")}<div class="empty">
 <div class="empty-symbol">↗</div>

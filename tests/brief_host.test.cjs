@@ -1470,7 +1470,7 @@ test('a click outside the palette clears a blocked removal even without a focus 
     addEventListener(type, fn) { if (!listeners.has(type)) listeners.set(type, fn); },
     removeEventListener(type, fn) { if (listeners.get(type) === fn) listeners.delete(type); },
   };
-  h.c.root = {closest: selector => selector === 'main' ? main : null,
+  h.c.root = {ownerDocument: main, closest: () => null,
     addEventListener(){}, removeEventListener(){}};
   h.c.$ = () => h.c.root;
   h.run("draft.brand.palette.push('#123456');MotifBriefFlow.mount=()=>({render(){},destroy(){},showPaletteHint(){}});mountBriefFlow()");
@@ -1496,4 +1496,80 @@ test("moving through unedited palette fields keeps the blocked removal message a
   h.run("changeBriefField(briefHost,'palette-1','#112233')");
   assert.equal(h.run('briefHost.vm.paletteMessage'), '');
   assert.equal(writes, 1);
+});
+
+test("changing a preview format preserves the visible controls when WebKit shrinks the form during replacement", () => {
+  const h = harness();
+  h.c.scrollY = 1278;
+  h.c.scrollX = 0;
+  h.c.scrollTo = ({top}) => { h.c.scrollY = top; };
+  h.c.document = {activeElement:null};
+  h.c.root = {
+    addEventListener(){}, contains(){return false;}, querySelectorAll(){return [];},
+    querySelector(){return null;},
+    set innerHTML(value){ h.c.scrollY = 640; },
+  };
+  h.run("tab='brand';briefHost.view=MotifBriefFlow.mount(root,{}); briefHost.view.render(briefHost.vm)");
+  assert.equal(h.c.scrollY, 640, "opening a new view leaves the browser in charge");
+  h.c.scrollY = 1278;
+  h.run("briefAction(briefHost, 'format:9:16')");
+  assert.equal(h.c.scrollY, 1278);
+  h.run("briefAction(briefHost, 'tab:copy')");
+  assert.equal(h.c.scrollY, 640, "switching tabs does not restore the old view's position");
+});
+
+test('an overlong brand name explains the limit without requesting a preview or logo facts', async () => {
+  const h = harness();
+  h.c.MotifTextLimits = {authoredIssue: ({brief}) => brief.brand.name.length > 20
+    ? 'Brand name: Use no more than 20 characters.' : null};
+  h.run("briefFacts.logos.clear();changeBriefField(briefHost,'brandName','Winter Winter Winter XX');flushBriefPreview(briefHost)");
+  assert.equal(h.pending.length, 0);
+  const stage = h.run("MotifBriefFlow.previewStage(briefHost.vm.preview)");
+  assert.match(stage, /20 characters/);
+  assert.doesNotMatch(stage, /Retry preview/);
+  h.run("changeBriefField(briefHost,'brandName','Winter');flushBriefPreview(briefHost)");
+  await h.waitForRequests(1);
+  assert.equal(h.pending.length, 1);
+  await respondPreview(h,h.pending[0]);
+  await h.run("briefHost.flight");
+});
+
+test('a blank palette entry has instructions and cannot be made the default until valid', () => {
+  const h = harness();
+  const render = () => h.run('MotifBriefFlow.renderBrief(briefHost.vm)');
+  h.run("draft.brand.palette.push('');refreshBriefFlow()");
+  assert.match(render(), /data-bf-action="make-default:1" disabled/);
+  assert.match(render(), /aria-describedby="bf-palette-1-help"/);
+  assert.match(render(), /id="bf-palette-1-help">Enter six hex digits/);
+  assert.match(render(), /data-bf-empty/);
+  h.run("changeBriefField(briefHost,'palette-1','#123456')");
+  assert.match(render(), /data-bf-action="make-default:1">/);
+  assert.doesNotMatch(render(), /data-bf-empty/);
+});
+
+test('rerendering the same preview reuses decoded nodes without issuing expired URLs again', () => {
+  const h = harness();
+  let html = '', image, logo;
+  const stage = { replaceChildren(node){ image = node; } };
+  const art = {replaceChildren(node){ logo = node; }};
+  const loaded = { naturalWidth: 100, getAttribute: () => '/logo' };
+  h.c.document = {activeElement:null};
+  h.c.root = {
+    addEventListener(){}, contains(){return false;}, querySelectorAll(){return [];},
+    querySelector: s => ({'[data-bf-preview-stage]':stage,'.bf-logo-art':art,'.bf-logo-art img':loaded})[s],
+    set innerHTML(value){ html = value; },
+  };
+  h.run(`briefHost.view=MotifBriefFlow.mount(root,{});
+    briefHost.vm.logo={url:'/logo',reference:'brand.png'};
+    briefHost.vm.preview={phase:'ready',url:'/previous.png',kind:'composition',lowContrast:['cta']};
+    briefHost.view.render(briefHost.vm)`);
+  assert.match(html,/src="\/previous.png"/);
+  const previous = stage.firstElementChild = {tagName:'IMG'};
+  h.run('briefHost.view.render({...briefHost.vm})');
+  assert.doesNotMatch(html,/src="\/(previous.png|logo)"/);
+  assert.equal(image,previous);
+  assert.equal(logo,loaded);
+  assert.match(html,/call to action blends/);
+  h.run("briefHost.view.render({...briefHost.vm,logo:{url:'/logo',reference:'replacement.png'}})");
+  assert.match(html,/src="\/logo"/);
 });

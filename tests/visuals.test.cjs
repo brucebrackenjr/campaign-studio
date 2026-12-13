@@ -625,3 +625,20 @@ test("synchronous gallery focus events share a check, while a later focus checks
   assert.equal(reads.length, 4);
   reads[3]();
 });
+
+test('a pending Campaign save can resume preview reads after canceling Reload and waiting', async () => {
+  const { visuals, context } = cache();
+  context.page = 'campaign';
+  context.window.beforeunload({defaultPrevented:false});
+  visuals.campaignSaved();
+  assert.ok(visuals.pendingResume);
+  context.window.beforeunload({defaultPrevented:true});
+  const pause = visuals.pendingResume;
+  visuals.campaignSaved();
+  assert.equal(visuals.pendingResume, null);
+  await pause;
+  context.window.beforeunload({defaultPrevented:true});
+  context.window.pagehide();
+  visuals.campaignSaved();
+  assert.ok(visuals.pendingResume);
+});

@@ -369,12 +369,21 @@ def routes() -> APIRouter:
                 raise ActionError("logo", "No logo is selected yet.", 404)
             try:
                 payload = workspace.storage.path(reference).read_bytes()
-                image, kind = load_image(io.BytesIO(payload))
-                with image:
-                    require_visible_logo(image)
+                from campaign_studio.preview_cache import preview_cache
+
+                # Check ownership and read current bytes every time. Only reuse
+                # the type of identical, previously validated, visible artwork.
+                key = ("visible-logo-type", hashlib.sha256(payload).digest())
+                kind = preview_cache.image(key)
+                if kind is None:
+                    image, image_type = load_image(io.BytesIO(payload))
+                    with image:
+                        require_visible_logo(image)
+                    kind = image_type.encode("ascii")
+                    preview_cache.keep_image(key, kind)
             except (StorageError, OSError, ImageProblem) as error:
                 raise ActionError("logo", "The selected logo is unavailable.", 404) from error
-            return Response(payload, media_type="image/png" if kind == "PNG" else "image/jpeg")
+            return Response(payload, media_type="image/png" if kind == b"PNG" else "image/jpeg")
 
         return await asyncio.to_thread(read_logo)
 
