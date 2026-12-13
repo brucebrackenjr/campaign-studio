@@ -1481,6 +1481,13 @@ class StudioScene {
     });
   }
   async click(event) {
+    // WebKit leaves focus on the main area after a pointer click. Focus the
+    // action before it disappears so the selected tool receives focus too.
+    const resume = event.target.closest("[data-resume-preview]");
+    if (resume) {
+      resume.focus({ preventScroll: true });
+      return;
+    }
     // After scrolling to Reset on a short screen, show the warning with
     // the text field again. Wait for click so the caret has already landed.
     if (["mf-word-message", "mf-word-cta"].includes(event.target.id)) {

@@ -249,9 +249,15 @@ test("campaign names in page headings are escaped as text", () => {
   h.context.draft = null;
   const api = readFileSync("src/campaign_studio/static/motif/api.js", "utf8");
   vm.runInContext(api.slice(api.indexOf("function campaignIdentity("), api.indexOf("async function saveDraft(")), h.context);
-  const recovery = h.run('shell("Campaign could not be opened")');
-  assert.ok(recovery.includes("Untitled campaign"));
-  assert.ok(recovery.includes("Campaign could not be opened"));
+  h.context.btn = (label, action) => `<button data-action="${action}">${label}</button>`;
+  const recovery = h.run('openingError("Latest error <test>")');
+  assert.ok(recovery.includes("Latest error &lt;test&gt;"));
+  assert.ok(recovery.includes('data-action="reloadPage"'));
+  assert.ok(!recovery.includes("Untitled campaign"));
+  assert.ok(!recovery.includes('data-action="campaigns"'));
+  assert.ok(!recovery.includes('aria-label="Campaign workflow"'));
+  assert.ok(recovery.includes('data-action="library"'));
+  assert.ok(recovery.includes("This campaign could not be opened"));
 });
 
 

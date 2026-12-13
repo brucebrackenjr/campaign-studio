@@ -224,7 +224,7 @@ class State:
             db.row_factory = sqlite3.Row
             result = db.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
         if result is None:
-            raise StateError("Run not found.")
+            raise StateError("Run not found.", code="run_missing")
         from campaign_studio.cleanup import require_campaign_available
 
         require_campaign_available(self.storage, result["campaign_id"])
@@ -283,7 +283,7 @@ class State:
         """Honor accepted output/rule decisions; otherwise retain first useful partial work."""
         run = db.execute("SELECT current_revision FROM runs WHERE id=?", (run_id,)).fetchone()
         if run is None:
-            raise StateError("Run not found.")
+            raise StateError("Run not found.", code="run_missing")
         if run[0]:
             return run[0]
         latest = db.execute(

@@ -354,36 +354,47 @@ function focusAttachmentAction(target) {
 }
 
 async function readCampaignForOpen(id) {
-  const url = `/api/motif/campaigns/${encodeURIComponent(id)}`;
-  try {
-    return await api(url);
-  } catch (error) {
-    // Production can finish updating the plan between the server's two reads.
-    // Only repeat the opening GET, once. A second conflict stays visible.
-    if (error.status !== 409 || error.code !== "composition_conflict") throw error;
-    return api(url);
+  const key = encodeURIComponent(id);
+  // A pending estimate can replace its unused run between any two reads.
+  // Retry the read pair once. Never install half a pair or replay a write.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const data = await api(`/api/motif/campaigns/${key}`);
+      if (!data.run?.id) return { data, status: null };
+      const status = await api(`/api/campaigns/${key}/status`);
+      if (status.run_id === data.run.id) return { data, status };
+    } catch (error) {
+      if (error.status !== 409 || !["composition_conflict", "run_missing"].includes(error.code))
+        throw error;
+      if (attempt && error.code !== "run_missing") throw error;
+    }
   }
+  throw new Error("Production changed while the campaign was opening. Reopen it from the Workbench.");
 }
 
+let campaignOpening = 0;
 async function openCampaign(id, target = null, gallery = null, handoff = null, attachment = "") {
   if (typeof retainNavigationView === "function") retainNavigationView();
   closeModal();
+  const opening = ++campaignOpening, previous = model;
+  const superseded = () => opening !== campaignOpening ||
+    model?.value?.campaign_id !== previous?.value?.campaign_id ||
+    (previous?.value?.campaign_id === id && model !== previous);
+  let result;
   try {
-    useData(await readCampaignForOpen(id));
+    result = await readCampaignForOpen(id);
   } catch (error) {
+    if (superseded()) return;
     if (error.code === "not_found") {
       await refreshCatalog();
       if (page === "library") render();
-      throw error;
     }
     throw error;
   }
+  if (superseded()) return;
+  useData(result.data);
   const runId = model.run?.id;
-  if (runId) {
-    const status = await api(`/api/campaigns/${encodeURIComponent(id)}/status`);
-    if (!isCurrentRun(id, runId)) return;
-    if (status.run_id === runId) operation = status;
-  }
+  if (result.status) operation = result.status;
   const savedPage = model.project?.authored.ui_context?.page;
   page = target || (campaignNeedsImage() ? "production" : ["campaign", "production", "review", "handoff"].includes(savedPage)
     ? savedPage : model.manifest ? "review" : "campaign");

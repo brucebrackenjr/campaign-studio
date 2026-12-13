@@ -1,13 +1,13 @@
 "use strict";
 // Selected Motif markup; data and mutations are owned by the local service.
-function shell(content) {
-  const identity = campaignIdentity();
+function shell(content, showCampaign = !!draft) {
+  const identity = showCampaign && page !== "library" ? campaignIdentity() : null;
   const focused =
-    page === "review" && reviewTab === "product" && C.products.length > 0;
+    identity && page === "review" && reviewTab === "product" && C.products.length > 0;
   return `<header class="topbar">
 <div class="motif-brand"><a href="#library" class="wordmark" data-action="library" aria-label="Motif – Campaign Studio home"><i class="mark" aria-hidden="true"></i>Motif</a><span class="motif-descriptor">Campaign Studio</span></div>
 <div class="top-context">${
-    page !== "library"
+    identity
       ? `<button class="campaign-heading" data-action="campaigns" aria-label="Select a saved campaign" title="${esc([identity.brand, identity.name].filter(Boolean).join(" · "))}"><span class="campaign-heading-text"><span class="campaign-heading-brand" ${identity.brand.trim() ? "" : "hidden"}>${esc(identity.brand)}</span><span class="campaign-heading-name">${esc(identity.name)}</span></span><span class="campaign-heading-caret" aria-hidden="true"></span>
 </button>`
       : ""
@@ -19,7 +19,7 @@ function shell(content) {
 <button class="mf-neutral-mark" data-action="setup" aria-label="Workspace setup"><img src="/static/motif/assets/motif-mark.svg" alt="Motif"></button>
 </div>
 </header>${
-    page !== "library" && !focused
+    identity && !focused
       ? `<nav class="workflow" aria-label="Campaign workflow">${[
           ["campaign", "Campaign"],
           ["production", "Production"],
@@ -234,6 +234,10 @@ function production() {
   return productionView(context, "", notices);
 }
 
+function openingError(message) {
+  const actions = `<div class="opening-actions">${btn("Reload", "reloadPage", "primary")}${btn("Open workbench", "library")}</div>`;
+  return shell(`${head("This campaign could not be opened.", message)}<div class="empty">${actions}</div>`, false);
+}
 function emptyPage(title, text, action = "nav:campaign", label = "Open Campaign") {
   return `${head(title, text)}<div class="empty"><div class="empty-symbol">↗</div>${btn(label, action, "primary")}</div>`;
 }

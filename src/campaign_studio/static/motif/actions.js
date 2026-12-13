@@ -1237,6 +1237,9 @@ async function dispatchAction(data) {
         if (studioWorkspace && !await resolveStudioChanges()) break;
         showCampaignChooser($('#app [data-action="campaigns"]'));
         break;
+      case "reloadPage":
+        window.location.reload();
+        break;
       case "library":
         await navigate("library");
         break;
@@ -1849,14 +1852,7 @@ document.addEventListener("keydown", event => {
       }
     }
   } catch (error) {
-    $("#app").innerHTML = shell(
-      emptyPage(
-        "This campaign could not be opened.",
-        error.message,
-        "library",
-        "Open workbench",
-      ),
-    );
+    $("#app").innerHTML = openingError(error.message);
   }
 })();
 

@@ -186,3 +186,53 @@ def test_three_to_four_to_five_to_four_products_reuses_ready_sources(tmp_path, g
             assert restored["plan"]["changed_source_products"] == []
             assert not restored["unplanned_draft"]
             assert restored["manifest"]["complete"]
+
+
+def test_replaced_estimate_reports_a_specific_read_conflict(tmp_path, monkeypatch):
+    from campaign_studio.intake import Intake
+    from campaign_studio.state import StateError
+
+    app = create_app(Settings(data_dir=tmp_path / "workspace"), key_available=lambda: False)
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        enable_actions(client)
+        ws = app.state.workspace
+        _, brief = write_sample(ws.storage)
+        value = brief.model_dump(mode="json")
+        cid = brief.campaign_id
+        value["products"][0]["source"] = {
+            "role": "concept",
+            "imagery_absent": True,
+            "description": "An outdoor scene",
+            "provenance": value["copy_provenance"],
+        }
+        version = uuid4().hex
+        write_draft(
+            ws.storage,
+            cid,
+            {"composition_schema": 1, "version": version, "authored": {"brief": value}},
+        )
+        first = prepare(client, cid, version)
+        old = first["run"]["id"]
+        products = copy.deepcopy(first["value"]["products"])
+        products[0]["source"]["description"] = "An indoor scene"
+        edited = save_products(client, cid, products)
+        original = ws.state.run
+
+        def replace_then_read(run_id):
+            if run_id == old:
+                monkeypatch.setattr(ws.state, "run", original)
+                Intake(ws.storage).prepare(cid, edited["version"], ws)
+            return original(run_id)
+
+        monkeypatch.setattr(ws.state, "run", replace_then_read)
+        status = f"/api/campaigns/{cid}/status"
+        response = client.get(status)
+        assert response.status_code == 409
+        assert response.json()["code"] == "run_missing"
+        latest = client.get(f"/api/motif/campaigns/{cid}").json()
+        new = latest["run"]["id"]
+        assert new != old and client.get(status).json()["run_id"] == new
+        assert ws.state.attempts(new) == []
+        with pytest.raises(StateError) as missing:
+            ws.state.effective_revision(old)
+        assert missing.value.code == "run_missing"

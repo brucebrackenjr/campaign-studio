@@ -229,11 +229,16 @@
   color: #49603c; font-size: 12px; font-weight: 600; line-height: 1.35;
   text-align: right; padding-top: 5px;
 }
-.ws-workspace .ws-progress span:has(~ span:not(:empty)),
-.ws-workspace .ws-progress span:has(~ [data-resume-preview]:not([hidden])) { display: none; }
+.ws-workspace .ws-progress > span:has(~ span:not(:empty)),
+.ws-workspace .ws-progress > span:has(~ [data-resume-preview]:not([hidden])) { display: none; }
+.opening-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+.ws-workspace .ws-progress:has([data-resume-preview]:not([hidden])) { padding-top: 0; }
 .ws-workspace [data-resume-preview] {
-  color: #1c6256; background: transparent; border: 0; padding: 5px 2px; text-decoration: underline;
+  color: #1c6256; background: transparent; border: 0; padding: 2px; text-align: right;
+  line-height: 1.35;
 }
+.ws-workspace [data-resume-preview] span { display: block; }
+.ws-workspace [data-resume-preview] span:last-child { text-decoration: underline; }
 .ws-workspace .ws-contrast { flex: none; padding: 8px 14px; border-top: 1px solid #d4dbc9; color: #814415; background: #fff7e8; font-size: 13px; line-height: 1.35; }
 .ws-workspace .ws-control-footer:not(:has([role="status"]:not(:empty), button:not([hidden]))) { display: none; }
 

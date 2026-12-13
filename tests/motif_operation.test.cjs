@@ -795,6 +795,59 @@ test("opening stops on a repeated conflict or any unrelated failure", async () =
   }
 });
 
+test("an opening uses one matching campaign and status even when Production replaces its plan", async () => {
+  const id = "292e9e84-eb00-5fdb-87e8-423f5e51fac4";
+  for (const edge of ["read", "status", "different"]) {
+    const h = harness();
+    const original = h.run("model");
+    const opening = h.run(`openCampaign('${id}','production')`);
+    const missing = Object.assign(Error("Replaced"), {status: 409, code: "run_missing"});
+    if (edge === "read") h.pending.shift().reject(missing);
+    else {
+      h.pending.shift().resolve(campaign("old"));
+      await flush();
+      if (edge === "status") h.pending.shift().reject(missing);
+      else h.pending.shift().resolve({run_id:"new", active:false});
+    }
+    await flush();
+    assert.equal(h.run("model"), original);
+    const next = h.pending.shift();
+    assert.equal(next.url, `/api/motif/campaigns/${id}`);
+    assert.equal(next.body, undefined);
+    next.resolve(campaign("new"));
+    await flush();
+    const status = h.pending.shift();
+    assert.equal(status.body, undefined);
+    status.resolve({run_id:"new", active:false, notice:"New plan"});
+    await opening;
+    assert.equal(h.run("model.run.id"), "new");
+    assert.equal(h.run("operation.notice"), "New plan");
+    assert.equal(h.pending.length, 0);
+  }
+});
+
+test("repeated plan changes and status failures cannot install a partial campaign", async () => {
+  for (const kind of ["different", "unrelated", "missing"]) {
+    const h = harness();
+    const original = h.run("model");
+    const opening = h.run("openCampaign('292e9e84-eb00-5fdb-87e8-423f5e51fac4','production')");
+    const failed = assert.rejects(opening, /changed|Unavailable|Replaced/);
+    const reads = kind === "unrelated" ? 1 : 2;
+    for (let i=0; i<reads; i++) {
+      h.pending.shift().resolve(campaign("old"));
+      await flush();
+      const status = h.pending.shift();
+      if (kind === "different") status.resolve({run_id:"new"});
+      if (kind === "unrelated") status.reject(Object.assign(Error("Unavailable"), {status:409,code:"state"}));
+      if (kind === "missing") status.reject(Object.assign(Error("Replaced"), {status:409,code:"run_missing"}));
+      await flush();
+    }
+    assert.equal(h.pending.length, 0);
+    await failed;
+    assert.equal(h.run("model"), original);
+  }
+});
+
 test("late opening status cannot move a different campaign or overwrite its operation", async () => {
   const h = harness();
   const opening = h.run("openCampaign('292e9e84-eb00-5fdb-87e8-423f5e51fac4','production')");
