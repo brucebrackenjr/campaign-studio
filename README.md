@@ -290,7 +290,7 @@ The selected format thumbnail updates from the local canvas after a completed mo
 
 You can keep editing another product while a photograph is being generated. When generation finishes, Studio refreshes a blocked or outdated preview using your latest edits. You keep your place, and refreshing the preview costs no additional AI request.
 
-A slow save or preview shows its progress in the editor. If a connection drops during a Studio save, Motif checks the workspace and retries the same edit once after three seconds. If the browser comes back online, it can resume an interrupted save sooner. You can also use **Try again**. A preview failure has its own **Retry preview** action.
+A slow save or preview shows its progress in the editor. If you restart Motif with Studio open, the next edit reconnects to the same workspace. If you opened a different workspace, keep the tab open, restart Motif with the original data folder shown in the editor, and choose **Try again**. If a connection drops during a Studio save, Motif checks the workspace and retries the same edit once after three seconds. If the browser comes back online, it can resume an interrupted save sooner. You can also use **Try again**. A preview failure has its own **Retry preview** action.
 
 Navigation waits for pending saves. If a save fails, the proposed edits remain available and the interface offers a retry. If the campaign was updated elsewhere, Motif pauses saving and offers **Refresh** to load the latest changes, warning that this window’s unsaved edits will be discarded. A lost response is checked before retrying the same request. Studio uses Pillow's text layers and geometry for local browser composition; ordinary saves do not write finished images to the campaign folder.
 

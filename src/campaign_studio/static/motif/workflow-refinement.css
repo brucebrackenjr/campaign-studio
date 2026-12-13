@@ -62,6 +62,10 @@
 .export-select:has(input:disabled) { color: #68735e; cursor: default; }
 .export-select:focus-within { outline: 3px solid #df3c26; outline-offset: 2px; }
 
+/* A decoded thumbnail can replace its placeholder during a click.
+   Keep the pointer on the stable control throughout the press. */
+button img[data-visual-url] { pointer-events:none }
+
 /* Show which action will run when the pending Production estimate finishes.
    Keep the label, button width, and keyboard focus in place. */
 button[data-estimate-wait] { position:relative; cursor:progress }
@@ -69,6 +73,9 @@ button[data-estimate-wait]::before {
   content:""; position:absolute; bottom:3px; left:10%; width:36%; height:3px;
   border-radius:2px; background:currentColor; pointer-events:none;
   animation:estimate-wait .75s ease-in-out infinite alternate;
+}
+.workflow button[data-estimate-wait]::before {
+  background:#d83f2b; top:3px; bottom:auto;
 }
 @keyframes estimate-wait { to { transform:translateX(120%) } }
 @media(prefers-reduced-motion:reduce) {

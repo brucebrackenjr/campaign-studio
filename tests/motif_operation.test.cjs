@@ -1560,3 +1560,33 @@ test("only the newest Workbench response sets name hints after opening a campaig
   assert.equal(run("duplicateCampaignName('rename-name','Café')"),false);
   assert.equal(run("duplicateCampaignName('rename-name','autumn')"),true);
 });
+
+test("Escape respects disabled Close on partial and retry dialogs until the download settles", () => {
+  for (const dialog of ["partial-export", "export-failure"]) {
+    const h = navigationHarness();
+    h.run(`modal="${dialog}";busy=true`);
+    const close = h.get("#overlay button.close");
+    let prevented = false;
+    const escape = () => h.handlers.keydown({ key:"Escape", preventDefault() { prevented = true; } });
+    close.disabled = true;
+    escape();
+    assert.equal(prevented, true);
+    assert.equal(h.run("modal"), dialog);
+    close.disabled = false;
+    escape();
+    assert.equal(h.run("modal"), "");
+  }
+});
+
+test("navigation reports an interrupted estimate at the destination only on failure", async () => {
+  for (const outcome of ["error","ready"]) {
+    const h = navigationHarness();
+    h.run('page="production"; estimate={status:"pending",finished:Promise.resolve()}; currentPreparation=()=>estimate; showEstimateWait=()=>{}');
+    const navigating = h.run("navigate('review')");
+    h.run('estimate.status="'+outcome+'"');
+    await navigating;
+    assert.equal(h.run("page"),"review");
+    assert.equal(h.notices.length, outcome === "error" ? 1 : 0);
+    if (outcome === "error") assert.match(h.notices[0],/estimate didn’t finish.*Production/);
+  }
+});

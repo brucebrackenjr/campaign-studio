@@ -35,6 +35,7 @@ function harness(t) {
     readLocalSession: async () => ({sameWorkspace: true, token: "current"}),
     $(selector) {
       if (selector === 'meta[name="campaign-token"]') return {};
+      if (selector === 'meta[name="campaign-workspace-name"]') return null;
       throw new Error("Unexpected DOM access in state-only test");
     },
   };
@@ -906,4 +907,85 @@ test("a mouse move with no buttons finishes a captured drag at its last held pos
   assert.equal(changes.length, 1);
   assert.equal(changes[0].immediate, true);
   assert.equal(scene.state.framing.text_placements.cta.top, 0.7);
+});
+
+function expiredScene() {
+  return Object.assign(new Error("Refresh this page before taking an action."), {status:403, code:"session"});
+}
+
+test("Studio renews a rejected save once, for the same scene and revision only", async t => {
+  for (const outcome of ["saved", "replaced", "closed", "offline", "expired", "conflict", "origin"]) {
+    const {scene, requests, globals, acknowledge, timers} = harness(t);
+    const meta = {content:"old"};
+    let checks = 0;
+    globals.$ = selector => selector.includes("workspace-name") ? {content:"Example & Review"} : meta;
+    globals.readLocalSession = async () => {
+      checks++;
+      if (outcome === "closed") scene.current = () => false;
+      if (outcome === "offline") throw new TypeError("Restarting");
+      return {sameWorkspace: outcome !== "replaced", token:"next"};
+    };
+    scene.state.values.message = "Preserve my edit";
+    const save = scene.queue.flush(); await tick();
+    const result = save.catch(error => error);
+    const rejection = expiredScene();
+    if (outcome === "origin") rejection.code = "origin";
+    requests[0].reject(rejection); await tick();
+    assert.equal(checks, outcome === "origin" ? 0 : 1, outcome);
+    const renewed = ["saved","expired","conflict"].includes(outcome);
+    assert.equal(requests.length, renewed ? 2 : 1, outcome);
+    if (renewed) {
+      assert.equal(meta.content, "next");
+      assert.deepEqual(requests[1].request, requests[0].request);
+      if (outcome === "saved") acknowledge(1,"v2");
+      if (outcome === "expired") requests[1].reject(expiredScene());
+      if (outcome === "conflict") requests[1].reject(Object.assign(new Error("Newer edit"),{status:409}));
+    }
+    const answer = await result;
+    if (outcome === "replaced") assert.match(answer.message, /workspace changed.*Restart Motif.*Original folder: Example & Review/s);
+    if (outcome === "expired" || outcome === "offline") assert.match(answer.message, /Keep this tab open/);
+    if (outcome === "conflict") assert.equal(scene.queue.state().error.status,409);
+    assert.equal(scene.queue.dirty(), outcome !== "saved", outcome);
+    assert.equal(scene.state.values.message, "Preserve my edit");
+    assert.equal(timers.size, 0);
+    assert.equal(checks, outcome === "origin" ? 0 : 1);
+  }
+});
+
+test("a Studio preview can renew its session, but an abandoned preview cannot be resent", async t => {
+  for (const abandoned of [false,true]) {
+    const {scene, requests, globals} = harness(t);
+    scene.resource = async () => ({});
+    globals.readLocalSession = async () => {
+      if (abandoned) scene.readController.abort();
+      return {sameWorkspace:true, token:"new"};
+    };
+    const preview = scene.refresh(); await tick();
+    requests[0].reject(expiredScene()); await tick();
+    assert.equal(requests.length,abandoned ? 1 : 2);
+    if (!abandoned) {
+      assert.deepEqual(requests[0].request, requests[1].request);
+      requests[1].resolve({source:{url:"/source",key:"src"},logo:null,text_blocks:{},findings:[]});
+    }
+    await preview;
+    assert.equal(!!scene.ready,!abandoned);
+    assert.equal(scene.queue.dirty(),false);
+  }
+});
+
+test("a successful save repairs a disconnected preview and clears its stale notice", async t => {
+  const {scene, requests, acknowledge, timers, messages} = harness(t);
+  scene.resource = async () => ({});
+  scene.state.values.message = "Saved through a restart";
+  const old = scene.refresh(); await tick();
+  requests[0].reject(new TypeError("Unavailable")); await old;
+  const save = scene.queue.flush(); await tick();
+  acknowledge(1,"v2"); await save;
+  assert.equal(timers.size,1);
+  const replacement = timers.get(scene.previewTimer)(); await tick();
+  assert.equal(requests[2].request.revision_id,"v2");
+  requests[2].resolve({source:{url:"/source",key:"src"},logo:null,text_blocks:{},findings:[]});
+  await replacement;
+  assert.equal(scene.previewError,null);
+  assert.equal(messages.at(-1).message,"");
 });

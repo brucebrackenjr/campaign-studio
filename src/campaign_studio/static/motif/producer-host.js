@@ -122,6 +122,21 @@ function productionView(context, operationHtml = "", notices = "") {
   return notices ? html.replace('<aside class="pr-action-panel">', `<aside class="pr-action-panel">${notices}`) : html;
 }
 
+function productCardContent(card) {
+  const clone = card.cloneNode(true);
+  for (const image of $$("img[data-visual-url]", clone)) {
+    image.removeAttribute("src");
+    image.removeAttribute("data-visual-mounted");
+    image.removeAttribute("title");
+  }
+  // A pending action belongs to the live control, not the product data.
+  for (const button of $$("button[data-estimate-wait]", clone)) {
+    button.removeAttribute("data-estimate-wait");
+    button.removeAttribute("aria-busy");
+  }
+  return clone.outerHTML;
+}
+
 function refreshProductionStatus() {
   if (page !== "production" || studioWorkspace || !$(".pr-workspace")) return;
   viewModel();
@@ -134,16 +149,10 @@ function refreshProductionStatus() {
   panel.replaceWith(next);
   // Keep unchanged product cards and the user's coverage expansion in place.
   const cards = $$(".pr-product-card"), updated = $$(".pr-product-card", template.content);
-  const content = card => {
-    const clone = card.cloneNode(true);
-    for (const image of $$("img[data-visual-url]", clone)) {
-      image.removeAttribute("src");
-      image.removeAttribute("data-visual-mounted");
-      image.removeAttribute("title");
-    }
-    return clone.outerHTML;
-  };
-  cards.forEach((card, index) => { if (updated[index] && content(card) !== content(updated[index])) card.replaceWith(updated[index]); });
+  cards.forEach((card, index) => {
+    if (updated[index] && productCardContent(card) !== productCardContent(updated[index]))
+      card.replaceWith(updated[index]);
+  });
   const add = $('.wf-product-management [data-pr-action="add"]'), nextAdd = $('.wf-product-management [data-pr-action="add"]', template.content);
   if (add && nextAdd) add.disabled = nextAdd.disabled;
   const keyAccess = $(".pr-key-access"), nextKeyAccess = $(".pr-key-access", template.content);
@@ -161,7 +170,9 @@ function refreshProductionStatus() {
     if (description) studio.setAttribute("aria-describedby", description);
     else studio.removeAttribute("aria-describedby");
   }
+  restoreEstimateWait();
   if (focused) {
+    if (focus) delete focus.estimateWait;
     const target = focus && $$("button", next).find(button => Object.entries(focus).every(([key, value]) => button.dataset[key] === value));
     const heading = $("h2", next);
     if (!target && heading) heading.tabIndex = -1;

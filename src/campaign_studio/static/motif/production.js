@@ -69,6 +69,19 @@ function showEstimateWait(estimate, target) {
     button.setAttribute("aria-busy", "true");
   }
 }
+// The sidebar or a genuinely changed card may have been replaced. Keep the
+// original action for the awaiting handler and move only its visual feedback.
+function restoreEstimateWait() {
+  const estimate = productionPreparation;
+  if (estimate?.status !== "pending" || estimate.campaign !== draft?.campaign_id ||
+      !estimate.waitButtons?.some(button => !button.isConnected)) return;
+  if (estimate.destination) return showEstimateWait(estimate, estimate.destination);
+  const choice = estimate.productAction?.dataset;
+  if (!choice) return;
+  const replacement = $$("button[data-pr-action]").find(button =>
+    button.dataset.prAction === choice.prAction && button.dataset.prId === choice.prId);
+  showEstimateWait(estimate, replacement);
+}
 function currentPreparation() {
   return productionPreparation?.campaign === draft?.campaign_id &&
     (productionPreparation.status === "pending" || productionPreparation.basis === JSON.stringify(currentBriefValue()))

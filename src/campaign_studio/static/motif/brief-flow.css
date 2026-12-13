@@ -700,9 +700,14 @@
   font-weight: 650;
   color: #43553d;
 }
+/* Hold the photo in place as the two-line contrast hint appears or clears. */
+.bf-contrast-space {
+  min-height: 2.8em;
+  font-size: 13px;
+  margin-bottom: 8px;
+}
 .bf-contrast-hint:empty { display: none; }
 .bf-contrast-hint {
-  margin: 0 0 8px;
   font-weight: 650;
   font-size: 13px;
   line-height: 1.4;
@@ -1176,7 +1181,7 @@
   }
 }
 .bf-preview-stage {
-  height: clamp(300px, calc(100dvh - 512px), 388px);
+  height: clamp(272px, calc(100dvh - 556px), 388px);
 }
 .bf-override {
   padding: 0;

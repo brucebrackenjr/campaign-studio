@@ -554,3 +554,45 @@ test("a delayed estimate opens only the last editor and respects navigation", as
     assert.deepEqual(h.plain('opened'), navigate ? [] : ["product:b"]);
   }
 });
+
+test("the Edit product wait marker never makes an unchanged card look new", () => {
+  const h = harness();
+  const button = { "data-estimate-wait": "", "aria-busy": "true", name: "Edit product" };
+  const card = { cloneNode(deep) {
+    assert.equal(deep, true);
+    const copy = { ...button };
+    return {
+      querySelectorAll(selector) {
+        return selector === "button[data-estimate-wait]" ? [{ removeAttribute: name => delete copy[name] }] : [];
+      },
+      get outerHTML() { return JSON.stringify(copy); },
+    };
+  } };
+  assert.equal(h.run("productCardContent")(card), JSON.stringify({ name: "Edit product" }));
+  assert.equal(button["aria-busy"], "true");
+});
+
+test("an estimate follows a replaced control by product and action without changing the queued click", () => {
+  const h = harness();
+  const control = (prAction, prId) => ({
+    dataset: {prAction, prId}, isConnected:true,
+    setAttribute(name, value) { this[name] = value; },
+    removeAttribute(name) { delete this[name]; },
+  });
+  const original = control("edit", "b"), other = control("edit", "a");
+  const alternative = control("choose", "b"), replacement = control("edit", "b");
+  const estimate = {status:"pending", productAction:original};
+  h.run("document").querySelectorAll = () => [other, alternative, replacement];
+  estimate.campaign = h.run("draft.campaign_id");
+  h.run("value => { productionPreparation = value; }")(estimate);
+  h.run("showEstimateWait")(estimate, original);
+  h.run("restoreEstimateWait()");
+  assert.equal(original["aria-busy"], "true");
+  original.isConnected = false;
+  h.run("restoreEstimateWait()");
+  assert.equal(estimate.productAction, original);
+  assert.equal(replacement["aria-busy"], "true");
+  for (const el of [original, other, alternative]) assert.equal(el["aria-busy"], undefined);
+  h.run("showEstimateWait")(estimate);
+  assert.equal(replacement["aria-busy"], undefined);
+});

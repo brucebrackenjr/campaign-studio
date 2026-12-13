@@ -4,6 +4,7 @@ import asyncio
 import copy
 import hashlib
 import json
+import secrets
 import sqlite3
 from contextlib import suppress
 from functools import lru_cache
@@ -654,6 +655,14 @@ def routes(templates, settings):
                 "cap": settings.product_limit,
             },
         )
+
+    @router.head("/api/motif/session")
+    async def check_session(request: Request):
+        # A restart changes the token even when the workspace is unchanged.
+        # No job or campaign identifier is needed to check a running download.
+        token = request.headers.get("x-campaign-token", "")
+        current = token.isascii() and secrets.compare_digest(token, request.app.state.csrf)
+        return Response(status_code=204 if current else 403)
 
     @router.get("/api/motif/workspace")
     async def catalog(request: Request):

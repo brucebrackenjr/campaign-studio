@@ -234,6 +234,36 @@ class StudioScene {
       };
     return body;
   }
+  // Only a pre-handler session refusal can trigger immediate renewal. A lost
+  // save reply uses the queue's separate, receipt-backed recovery path.
+  async requestScene(action, body, { signal, interrupted = false } = {}) {
+    const url = `/api/campaigns/${this.owner.campaign}/scene/${action}`;
+    const send = () => api(url, body, { signal });
+    const expired = error => error.status === 403 && error.code === "session";
+    if (!interrupted) {
+      try { return await send(); }
+      catch (error) { if (!expired(error)) throw error; }
+    }
+    const reconnect = () => Object.assign(new Error(
+      "Motif couldn’t reconnect. Keep this tab open, check that Motif is running, and try again.",
+    ), { code: "session" });
+    const session = await readLocalSession().catch(() => null);
+    if (!this.current() || signal?.aborted) throw new Error("The editing target changed.");
+    if (!session) {
+      if (interrupted) throw new TypeError("No local session");
+      throw reconnect();
+    }
+    if (!session.sameWorkspace) {
+      const original = $('meta[name="campaign-workspace-name"]')?.content;
+      throw Object.assign(new Error(
+        "The workspace changed. Keep this tab open. Restart Motif with the original data folder, then try again." +
+        (original ? ` Original folder: ${original}` : ""),
+      ), { code: "workspace_changed" });
+    }
+    $('meta[name="campaign-token"]').content = session.token;
+    try { return await send(); }
+    catch (error) { throw expired(error) ? reconnect() : error; }
+  }
   createSaveQueue() {
     const scene = this;
     this.queue = compositionSaveQueue({
@@ -249,6 +279,8 @@ class StudioScene {
           // The first packet may predate Reset or a newer style choice.
           if (!scene.previewError && needsLayout()) await scene.refresh();
           if (needsLayout()) {
+            if (["workspace_changed", "session"].includes(scene.previewError?.code))
+              throw scene.previewError;
             const error = new Error(
               "The text preview could not be prepared. Retry the preview to keep your layout and style choices.",
             );
@@ -265,6 +297,9 @@ class StudioScene {
         if (!scene.current()) return;
         if (state.error?.scheduleSceneRetry)
           scene.resumeTimer = setTimeout(() => scene.resumeLocalSave(), 3000);
+        if (["session", "workspace_changed"].includes(state.error?.code) &&
+            state.error.code === scene.previewError?.code)
+          scene.status("");
         paintStudioSave(state);
       },
       send: async (attempt) => {
@@ -280,20 +315,7 @@ class StudioScene {
         if (!scene.current()) throw new Error("The editing target changed.");
         attempt.request ||= scene.body(attempt.captured);
         try {
-          if (attempt.interrupted) {
-            // A different local server may now own this port. Only resume
-            // against the original workspace, retaining the original version.
-            const session = await readLocalSession();
-            if (!session) throw new TypeError("No local session");
-            if (!session.sameWorkspace)
-              throw new Error("The workspace changed. Reopen the original workspace before trying again.");
-            if (!scene.current()) throw new Error("The editing target changed.");
-            $('meta[name="campaign-token"]').content = session.token;
-          }
-          return await api(
-            `/api/campaigns/${scene.owner.campaign}/scene/save`,
-            attempt.request,
-          );
+          return await scene.requestScene("save", attempt.request, { interrupted: attempt.interrupted });
         } catch (error) {
           // Only the local scene endpoint records a receipt for this exact edit.
           if (error.name === "TypeError" && !error.status) {
@@ -321,6 +343,9 @@ class StudioScene {
           // Cancel only the preview, then request the new saved version.
           scene.queued = true;
           scene.readController.abort();
+        } else if (scene.previewError?.name === "TypeError" ||
+                   ["workspace_changed", "session"].includes(scene.previewError?.code)) {
+          scene.schedulePreview();
         }
         scene.recoverSupersededPreview();
         // The saved version changes, but the same local scene and any newer input remain.
@@ -388,8 +413,8 @@ class StudioScene {
     this.rejectedPreviewVersion = null;
     const controller = this.readController = new AbortController();
     try {
-      const result = await api(
-        `/api/campaigns/${this.owner.campaign}/scene/preview`,
+      const result = await this.requestScene(
+        "preview",
         this.body(this.state, { preview: true }),
         { signal: controller.signal },
       );
@@ -452,7 +477,9 @@ class StudioScene {
       else {
         this.previewError = error;
         if (error.status === 409) this.rejectedPreviewVersion = revision;
-        if (!saveConflict) {
+        const sameSaveError = ["session", "workspace_changed"].includes(error.code) &&
+          error.code === this.queue?.state().error?.code;
+        if (!saveConflict && !sameSaveError) {
           const updating = error.code === "composition_conflict" &&
             typeof operation !== "undefined" && operation?.active && operation.run_id === model.run?.id;
           const detail = error.name === "TypeError" || error.status >= 500 ||
@@ -492,8 +519,16 @@ class StudioScene {
   status(message, retry = false) {
     if (!this.current()) return;
     const foot = $('[data-ws-slot="commit"]', this.owner.root);
+    // A failure takes space from the scrollable tool panel. Keep a previously
+    // visible Reset button reachable when the recovery action appears.
+    const controls = this.owner.root.querySelector?.(".ws-control-body");
+    const reset = controls?.querySelector('[data-scene-action="reset-text"]');
+    const keepReset = message && foot.hidden && reset &&
+      reset.getBoundingClientRect().bottom <= controls.getBoundingClientRect().bottom;
     foot.hidden = !message;
     foot.innerHTML = `<p role="status" data-ws-slot="status">${esc(message)}</p>${retry ? '<button type="button" class="btn small" data-scene-action="retry">Retry preview</button>' : ""}`;
+    if (keepReset && (reset === document.activeElement || !controls.contains(document.activeElement)))
+      controls.scrollTop = controls.scrollHeight;
   }
   setMode(mode, block) {
     if (this.gesture) return;

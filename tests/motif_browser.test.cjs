@@ -1406,6 +1406,9 @@ test("Cancel export dismisses an interrupted transfer while the server is still 
 test("ZIP progress stops while a rejected session is being checked", async () => {
   for (const same of [false, true]) {
     const h = harness(), events = [];
+    const button = h.get("#overlay [data-action='confirmPartial'], #overlay [data-action='retryExport']");
+    button.textContent = "Retry ZIP download";
+    h.run('exportRecovery = {operationId:"job", progress:{completed:3}}');
     h.context.model.manifest.metrics = {completed_images: 6};
     h.context.damagedFiles = () => false;
     h.context.$ = (key, root) => root ? root.querySelector(key) : h.get(key);
@@ -1418,15 +1421,16 @@ test("ZIP progress stops while a rejected session is being checked", async () =>
     h.context.api = async path => events.push(path);
     h.context.watchDeliveryProgress = () => {events.push("watch");return () => events.push("stop")};
     h.context.fetch = async () => {
-      events.push("check");
+      events.push(button.textContent);
       return {ok:true, text:async()=>""};
     };
     h.context.apiResponse = async () => {
-      events.push("submit");
+      events.push(button.textContent);
       throw Object.assign(new Error("Denied"), {status:403, code:"session"});
     };
     await h.run('downloadZIP(false,"job")');
-    assert.deepEqual(events, ["watch","submit","stop","check",...(same?["watch","submit","stop"]:[])]);
+    assert.deepEqual(events, ["watch","Requesting ZIP…","stop","Checking workspace…",...(same?["watch","Requesting ZIP…","stop"]:[])]);
+    assert.equal(button.textContent, "Retry ZIP download");
   }
 });
 
@@ -1467,13 +1471,21 @@ test("ZIP progress waits for the same live session and ignores a late check afte
     const h = harness(), calls = [];
     let finish;
     h.get('meta[name="campaign-token"]').content = "original";
-    h.context.readLocalSession = () => new Promise(resolve => { finish = resolve; });
+    h.context.fetch = (url, options) => new Promise(resolve => {
+      assert.equal(url, "/api/motif/session");
+      assert.equal(options.method, "HEAD");
+      assert.equal(options.headers["X-Campaign-Token"], "original");
+      assert.equal(options.cache, "no-store");
+      assert.equal(options.redirect, "error");
+      finish = resolve;
+    });
     h.context.api = async path => { calls.push(path); return {}; };
     h.run('stopProgress=watchDeliveryProgress(C.id,"original-job",null)');
     const pending = h.timers.shift()();
     assert.deepEqual(calls, []);
     if (mode === "late") h.run("stopProgress()");
-    finish(mode === "offline" ? null : {sameWorkspace: mode !== "other", token: mode === "renewed" ? "new" : "original"});
+    if (mode === "renewed") h.get('meta[name="campaign-token"]').content = "new";
+    finish({status: mode === "offline" ? 503 : mode === "other" ? 403 : 204});
     await pending;
     assert.equal(calls.length, mode === "same" ? 1 : 0);
     h.run("stopProgress()");

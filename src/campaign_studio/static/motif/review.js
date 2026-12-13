@@ -234,8 +234,15 @@ async function retryExport() {
 }
 async function sameDeliverySession() {
   try {
-    const session = await readLocalSession();
-    return session?.sameWorkspace && session.token === $('meta[name="campaign-token"]')?.content;
+    // A process owns one workspace and generates a fresh token on startup.
+    // Avoid rendering and parsing the whole workbench on every progress poll.
+    const token = $('meta[name="campaign-token"]')?.content;
+    if (!token) return false;
+    const response = await fetch("/api/motif/session", {
+      method: "HEAD", mode: "same-origin", redirect: "error", cache: "no-store",
+      headers: { "X-Campaign-Token": token },
+    });
+    return response.status === 204 && token === $('meta[name="campaign-token"]')?.content;
   } catch { return false; }
 }
 function deliveryCount(completed, total) {
@@ -293,12 +300,6 @@ async function downloadZIP(allowPartial, retryOperationId = null, outputIds = nu
   const button = $("#overlay [data-action='confirmPartial'], #overlay [data-action='retryExport']") ||
     $("[data-action='exportZip']");
   const label = button?.textContent;
-  const showCount = () => {
-    if (!button) return;
-    const completed = retryOperationId && exportRecovery?.operationId === retryOperationId ? exportRecovery.progress?.completed || 0 : 0;
-    button.textContent = deliveryCount(completed, count);
-    button.setAttribute("aria-busy", "true");
-  };
   const operationId = retryOperationId || crypto.randomUUID().replaceAll("-", "");
   try {
     const payload = {
@@ -310,7 +311,11 @@ async function downloadZIP(allowPartial, retryOperationId = null, outputIds = nu
     // Poll only while this request is rendering. A rejected session must
     // finish the workspace check before another attempt can start polling.
     const submit = async () => {
-      showCount();
+      // Until this server reports progress, a retry might still be rejected.
+      if (button) {
+        button.textContent = "Requesting ZIP…";
+        button.setAttribute("aria-busy", "true");
+      }
       const stopProgress = watchDeliveryProgress(campaign, operationId, button);
       try {
         return await apiResponse(`${target}/zip`, payload);

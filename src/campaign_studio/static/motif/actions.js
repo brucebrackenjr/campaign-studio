@@ -247,7 +247,10 @@ function render({ preserveModal = false } = {}) {
   if (page === "review" && reviewTab !== "product" && typeof retainNavigationView === "function")
     retainNavigationView();
   if (page === "review" && reviewTab === "product" && $(".ws-workspace")) mountStudioVisit();
-  if (page === "production") queueMicrotask(ensureProductionPlan);
+  if (page === "production") {
+    restoreEstimateWait();
+    queueMicrotask(ensureProductionPlan);
+  }
 }
 function openModal(name) {
   captureCampaignCreation();
@@ -400,6 +403,7 @@ async function navigate(target, handoff = null) {
   if (studioWorkspace && !await leaveStudioWorkspace({ keepEntry: target !== "review" })) return;
   if (target !== "campaign" && typeof guardBrandNavigation === "function" &&
       guardBrandNavigation({ kind: "page", target })) return;
+  let estimateFailed = false;
   if (draft && page === "production") {
     const estimate = currentPreparation();
     if (estimate?.status === "pending" && estimate.finished) {
@@ -409,6 +413,7 @@ async function navigate(target, handoff = null) {
       await estimate.finished;
       if (draft !== owner || page !== "production" || modal !== dialog) return;
       target = estimate.destination;
+      estimateFailed = estimate.status === "error";
     }
   }
   if (draft && !await flushCurrentWork()) {
@@ -437,6 +442,8 @@ async function navigate(target, handoff = null) {
   closeModal();
   updateURL();
   render();
+  if (estimateFailed && page !== "production")
+    toast("The estimate didn’t finish. Return to Production to try again. No image generation started.");
   scrollTo(0, 0);
   return true;
 }
@@ -1060,7 +1067,9 @@ document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") { event.preventDefault(); cancelStudioTool(); }
     return;
   }
-  if (modal === "frame" && frameSaving && event.key === "Escape") {
+  // Escape follows the same rule as the visible Close button during a download.
+  if (event.key === "Escape" && ((modal === "frame" && frameSaving) ||
+      (["partial-export", "export-failure"].includes(modal) && $("#overlay button.close")?.disabled))) {
     event.preventDefault();
     return;
   }
@@ -1189,7 +1198,7 @@ async function dispatchAction(data) {
   try {
     for (const button of waiting) button.disabled = true;
     if (retryBody) {
-      retryDialog.querySelector("#dialog-title").textContent = "Preparing your ZIP…";
+      retryDialog.querySelector("#dialog-title").textContent = "ZIP download";
       retryBody.hidden = true;
     }
     busy = true;
