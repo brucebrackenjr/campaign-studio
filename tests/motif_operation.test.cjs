@@ -1099,6 +1099,29 @@ test('Individual PNGs focuses the rendered download destination without queued t
   }
 });
 
+test("dialog Tab shows keyboard focus after a pointer open until the next pointer press", () => {
+  const h = harness(), overlay = h.get("#overlay"), { document } = h.context;
+  h.run('modal="product"');
+  const classes = new Set();
+  overlay.classList = { add: name => classes.add(name), remove: name => classes.delete(name) };
+  const controls = ["close", "photo", "generate", "done"].map(name => ({
+    name, tabIndex: 0, getClientRects: () => [{}], closest: () => null,
+    focus() {
+      assert.ok(classes.has("tab-navigation"));
+      document.activeElement = this;
+    },
+  }));
+  document.querySelector = selector => selector === "#overlay.tab-navigation" ? overlay : h.get(selector);
+  overlay.querySelectorAll = () => controls;
+  for (const shiftKey of [false, true]) {
+    document.activeElement = controls[0];
+    h.handlers.keydown({ key: "Tab", shiftKey, preventDefault() {} });
+    assert.equal(document.activeElement.name, shiftKey ? "done" : "photo");
+    h.handlers.pointerdown();
+    assert.equal(classes.has("tab-navigation"), false);
+  }
+});
+
 test('ordinary modal close and cancel still restore focus before and after the caller rerenders', () => {
   for (const cancel of [false, true]) {
     const h = harness(), microtasks = [], focused = [];

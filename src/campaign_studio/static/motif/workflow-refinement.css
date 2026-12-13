@@ -63,6 +63,12 @@
 #creation-feedback { min-width: 0; overflow-wrap: anywhere; }
 #creation-feedback.creation-error { color: #9c2e18; }
 #creation-feedback + .btn { flex: none; }
+#overlay.tab-navigation :is(button, a):focus:not(:focus-visible) {
+  outline: 3px solid #1c6256;
+  outline-offset: 4px;
+}
+/* An inset outline keeps the adjacent image choice from covering one edge. */
+#overlay.tab-navigation .pr-mode-choice button:focus { outline-offset: -3px; }
 .campaign-creation-routes { display: flex; gap: 8px; margin-bottom: 24px; }
 .campaign-creation-routes .btn { flex: 1; }
 .campaign-creation-routes [aria-selected="true"] { background: #e9eedf; border-color: #58754d; box-shadow: inset 0 -3px #58754d; }

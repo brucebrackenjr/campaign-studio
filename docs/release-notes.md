@@ -1,7 +1,7 @@
 # Motif v0.4.2 – Studio and campaign refinements
 
 - Opening a product and closing it without edits preserves its description and separate image instructions in Campaign and Production. Editing the credit keeps both intact.
-- Switching image sources keeps focus on the selected option. When you close the editor, focus returns to the product button you used to open it.
+- When you open the product editor with the mouse and switch to the keyboard, you can see which button has focus. Switching image sources keeps focus on the selected option. When you close the editor, focus returns to the product button you used to open it.
 - Studio keeps Reset and its focus outline visible during a long save warning. On shorter screens, returning to the text or tabbing back to **Try again** brings the warning into view when it fits. When a retry confirms a save, Studio shows progress right away if it still needs a new preview.
 - If another tab has changed the campaign and Studio cannot load the image, **Refresh** opens the latest version. If you open a missing attachment in its own tab, Motif links you back to Brand for a logo or the affected product in Production for a photo. The keyboard focus stays in view, and the product buttons in Campaign and Production identify the product for screen readers.
 - While Studio waits for confirmation of a save, it flags an outdated preview. A disabled thumbnail no longer suggests clicking it to retry.

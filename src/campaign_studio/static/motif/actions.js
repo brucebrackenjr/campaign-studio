@@ -1066,6 +1066,9 @@ async function poll(id = draft.campaign_id, runId = model?.run?.id) {
   }
 }
 
+document.addEventListener("pointerdown", () => {
+  $("#overlay.tab-navigation")?.classList.remove("tab-navigation");
+}, true);
 document.addEventListener("keydown", (event) => {
   if (modal === "logo" || localDialog) return;
   if (
@@ -1119,6 +1122,9 @@ document.addEventListener("keydown", (event) => {
         ? controls.length - 1
         : 0
       : (index + (event.shiftKey ? -1 : 1) + controls.length) % controls.length;
+  // WebKit can still treat focus() as pointer input after a mouse-opened dialog.
+  // Keep the Tab cue on the host when changing the image source replaces the buttons.
+  $("#overlay").classList.add("tab-navigation");
   controls[next].focus();
 });
 window.addEventListener("pagehide", () => rememberPendingRename());
