@@ -344,6 +344,15 @@ function campaignNeedsImage() {
     : !model?.source_urls?.[product.id] && !model?.concept_previews?.[product.id] &&
       (product.source?.role === "concept" || !product.source?.path));
 }
+function focusAttachmentAction(target) {
+  if (!target) return;
+  target.focus({ preventScroll: true });
+  // Leave room for the entire focus ring without scrolling a visible header away.
+  const box = target.getBoundingClientRect();
+  if (box.top < 8 || box.bottom > window.innerHeight - 8)
+    target.scrollIntoView({ block: "center" });
+}
+
 async function openCampaign(id, target = null, gallery = null, handoff = null, attachment = "") {
   if (typeof retainNavigationView === "function") retainNavigationView();
   closeModal();
@@ -388,13 +397,11 @@ async function openCampaign(id, target = null, gallery = null, handoff = null, a
   const context = model.project?.authored.ui_context;
   if (brandLink) {
     const logo = $('#brief-root [data-bf-action="upload-logo"]') || $("#bf-tab-brand");
-    logo?.focus({ preventScroll: true });
-    logo?.scrollIntoView({ block: "center" });
+    focusAttachmentAction(logo);
   } else if (photoLink) {
     const edit = Array.from(document.querySelectorAll('.pr-product-card [data-pr-action="edit"]'))
       .find(el => "#product-" + encodeURIComponent(el.dataset.prId) === attachment);
-    edit?.focus({ preventScroll: true });
-    edit?.scrollIntoView({ block: "center" });
+    focusAttachmentAction(edit);
   } else {
     await reopenProjectEditor(savedGallery && context ? { ...context, language: savedGallery.lang } : context);
   }

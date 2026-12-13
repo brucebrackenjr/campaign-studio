@@ -194,8 +194,28 @@
 .ws-workspace .ws-reset-control { margin-top: auto; padding-top: 8px; }
 .ws-workspace .ws-reset-control .btn { min-height: 40px; padding: 8px 16px; font-size: 14px; }
 .ws-workspace .ws-save-recovery { color: #a72e20; font-size: 13px; line-height: 1.5; }
-.ws-workspace .ws-save-recovery p { margin: 6px 0; white-space: pre-line; overflow-wrap: anywhere; }
-.ws-workspace .ws-save-recovery button { display: block; margin-top: 8px; }
+.ws-workspace .ws-save-recovery p { margin: 3px 0; white-space: pre-line; overflow-wrap: anywhere; }
+.ws-workspace .ws-save-recovery button { display: block; margin-top: 4px; }
+/* A save alert and preview status can appear together. Reclaim spare
+   spacing in Text before the panel needs to scroll, keeping all tools usable. */
+.ws-workspace .ws-control-body:has(.ws-save-recovery):has([data-scene-action="reset-text"]) { gap: 8px; padding-block: 8px; }
+.ws-workspace.mf-editor.is-direct .ws-save-recovery ~ .mf-editor-tools:has([data-scene-action="reset-text"]) { gap: 8px; }
+.ws-workspace .ws-save-recovery ~ .mf-editor-tools :is(.ws-blocks, .mf-word-field, .mf-text-style) { margin-bottom: 0; }
+.ws-workspace .ws-save-recovery ~ .mf-editor-tools .mf-word-field textarea { padding-block: 6px; }
+.ws-workspace .ws-save-recovery ~ .mf-editor-tools [data-scene-action="reset-text"] { min-height: 40px; padding: 8px 16px; font-size: 14px; }
+.ws-workspace .ws-controls:has(.ws-save-recovery):has([data-scene-action="reset-text"]) .ws-controls-heading { padding-block: 6px; }
+.ws-workspace .ws-save-recovery:has(~ .mf-editor-tools [data-scene-action="reset-text"]) { line-height: 1.36; }
+.ws-workspace.mf-editor.is-direct .ws-save-recovery ~ .mf-editor-tools .mf-instructions p { line-height: 1.3; margin-top: 0; }
+.ws-workspace.mf-editor.is-direct .ws-save-recovery ~ .mf-editor-tools .mf-instructions strong { margin-bottom: 2px; }
+.ws-workspace .ws-control-footer.is-stale {
+  color: #a72e20; background: #fff3ee; border-top-color: #d99c8e; font-weight: 650;
+}
+.ws-workspace .ws-formats button[aria-description] .ws-thumb { position: relative; }
+.ws-workspace .ws-formats button[aria-description] .ws-thumb::after {
+  content: "!"; position: absolute; top: 2px; right: 2px;
+  display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%;
+  color: white; background: #a72e20; box-shadow: 0 0 0 1px white; font: 700 14px/1 Arial, sans-serif;
+}
 /* Keep the slow-operation status beside the tool name. A delayed read or
    a drag against the edge must not move the control under the pointer. */
 .ws-workspace .ws-controls-heading {

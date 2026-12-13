@@ -212,13 +212,15 @@ test('navigation retries pending metadata through the same save queue',async()=>
 test('source-backed invalid layout keeps every repair tool and format reachable; missing source stays blocked', () => {
   const f=fixture();f.run('refreshStudioTargets=actualRefreshStudioTargets');
   const modes=['inspect','framing','logo','text'].map(wsMode=>({dataset:{wsMode}}));
-  const square={dataset:{wsFormat:'1:1'},setAttribute(key,value){this[key]=value}},thumb={innerHTML:''};
+  const square={dataset:{wsFormat:'1:1'},title:'Preview unavailable.', 'aria-description':'Preview unavailable.',
+    setAttribute(key,value){this[key]=value},removeAttribute(key){delete this[key]}},thumb={innerHTML:''};
   f.context.FMT=[{ratio:'1:1',name:'Square'}];f.context.outputFor=()=>({id:'product/en-US/1x1',url:null});
   f.context.model={rule_withheld_outputs:[]};f.context.canEditProduct=()=>true;f.context.canEditLogo=()=>true;
   f.context.$=selector=>selector==='.ws-thumb'?thumb:{};
   f.context.$$=selector=>selector==='[data-ws-mode]'?modes:[square];
   f.run('refreshStudioTargets()');
   assert.ok(modes.every(button=>!button.disabled));assert.equal(square.disabled,false);
+  assert.equal(square.title,undefined);assert.equal(square['aria-description'],undefined);
   assert.equal(f.run('studioTextAvailable()'),true);
   f.context.canEditProduct=()=>false;f.context.canEditLogo=()=>false;
   f.run('refreshStudioTargets()');

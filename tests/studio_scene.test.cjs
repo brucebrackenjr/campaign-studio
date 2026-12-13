@@ -1026,7 +1026,7 @@ test("a successful save repairs a disconnected preview and clears its stale noti
 
 test("an expanded retry footer keeps a previously visible Reset in view", t => {
   const {scene, globals} = harness(t);
-  const footer = { hidden:false };
+  const footer = { hidden:false, classList:{ toggle(key,on) {footer[key] = on;} } };
   const reset = {getBoundingClientRect: () => ({top:470,bottom:517})};
   const panel = {
     querySelector: () => reset, scrollHeight:480, scrollTop:190,
@@ -1037,7 +1037,11 @@ test("an expanded retry footer keeps a previously visible Reset in view", t => {
   globals.document = {activeElement:reset};
   scene.owner.root.querySelector = () => panel;
   delete scene.status;
+  scene.status("Preview out of date.");
+  assert.equal(footer["is-stale"],true);
+  panel.scrollTop = 190;
   scene.status("Preview unavailable",true);
+  assert.equal(footer["is-stale"],false);
   assert.equal(panel.scrollTop,480);
   panel.scrollTop = 27;
   globals.document.activeElement = {};
@@ -1283,7 +1287,9 @@ test("an unresolved receipt owns the recovery message and retries before new lay
   assert.deepEqual(requests[2].request, requests[0].request);
   assert.match(requests[2].path, /scene\/save$/);
   delete scene.state.pendingTextReset;
+  scene.owner.root.querySelector = key => key === ".ws-control-footer.is-stale" ? {} : null;
   acknowledge(2, "v2"); await retry;
+  assert.equal(messages.at(-1).message, "Updating preview…");
   assert.equal(scene.queue.state().pending, false);
   assert.equal(scene.rejectedPreviewVersion, null);
 });

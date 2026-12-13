@@ -90,6 +90,28 @@ test('reviewed missing concept means one source request, while the same board ow
   assert.doesNotMatch(html,/<table|To create|To update/);
 });
 
+test("attachment focus keeps the header visible unless the keyboard outline would clip", () => {
+  const h = harness();
+  h.run(`
+    window.innerHeight = 844;
+    const calls = [];
+    const target = (top, bottom) => ({
+      focus(options) { calls.push(["focus", options.preventScroll]); },
+      getBoundingClientRect() { return {top, bottom}; },
+      scrollIntoView(options) { calls.push(["scroll", options.block]); }
+    });
+    focusAttachmentAction(null);
+    focusAttachmentAction(target(520, 555));
+    focusAttachmentAction(target(808, 841));
+    focusAttachmentAction(target(2, 46));
+  `);
+  assert.deepEqual(h.plain("calls"), [
+    ["focus", true],
+    ["focus", true], ["scroll", "center"],
+    ["focus", true], ["scroll", "center"],
+  ]);
+});
+
 test('Production identifies each product in button names and escapes user wording', () => {
   const h = harness();
   h.run(`draft.products[0].name='Lamp "North" & <Co>';model.plan_brief=copy(draft);model.source_urls={a:'image-a'}`);

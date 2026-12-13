@@ -325,6 +325,10 @@ function refreshStudioThumbnail(button, thumbnail, output, format, url) {
       owner.localThumbnail?.target === target && owner.localThumbnail.signature === null) return;
   if (shown?.tagName === 'CANVAS' && owner.localThumbnail?.format === format &&
       owner.localThumbnail.target === target && owner.localThumbnail.signature === signature) return;
+  if (!url || (state && state.target !== target)) {
+    button.removeAttribute("title");
+    button.removeAttribute("aria-description");
+  }
   if (!state) {
     state = { signature, target, url, sequence: 0 };
     owner.thumbnails.set(button, state);

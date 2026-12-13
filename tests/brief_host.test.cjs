@@ -549,7 +549,8 @@ test('missing Campaign images open the existing product editor and attachment hi
   h.run("draft.products[0].source.path='Campaigns/Test-12345678/Assets/Products/attached.jpg';refreshBriefFlow()");
   const attached=h.run("MotifBriefFlow.renderBrief({...briefHost.vm,tab:'products'})");
   assert.match(attached,/class="bf-product-photo-button" data-bf-action="edit-product:a"/);
-  assert.match(attached,/Inspect source/);
+  assert.match(attached,/aria-label="Edit product – Alpha"/);
+  assert.match(attached,/aria-label="Inspect source – Alpha"/);
   await h.run("briefAction(briefHost,'source:a')");
   assert.equal(actions.at(-1),'productSource:a');
   assert.equal(h.run('briefHost.vm.products[0].attachmentHint'),null);

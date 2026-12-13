@@ -410,6 +410,8 @@ class StudioScene {
     if (!this.rejectedPreviewVersion || this.rejectedPreviewVersion ===
         (model.composition_version || model.version)) return;
     this.rejectedPreviewVersion = null;
+    if (this.owner.root.querySelector?.(".ws-control-footer.is-stale"))
+      this.status("Updating preview…");
     this.schedulePreview();
   }
   acceptsProduction(result) {
@@ -642,6 +644,7 @@ class StudioScene {
       (returnFocus && this.state.pendingTextReset) ||
       reset.getBoundingClientRect().bottom <= controls.getBoundingClientRect().bottom + 1
     );
+    foot.classList?.toggle("is-stale", message === "Preview out of date.");
     foot.hidden = !message;
     if (retry && retryButton) {
       const text = foot.querySelector('[data-ws-slot="status"]');

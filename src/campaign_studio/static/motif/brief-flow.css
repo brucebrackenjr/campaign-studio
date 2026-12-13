@@ -1326,6 +1326,16 @@
 .bf-palette-head {
   min-height: 30px;
 }
+@media (max-width: 380px) {
+  .bf-palette-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px 8px;
+  }
+  .bf-palette-head .bf-row { display: contents; }
+  .bf-palette-head .bf-row span { grid-column: 1; grid-row: 2; }
+  .bf-palette-head .bf-button { grid-column: 2; grid-row: 1 / 3; }
+}
 .bf-palette-cell {
   scroll-margin-block: 12px;
   padding: 5px;
