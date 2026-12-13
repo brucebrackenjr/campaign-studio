@@ -68,6 +68,23 @@ test("a compact fallback logo stays above the headline with separate 26px grips"
   assert.equal(embeddedLogoFrame({ left: 10, top: 8, width: 6, height: 4 }, { width: 384, height: 216 }).height, 64);
 });
 
+test("the fallback logo frame clears the top rim without moving the lower grips", () => {
+  const context = vm.createContext({});
+  for (const name of ["direct-manipulation", "logo-controls"])
+    vm.runInContext(readFileSync("src/campaign_studio/static/motif/" + name + ".js", "utf8"), context);
+  const { embeddedLogoFrame } = context.MotifLogo.geometry;
+  const canvas = { width: 384, height: 216 };
+  for (const height of [39.125, 41.25, 43.5, 64, 82.5]) {
+    for (const top of [0, 0.75, 6.5, canvas.height - height]) {
+      const rect = { left: 20, top, width: 66, height };
+      const frame = embeddedLogoFrame(rect, canvas);
+      assert.equal(frame.top, Math.max(0, top - 2));
+      assert.equal(frame.top + frame.height, top + height);
+      assert.equal(frame.expanded, false);
+    }
+  }
+});
+
 test("small-logo selection expands screen controls without changing artwork or resize anchors", () => {
   const context=vm.createContext({});
   vm.runInContext(readFileSync('src/campaign_studio/static/motif/direct-manipulation.js','utf8'),context);

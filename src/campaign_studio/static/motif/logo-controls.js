@@ -48,6 +48,11 @@
     const center = rect.top + rect.height / 2;
     frame.top = Math.max(0, Math.min(center - frame.height / 2, canvas.height - frame.height));
     frame.expanded = frame.width > rect.width + 0.01 || frame.height > rect.height + 0.01;
+    // Leave room for the 2px inset outline above the artwork. Keep the
+    // lower grips clear of the headline and preserve the grab-area tint.
+    const top = Math.max(0, Math.min(frame.top, rect.top - 2));
+    frame.height += frame.top - top;
+    frame.top = top;
     return frame;
   }
   const geometry={dimensions,constrain,move,resize,fitReplacement,defaultPlacement,selectionFrame,embeddedLogoFrame};
