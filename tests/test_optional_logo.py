@@ -254,6 +254,9 @@ def test_unfinished_palette_keeps_logo_and_supplied_photo_available(unbranded, m
     ]:
         document = client.get(logo, headers=headers)
         assert document.status_code == 404 and "Open workbench" in document.text
+        assert document.headers["cache-control"] == "no-store"
+        assert "No logo is selected yet." in document.text
+        assert f'href="/campaigns/{cid}/campaign">Open Campaign' in document.text
     for suffix in ("logo", "sources/product-1/1x1"):
         unknown = client.get(
             f"/campaigns/missing-campaign/{suffix}", headers={"Accept": "image/png"}
@@ -266,6 +269,9 @@ def test_unfinished_palette_keeps_logo_and_supplied_photo_available(unbranded, m
     assert unknown_photo.status_code == 404
     assert unknown_photo.headers["cache-control"] == "no-store"
     assert unknown_photo.json()["code"] == "missing_source"
+    page = client.get(f"/campaigns/{cid}/sources/unknown/1x1")
+    assert page.status_code == 404 and "Photo unavailable" in page.text
+    assert f'href="/campaigns/{cid}/production">Open Production' in page.text
     original = ws.storage.path(brief.brand.logo_path).read_bytes()
     value = brief.model_dump(mode="json")
     value["brand"]["palette"].append("")
@@ -287,7 +293,9 @@ def test_unfinished_palette_keeps_logo_and_supplied_photo_available(unbranded, m
     path = ws.storage.path(brief.brand.logo_path)
     assert path.read_bytes() == original
     path.write_bytes(b"X" * len(original))
-    assert client.get(logo).status_code == 404
+    page = client.get(logo)
+    assert page.status_code == 404 and "The selected logo is unavailable." in page.text
+    assert f'href="/campaigns/{cid}/campaign">Open Campaign' in page.text
 
 
 def test_attachment_previews_require_owned_images_even_in_an_unfinished_draft(unbranded):

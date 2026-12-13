@@ -326,7 +326,17 @@ function refreshStudioThumbnail(button, thumbnail, output, format, url) {
     state = { signature, target, url, sequence: 0 };
     owner.thumbnails.set(button, state);
     // The shell has already requested this exact target. Retain that node.
-    if (shown && url && shown.getAttribute("src") === url) return;
+    if (shown && url && shown.getAttribute("src") === url) {
+      const unavailable = () => {
+        if (studioWorkspace !== owner || thumbnail.querySelector("img") !== shown) return;
+        thumbnail.innerHTML = '<span aria-hidden="true">–</span>';
+        button.title = "Preview unavailable.";
+      };
+      if (shown.complete) {
+        if (!shown.naturalWidth) unavailable();
+      } else shown.addEventListener("error", unavailable, { once: true });
+      return;
+    }
   } else if (state.target !== target) {
     // An old market or product must never appear under the new target label.
     state.target = target; state.signature = null; state.pending = null; state.sequence++;
@@ -366,7 +376,7 @@ function mountStudioParts(markup, { tools, surface, status, footer = ".modal-foo
   const previewLabel = source.querySelector("#frame-preview-label,[data-lg-preview-label]");
   if (previewLabel) controls.prepend(previewLabel);
   MotifStudioShell.setMode(root, { mode: studioWorkspace.mode, title: {text:"Text",framing:"Framing",logo:"Logo",inspect:"Inspect"}[studioWorkspace.mode],
-    target: `${LANG[lang]} · ${FMT[currentFormat].name}`, controlsHtml: "", applyLabel: "Apply changes", canApply: false, status: "" });
+    target: `${LANG[lang]} · ${FMT[currentFormat].name}`, controlsHtml: "", status: "" });
   $('[data-ws-slot="controls"]', root).replaceChildren(controls);
   // Move the already decoded image into the next tool instead of clearing it.
   const retained = studioRetainedImage();

@@ -5,8 +5,8 @@
 .ws-workspace button,.ws-workspace input,.ws-workspace textarea,.ws-workspace select{font:inherit;color:inherit;border-radius:4px}
 .ws-workspace button{cursor:pointer}
 .ws-workspace button:disabled{cursor:default;opacity:.45}
-.ws-workspace :focus-visible{outline:2px solid #d83f2b;outline-offset:3px}
-.ws-workspace .mf-word-field :is(input,textarea):focus-visible{outline-color:#1c6256}
+.ws-workspace :focus-visible{outline:2px solid #1c6256;outline-offset:3px}
+.ws-workspace .ws-scene-output :is(.mf-direct-selection,.mf-direct-handle):focus-visible{outline-color:#d83f2b}
 .ws-heading{display:flex;justify-content:space-between;align-items:center;gap:20px;min-width:0}
 .ws-eyebrow{font-size:10px;font-weight:750;letter-spacing:.12em;color:#56654f}
 .ws-heading h1{font:600 36px/1.08 Barlow,Arial,sans-serif;margin-top:5px}

@@ -262,6 +262,25 @@ def create_app(
         if request.method == "GET" and not resource_request(request):
             current_images = None
             campaign_id = request.path_params.get("campaign_id")
+            if campaign_id and error.status == 404 and error.code in {"logo", "missing_source"}:
+                logo = error.code == "logo"
+                page = "campaign" if logo else "production"
+                return templates.TemplateResponse(
+                    request=request,
+                    name="motif-error.html",
+                    context={
+                        "attachment": "Logo unavailable" if logo else "Photo unavailable",
+                        "message": error.message,
+                        "destination": f"/campaigns/{quote(campaign_id, safe='')}/{page}",
+                        "action": "Open Campaign" if logo else "Open Production",
+                        "hint": (
+                            "Choose a logo in Brand."
+                            if logo
+                            else "Check the product photos in Production."
+                        ),
+                    },
+                    status_code=404,
+                )
             if error.code == "retired_revision" and campaign_id:
                 try:
                     run = app.state.workspace.run_for(campaign_id)

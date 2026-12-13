@@ -221,7 +221,8 @@ test("a completed resize may publish provisional pixels but only the exact raste
   scene.ready = true; scene.rasterDirty = true;
   let drawings = 0;
   const canvas = { getContext: () => ({ drawImage: () => { drawings++; } }) };
-  const slot = { querySelector: () => canvas }, button = {};
+  const slot = { querySelector: () => canvas };
+  const button = { title: "Preview unavailable.", removeAttribute(name) { delete this[name]; } };
   const pending = { sequence: 2, pending: "/old-thumbnail", signature: "old" };
   scene.owner.thumbnails = new Map([[button, pending]]);
   globals.$ = (selector) => selector === ".ws-thumb" ? slot : button;
@@ -232,6 +233,7 @@ test("a completed resize may publish provisional pixels but only the exact raste
   context.Scene.prototype.publishThumbnail.call(scene);
   assert.equal(drawings, 0, "ordinary wording/font changes cannot publish a stale raster");
   context.Scene.prototype.publishThumbnail.call(scene, { provisional: true });
+  assert.equal(button.title, undefined);
   assert.equal(drawings, 1);
   assert.equal(scene.owner.localThumbnail.signature, null);
   assert.equal(pending.signature, null);
@@ -554,7 +556,7 @@ test("completion recovers only a blocked preview whether the busy reply arrives 
 
 test("the terminal poll recovers a superseded preview once in either arrival order", async (t) => {
   for (const order of ["preview first", "poll first"]) {
-    const { scene, requests, globals, timers, messages } = harness(t);
+    const { scene, requests, globals, timers, messages, phases } = harness(t);
     globals.model.output_brief.markets = { "en-US": {} };
     globals.model.run = { id: "run" };
     globals.operation = { active: true, run_id: "run" };
@@ -581,7 +583,8 @@ test("the terminal poll recovers a superseded preview once in either arrival ord
     await retry;
     scene.productionFinished();
     assert.equal(timers.size, 1, "no retry loop on the same version");
-    assert.equal(messages.at(-1).message, "Another tab");
+    assert.equal(phases.at(-1).phase, "conflict");
+    assert.equal(phases.at(-1).error.message, "Another tab");
     assert.ok(requests.every(item => item.path.endsWith("/scene/preview")));
     assert.equal(requests.length, 2);
   }
@@ -1238,5 +1241,24 @@ test("a superseded preview lets the interrupted save reconnect before it reads a
       assert.equal(scene.queue.dirty(),true);
     }
     assert.equal(scene.state.values.message,"Keep this draft");
+  }
+});
+
+test("a stale Studio preview offers Refresh instead of repeatedly reading the rejected version", async t => {
+  for (const layout of [false, true]) {
+    const {scene,requests,phases,timers}=harness(t);
+    if (layout) scene.state.pendingTextReset=true;
+    const reading=layout ? scene.queue.flush() : scene.refresh();
+    await tick();
+    requests[0].reject(Object.assign(new Error("Newer campaign"),{status:409,code:"composition_conflict"}));
+    await reading;
+    assert.equal(phases.at(-1).phase,"conflict");
+    assert.equal(scene.queue.state().error.status,409);
+    scene.state.values.cta="Keep this local draft";
+    scene.queue.schedule();
+    assert.equal(await scene.queue.flush(),false);
+    assert.equal(scene.state.values.cta,"Keep this local draft");
+    assert.equal(requests.length,1);
+    assert.equal(timers.size,0);
   }
 });

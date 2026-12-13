@@ -223,3 +223,76 @@ test("keyboard navigation rechecks a sticky save warning only while focus stays 
   frame();
   assert.equal(count,2);
 });
+
+function studioRetry() {
+  const h=environment(), doc=h.context.document, field=node('textarea');
+  field.focus=()=>{doc.activeElement=field;};
+  h.controls.contains=item=>h.controls.children.includes(item);
+  h.controls.append(field);
+  field.focus();
+  doc.createElement=tag=>{
+    const el=node(tag);
+    el.focus=()=>{doc.activeElement=el;};
+    el.getAttribute=name=>el[name];
+    el.querySelector=selector=>el.children.find(child=>child.tag===selector);
+    el.remove=()=>{h.controls.children=h.controls.children.filter(child=>child!==el);};
+    return el;
+  };
+  const paint=phase=>h.context.paintStudioSave({phase});
+  paint('error');
+  const recovery=h.controls.children[0],retry=recovery.querySelector('button');
+  retry.focus();
+  return {h,doc,field,paint,recovery,retry};
+}
+
+test("Studio keeps keyboard focus through a rejected retry and returns it to the original field on success",async()=>{
+  const {h,doc,field,paint,recovery,retry}=studioRetry();
+  let calls=0;
+  h.context.flushStudioSave=async()=>{calls++;};
+  paint('saving');
+  assert.equal(h.controls.children[0],recovery);
+  assert.equal(retry['aria-disabled'],'true');
+  await retry.events.click();
+  assert.equal(calls,0);
+  paint('error');
+  const again=recovery.querySelector('button');
+  assert.equal(doc.activeElement,again);
+  await again.events.click();
+  assert.equal(calls,1);
+  paint('saving');
+  // The outstanding receipt arrives before the next queued edit is saved.
+  paint('dirty');
+  assert.equal(h.controls.children[0],recovery);
+  paint('saving');
+  paint('saved');
+  assert.equal(doc.activeElement,field);
+  assert.deepEqual(h.controls.children,[field]);
+});
+
+test("Studio respects focus moved during a retry and hands off a stale retry to Refresh",()=>{
+  for(const phase of ['saved','conflict','error']){
+    const {doc,paint,recovery}=studioRetry();
+    paint('saving');
+    const other=node('input');
+    doc.activeElement=other;
+    paint(phase);
+    assert.equal(doc.activeElement,other);
+    if(phase==='conflict') assert.equal(recovery.querySelector('button').textContent,'Refresh');
+  }
+  const {doc,paint,recovery}=studioRetry();
+  paint('saving');
+  paint('conflict');
+  assert.equal(doc.activeElement,recovery.querySelector('button'));
+  assert.equal(doc.activeElement.textContent,'Refresh');
+});
+
+test("Refresh takes over keyboard focus from an obsolete preview retry",()=>{
+  const {h,doc,paint,recovery}=studioRetry();
+  const preview=node('button');
+  preview.dataset.sceneAction="retry";
+  h.context.studioWorkspace.root.contains=target=>target===preview;
+  doc.activeElement=preview;
+  paint('conflict');
+  assert.equal(doc.activeElement,recovery.querySelector('button'));
+  assert.equal(doc.activeElement.textContent,'Refresh');
+});

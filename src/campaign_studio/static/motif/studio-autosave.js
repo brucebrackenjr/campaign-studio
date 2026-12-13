@@ -55,7 +55,7 @@ function compositionSaveQueue({ capture, send, accept, changed, prepare, delay =
   return { schedule, flush, dirty, busy: () => !!flight,
     currentSave: () => flight,
     stop() { stopped = true; clearTimeout(timer); },
-    state: () => ({ error, dirty: dirty(), busy: !!flight }),
+    state: () => ({ error, dirty: dirty(), busy: !!flight, pending: !!pending }),
     conflict(problem) { paused = true; error = problem; clearTimeout(timer); publish("conflict"); } };
 }
 
@@ -130,13 +130,34 @@ function paintStudioSave(state) {
     progress.textContent = "";
   }
   let node = $('[data-studio-recovery]', owner.root);
+  const previous = node?.querySelector("button");
+  const focused = previous && previous === document.activeElement;
+  const previewRetryFocused = state.phase === "conflict" &&
+    document.activeElement?.dataset?.sceneAction === "retry" && owner.root.contains(document.activeElement);
   if (!failed) {
+    // Keep the keyboard target connected while waiting. A late reply must
+    // never reclaim focus from another field, tool, or dialog.
+    const waitingForNextSave = state.phase === "dirty" && previous?.getAttribute?.("aria-busy") === "true";
+    if (focused && (state.phase === "saving" || waitingForNextSave)) {
+      previous.setAttribute("aria-disabled", "true");
+      previous.setAttribute("aria-busy", "true");
+      previous.textContent = "Trying again…";
+      return;
+    }
     node?.remove();
+    if (focused && state.phase === "saved") {
+      const field = node.returnFocus;
+      const target = field && controls.contains(field) && !field.disabled ? field
+        : controls.querySelector('#mf-word-' + owner.scene?.selected + ', #scene-zoom, #image-description, [data-scene-action="upload"]')
+          || owner.root.querySelector('[data-ws-mode][aria-pressed="true"]');
+      target?.focus();
+    }
     return;
   }
   if (!node) {
     node = document.createElement("div");
     node.dataset.studioRecovery = "";
+    if (controls.contains?.(document.activeElement)) node.returnFocus = document.activeElement;
     node.className = "ws-save-recovery";
     node.setAttribute("role", "alert");
     controls.prepend(node);
@@ -167,7 +188,12 @@ function paintStudioSave(state) {
   }
   const retry = document.createElement("button"); retry.type = "button";
   retry.className = "btn small"; retry.textContent = state.phase === "conflict" ? "Refresh" : "Try again";
-  retry.addEventListener("click", () => state.phase === "conflict" ? MotifSave.refreshPage() : flushStudioSave()); node.append(retry);
+  retry.addEventListener("click", () => {
+    if (retry.getAttribute?.("aria-disabled") === "true") return;
+    return state.phase === "conflict" ? MotifSave.refreshPage() : flushStudioSave();
+  });
+  node.append(retry);
+  if (focused || previewRetryFocused) retry.focus();
 }
 
 function beginStudioSave() {

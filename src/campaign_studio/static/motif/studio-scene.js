@@ -99,6 +99,8 @@ class StudioScene {
     this.brand = copy(model.output_brief.brand);
   }
   mount() {
+    // Format changes reuse the shell. A previous preview warning belongs to its own scene.
+    this.status("");
     const slot = $('[data-ws-slot="surface"]', this.owner.root);
     slot.innerHTML = `<div class="ws-scene-stage"><div class="ws-scene-output"><canvas class="ws-scene-canvas" width="${this.size.w}" height="${this.size.h}" aria-label="Editable campaign image"></canvas>${MotifEditorControls.selection("Headline")}<div class="ws-scene-missing" hidden><strong>Your logo belongs here.</strong><button type="button" class="btn" data-scene-action="upload">Attach a logo</button></div><div class="ws-scene-safety" tabindex="0" role="group" aria-label="Marked product area. Arrow keys move it; Shift and arrows resize it." hidden><span>PRODUCT AREA</span></div></div></div>`;
     this.stage = $(".ws-scene-stage", slot);
@@ -295,6 +297,7 @@ class StudioScene {
           await scene.refresh();
           // The first packet may predate Reset or a newer style choice.
           if (!scene.previewError && needsLayout()) await scene.refresh();
+          if (scene.queue.state().error?.status === 409) return false;
           if (needsLayout()) {
             if (["workspace_changed", "session"].includes(scene.previewError?.code))
               throw scene.previewError;
@@ -314,6 +317,8 @@ class StudioScene {
           const progress = scene.owner.root.querySelector?.("[data-preview-wait]");
           if (progress) progress.textContent = "";
         }
+        if (state.phase === "conflict" && !scene.ready && scene.stage)
+          scene.stage.classList.add("is-outdated");
         if (state.error?.scheduleSceneRetry)
           scene.resumeTimer = setTimeout(() => scene.resumeLocalSave(), 3000);
         if (["session", "workspace_changed"].includes(state.error?.code) &&
@@ -520,7 +525,14 @@ class StudioScene {
         if (!saveConflict && !sameSaveError) {
           const updating = error.code === "composition_conflict" &&
             typeof operation !== "undefined" && operation?.active && operation.run_id === model.run?.id;
-          this.status(updating ? "Preview out of date. Checking production…" : this.previewFailure(error), true);
+          // Retrying a confirmed stale version cannot load newer artwork. A save
+          // awaiting a receipt or a running production job can still supply it.
+          if (!updating && error.status === 409 && error.code === "composition_conflict" &&
+              !this.queue.state().pending && !this.queue.busy()) {
+            this.queue.conflict(error);
+          } else {
+            this.status(updating ? "Preview out of date. Checking production…" : this.previewFailure(error), true);
+          }
         }
       }
     } finally {
@@ -1615,6 +1627,7 @@ class StudioScene {
     const button = $(`[data-ws-format="${this.size.ratio}"]`, this.owner.root),
       slot = $(".ws-thumb", button);
     if (!slot) return;
+    button.removeAttribute("title");
     let canvas = slot.querySelector("canvas");
     if (!canvas) {
       canvas = document.createElement("canvas");

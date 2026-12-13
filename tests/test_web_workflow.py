@@ -118,7 +118,13 @@ def test_empty_tasks_and_mutation_protection(ui):
     for suffix in ("logo", "sources/product-1/1x1"):
         response = client.get(f"/campaigns/{campaign_id}/{suffix}")
         assert response.status_code == 404
-        assert "Page not found" in response.text and "Open workbench" in response.text
+        assert "Open workbench" in response.text and 'href="/"' in response.text
+        if suffix == "logo":
+            assert "No logo is selected yet." in response.text
+            assert f'href="/campaigns/{campaign_id}/campaign">Open Campaign' in response.text
+        else:
+            assert "This product has no available source preview." in response.text
+            assert f'href="/campaigns/{campaign_id}/production">Open Production' in response.text
     assert (
         client.post(
             "/api/motif/import",

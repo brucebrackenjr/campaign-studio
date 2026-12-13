@@ -402,3 +402,28 @@ test('reload retains the gallery view and resolves comparison products by stable
  assert.equal(f.context.reviewTab,'compare');assert.deepEqual([...f.context.selected],[1,0]);
  assert.equal(f.context.lang,'en');assert.equal(f.context.pageNum,1);assert.equal(f.context.imageMarket,'es-MX');
 });
+
+test('Studio opens with no manual save or discard actions while its first preview is pending',()=>{
+ const f=fixture();f.context.window={};
+ f.run(fs.readFileSync('src/campaign_studio/static/motif/studio-shell.js','utf8'));
+ const markup=f.context.window.MotifStudioShell.shell({productName:'Product',productNumber:1,productCount:1,
+  markets:[],formats:[],format:'1:1',mode:'text'});
+ assert.doesNotMatch(markup,/data-ws-action="(apply|cancel)"/);
+ assert.match(markup,/<footer[^>]*data-ws-slot="commit"[^>]*hidden/);
+});
+
+test('an initially refused Studio thumbnail shows a placeholder and ignores late failures after replacement',()=>{
+ const f=fixture(),events={};
+ const image={complete:false,naturalWidth:0,getAttribute:()=>'/v1',addEventListener:(name,fn)=>events[name]=fn};
+ const thumb={image,querySelector(){return this.image;},set innerHTML(value){this.markup=value;this.image=null;}};
+ const button={};
+ Object.assign(f.context,{thumb,button});
+ f.run("refreshStudioThumbnail(button,thumb,{url:'/v1'},0,'/v1')");
+ events.error();
+ assert.equal(thumb.image,null);
+ assert.match(thumb.markup,/aria-hidden/);
+ const next={tagName:'CANVAS'};
+ thumb.image=next;
+ events.error();
+ assert.equal(thumb.image,next);
+});
