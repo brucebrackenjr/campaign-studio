@@ -245,7 +245,7 @@ Campaign names can contain up to 25 characters. If you reload during a rename, c
 
 Campaign and Studio use the same current saved instructions. Campaign form fields autosave after a short typing pause, including unfinished values. Routine saves are silent. A save failure or conflicting browser tab remains visible with a recovery action. Saving does not make an AI request or create finished PNGs.
 
-Campaign and Studio flag text that blends into a similar background. Check the preview, then move the text or try another brand color. Studio also warns when headline and call-to-action lettering overlap. Look below the editing tools for the warning. Move or resize either block, or use **Reset text style and layout** to restore automatic placement. These hints leave your design and export choices alone.
+Campaign and Studio flag text that blends into a similar background. Check the preview, then move the text or try another brand color. Studio also warns when headline and call-to-action lettering overlap. When the tool heading turns amber, look below the editing tools for the warning. Move or resize either block, or use **Reset text style and layout** to restore automatic placement. These hints leave your design and export choices alone.
 
 Changing Brand's default text color updates text that inherits that color. A color deliberately customized in Studio remains specific to that image. **Use default for this image** restores inheritance. There is no separate Update Images action: saved changes are available when opening Studio or Handoff.
 

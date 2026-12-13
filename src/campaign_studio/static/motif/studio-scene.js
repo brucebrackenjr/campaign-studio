@@ -742,7 +742,7 @@ class StudioScene {
         )
         .join(
           "",
-        )}</div><div class="mf-combined-wording">${MotifEditorControls.wordingFields({ values: this.state.values })}</div><div id="scene-text-style"></div><div class="mf-instructions"><strong>Drag to move. Pull a corner to resize.</strong><p>Arrows move; Shift moves ten pixels.</p><p>Tab to a corner; arrows resize.</p></div><button type="button" class="btn" data-scene-action="reset-text">Reset text style and layout</button></div>`;
+        )}</div><div class="mf-combined-wording">${MotifEditorControls.wordingFields({ values: this.state.values })}</div><div id="scene-text-style"></div><div class="mf-instructions"><strong>Drag to move. Resize at corners.</strong><p>Arrows move; Shift moves ten pixels.</p><p>Tab to a corner; arrows resize.</p></div><button type="button" class="btn" data-scene-action="reset-text">Reset text style and layout</button></div>`;
       this.textControls();
     } else if (this.owner.mode === "logo") {
       root.innerHTML = `<div class="mf-logo-tools"><p>${this.brand.logo_path || this.state.asset ? "Drag to move. Pull a corner to resize." : "Attach your campaign logo to place it on this image."}</p><p class="small muted">Arrows move; Shift moves ten pixels. Tab to a corner to resize.</p><button type="button" class="btn" data-scene-action="upload">${this.brand.logo_path || this.state.asset ? "Replace logo" : "Attach a logo"}</button><input type="file" data-scene-upload accept="image/png,image/jpeg" hidden><button type="button" class="btn" data-scene-action="reset-logo" ${!this.logo ? "disabled" : ""}>Reset logo placement</button></div>`;

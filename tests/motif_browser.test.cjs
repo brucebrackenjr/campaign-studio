@@ -1289,7 +1289,8 @@ test('a blocked text-fit diagnostic displays renderer layers and geometry withou
 
 test("Text font and palette appear before the first geometry response, and early choices retain measured placement",async()=>{
   const h=harness();
-  h.get('#text-output').getBoundingClientRect=()=>({width:540,height:540});
+  for (const selector of ['#text-output', '#text-stage', '.mf-direct-label'])
+    h.get(selector).getBoundingClientRect=()=>({width:540,height:540,left:0,top:0,right:540,bottom:540});
   h.context.MotifManipulation={selectionFrame:rect=>rect};
   const first=h.run("previewText()");
   assert.match(h.get('#text-style').innerHTML,/Noto Sans/);

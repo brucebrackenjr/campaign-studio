@@ -70,6 +70,41 @@ test('padding stays a move surface while stale geometry and retired editor owner
   assert.equal(f.run('textEditor.selected'), 'message');
 });
 
+test('fallback Story handles clear neighboring words and the tag stays outside the photo', () => {
+  const f = fixture();
+  f.context.MotifManipulation = require('../src/campaign_studio/static/motif/direct-manipulation.js');
+  f.run(`
+    textEditor.width = 218;
+    textEditor.height = 388;
+    textEditor.geometry.text_blocks = {
+      message: {bounds: [13,81,130,94]},
+      cta: {bounds: [13,113,88,120]},
+    };
+    const photo = {width:218,height:388,left:83,right:301,top:0,bottom:388};
+    const stage = {...photo, left:0, right:384, width:384};
+    const label = {width:64,height:19};
+    const title = fallbackTextFrame(textEditor, photo);
+    textEditor.selected = 'cta';
+    const cta = fallbackTextFrame(textEditor, photo);
+  `);
+  assert.ok(f.run('title.top + title.height + 6 < 113 && cta.top - 6 > 94'));
+  assert.ok(f.run('title.height >= 26 && cta.height >= 26'));
+  assert.ok(f.run('title.left + fallbackLabel(title, photo, stage, label).left + label.width < 0'));
+  assert.equal(f.run('fallbackLabel(title, photo, photo, label)'), null);
+});
+
+test('invisible fallback handle padding over another line selects that line for movement', () => {
+  const f = fixture();
+  f.run(`
+    const corner = {getBoundingClientRect: () => ({left:122,top:80,width:26,height:26})};
+    const click = {button:0, clientX:135,clientY:103,target:{closest:()=>corner}};
+    selectTextAtPointer(click, textEditor);
+  `);
+  assert.equal(f.run('textEditor.selected'), 'cta');
+  assert.equal(f.run('textMoveEvents.has(click)'), true);
+  assert.equal(f.run('textResizeHandle({...click, clientY:93}) === corner'), true);
+});
+
 function keyboardFixture() {
   const nodes = new Map(), events = {}, timers = [];
   const node = key => {

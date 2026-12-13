@@ -160,6 +160,43 @@ function studioFormatSurface(format) {
   }
   return null;
 }
+function showFallbackPreview(image, current) {
+  let node = document.createElement("span");
+  node.className = "ws-text-wait";
+  node.setAttribute("role", "status");
+  node.textContent = "Loading preview…";
+  image.before(node);
+  const showThumbnail = () => {
+    if (!current() || !node.isConnected || node.tagName === "CANVAS") return;
+    const match = studioFormatSurface(currentFormat);
+    if (!match) return;
+    match.node.className = "ws-text-placeholder";
+    node.replaceWith(match.node);
+    node = match.node;
+  };
+  const clear = () => {
+    if (current() && $("#text-canvas")?.hidden) image.hidden = false;
+    node.remove();
+    image.removeEventListener("load", clear);
+    image.removeEventListener("error", failed);
+    thumbnail?.removeEventListener("load", showThumbnail);
+  };
+  const failed = () => {
+    // Keep a verified thumbnail until the replacement loads. A transport
+    // error must not expose a broken-image icon over the fallback artwork.
+    if (!current()) return;
+    image.hidden = true;
+    if (node.isConnected && node.tagName !== "CANVAS") node.textContent = "Preview unavailable";
+  };
+  const button = studioWorkspace.root.querySelector('[data-ws-format][aria-pressed="true"]');
+  const thumbnail = button?.querySelector(".ws-thumb img");
+  image.addEventListener("load", clear);
+  image.addEventListener("error", failed, { once: true });
+  showThumbnail();
+  if (node.tagName === "CANVAS") return;
+  thumbnail?.addEventListener("load", showThumbnail, { once: true });
+  studioWorkspace.thumbnails?.get(button)?.ready?.then(showThumbnail);
+}
 function studioPreviewReady() {
   const owner = studioWorkspace;
   if (!owner) return;
@@ -483,15 +520,7 @@ async function mountStudioTool(mode) {
     if (output.url && !image.src) {
       // In the fallback editor the full preview may still be decoding.
       // Keep only a thumbnail verified for this output behind the image.
-      const preview = !owner.retainedSurface && studioFormatSurface(currentFormat);
-      if (preview) {
-        const node = preview.node;
-        node.className = "ws-text-placeholder";
-        image.before(node);
-        const clear = () => node.remove();
-        image.addEventListener("load", clear, { once: true });
-        image.addEventListener("error", clear, { once: true });
-      }
+      if (!owner.retainedSurface) showFallbackPreview(image, current);
       image.src = output.url;
       image.hidden = false;
     }
