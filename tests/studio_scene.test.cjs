@@ -447,7 +447,12 @@ test("Escape cancels a held layer gesture and restores its prior framing", (t) =
   assert.equal(scene.gesture, null);
   assert.deepEqual(plain(scene.state.framing), original);
   assert.equal(escape.prevented, true);
+  assert.equal(escape.stopped, true);
   assert.equal(scene.queue.dirty(), false);
+  const idle = keyEvent("Escape");
+  scene.keyDown(idle);
+  assert.equal(idle.prevented, false);
+  assert.equal(idle.stopped, false);
 });
 
 for (const arrival of ["before request", "during response"])

@@ -1360,8 +1360,10 @@ class StudioScene {
   }
   keyDown(event) {
     if (event.key === "Escape" && this.gesture) {
-      this.pointerEnd({ pointerId: this.gesture.pointer }, true);
+      // Consume the drag cancellation before Escape can also exit the tool.
       event.preventDefault();
+      event.stopPropagation();
+      this.pointerEnd({ pointerId: this.gesture.pointer }, true);
       return;
     }
     if (

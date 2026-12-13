@@ -347,14 +347,15 @@ p > #campaign-open-notice { padding-inline: 8px; line-height: inherit; font-size
 
 .ws-workspace:has([data-ws-format="16:9"][aria-pressed="true"]):has([data-ws-mode="text"][aria-pressed="true"])
   :is(.ws-scene-output, #text-output) .mf-direct-selection {
-  /* Paint inside the measured frame, clear of the photo's logo and copy. */
+  /* Tight Landscape text can have just 2px between the ink and
+     the frame. Keep both the outline and focus inside that space. */
   outline-offset: -2px;
-  box-shadow: inset 0 0 0 3px #fff9;
+  box-shadow: none;
 }
 .ws-workspace:has([data-ws-format="16:9"][aria-pressed="true"]):has([data-ws-mode="text"][aria-pressed="true"])
   :is(.ws-scene-output, #text-output) .mf-direct-selection:focus-visible {
-  outline-color: #285b49;
-  box-shadow: inset 0 0 0 3px #fff;
+  outline-color: #174d40;
+  box-shadow: none;
 }
 
 /* Show keyboard focus on the visible grip, inside the padded hit target. */
@@ -366,7 +367,7 @@ p > #campaign-open-notice { padding-inline: 8px; line-height: inherit; font-size
   background: #fff;
   border-color: #fff;
   outline: 2px solid #174d40;
-  outline-offset: 0;
+  outline-offset: -1px;
   box-shadow: inset 0 0 0 4px #174d40;
 }
 
