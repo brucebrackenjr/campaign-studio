@@ -312,9 +312,12 @@ p > #campaign-open-notice { padding-inline: 8px; line-height: inherit; font-size
 .ws-workspace:has(.ws-contrast:not([hidden])) .ws-controls-heading {
   box-shadow: inset 3px 0 #99521c; background: #fff7e8;
 }
+.ws-workspace:has(.ws-contrast:not([hidden])) .ws-tools [data-ws-mode="text"][aria-pressed="true"] {
+  border-right-color: #99521c; background: #fff7e8;
+}
 /* Use the open space below the tools so advice never displaces Reset. */
 .ws-tool-rail { min-width: 0; min-height: 0; container-type: size; }
-.ws-workspace .ws-contrast { margin-top: 12px; padding: 8px; border-left: 3px solid #99521c; color: #814415; background: #fff7e8; font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
+.ws-workspace .ws-contrast { text-wrap: balance; margin-top: 12px; padding: 8px; border-left: 3px solid #99521c; color: #814415; background: #fff7e8; font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
 @container (height < 540px) {
   .ws-tools small { display: none; }
 }
@@ -329,11 +332,11 @@ p > #campaign-open-notice { padding-inline: 8px; line-height: inherit; font-size
 /* The dialog button layout must respect the description queue's hidden state. */
 .modal-foot [data-action="retryDescription"][hidden] { display: none; }
 
-/* Preserve two separate 26px targets on the shortest Story text frames. */
-.ws-scene-output .mf-direct-handle:is(.nw,.ne) { margin-top: calc(-1 * var(--handle-outset, 0px)); }
-.ws-scene-output .mf-direct-handle:is(.sw,.se) { margin-top: var(--handle-outset, 0px); }
-.ws-scene-output .mf-direct-handle:is(.nw,.ne)::after { transform: translateY(var(--handle-outset, 0px)); }
-.ws-scene-output .mf-direct-handle:is(.sw,.se)::after { transform: translateY(calc(-1 * var(--handle-outset, 0px))); }
+/* Preserve two separate 26px targets on short text frames. */
+:is(.ws-scene-output, #text-output) .mf-direct-handle:is(.nw,.ne) { margin-top: calc(-1 * var(--handle-outset, 0px)); }
+:is(.ws-scene-output, #text-output) .mf-direct-handle:is(.sw,.se) { margin-top: var(--handle-outset, 0px); }
+:is(.ws-scene-output, #text-output) .mf-direct-handle:is(.nw,.ne)::after { transform: translateY(var(--handle-outset, 0px)); }
+:is(.ws-scene-output, #text-output) .mf-direct-handle:is(.sw,.se)::after { transform: translateY(calc(-1 * var(--handle-outset, 0px))); }
 
 /* Keep the campaign name, title, and recovery instructions in reading order. */
 .mf-error-page .page-head > div:first-child {

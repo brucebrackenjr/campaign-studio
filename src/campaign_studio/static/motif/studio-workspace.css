@@ -59,6 +59,7 @@ body.ws-active #main{max-width:none;padding:0}
   position: absolute; inset: 0; display: grid; place-items: center; z-index: 1;
   background: #e4e8dc; color: #304631; font-size: 14px; font-weight: 600;
 }
+.ws-workspace #text-output:has(.ws-text-wait) { box-shadow: none; }
 #text-output:has(.ws-text-wait) .mf-direct-selection { visibility: hidden; }
 #text-output > .ws-text-placeholder { position: absolute; inset: 0; pointer-events: none; }
 

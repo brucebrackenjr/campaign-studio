@@ -89,6 +89,21 @@ test('fallback Story handles clear neighboring words and the tag stays outside t
   `);
   assert.ok(f.run('title.top + title.height + 6 < 113 && cta.top - 6 > 94'));
   assert.ok(f.run('title.height >= 26 && cta.height >= 26'));
+  assert.equal(f.run('cta.top + cta.height / 2'), 116.5);
+  f.run(`
+    textEditor.width = 384;
+    textEditor.height = 216;
+    textEditor.geometry.text_blocks = {
+      message: {bounds: [21,52,120,63]},
+      cta: {bounds: [21,73,95,81]},
+    };
+    textEditor.selected = 'message';
+    const wide = {width:384, height:216, top:86, bottom:302, left:0, right:384};
+    const short = fallbackTextFrame(textEditor, wide);
+  `);
+  // Clear the logo above and call to action below a landscape headline.
+  assert.ok(f.run('short.top > 47 && short.top + short.height + 6 < 73'));
+  assert.equal(f.run('fallbackLabel(short, wide, stage, label)'), null);
   assert.ok(f.run('title.left + fallbackLabel(title, photo, stage, label).left + label.width < 0'));
   assert.equal(f.run('fallbackLabel(title, photo, photo, label)'), null);
 });
@@ -314,4 +329,29 @@ test('style proposed for empty optional wording does not require nonexistent geo
  f.run(`textEditor.selected='cta';textEditor.values={message:'Keep saving',cta:''};textEditor.pendingStyles={cta:{font_id:'barlow_condensed'}};`);
  assert.equal(await f.run('prepareTextStyleSave()'),true);
  assert.equal(f.run('textEditor.pendingStyles.cta.font_id'),'barlow_condensed');
+});
+
+test('a late resize measurement saves the fixed corner once and respects a failed save', async () => {
+  for (const failed of [false, true]) {
+    const f = fixture(), scheduled = [];
+    Object.assign(f.context, {
+      scheduleStudioSave:immediate => scheduled.push(immediate),
+      studioSave:{state:()=>({error:failed ? Error('save failed') : null})},
+      api:async (_path, body) => {
+        const placement = body.placements.cta;
+        const x = Math.round(placement.left*1080);
+        return { geometry:{text_blocks:{cta:{placement,bounds:[x,150,x+200,170]}}}, images:[] };
+      },
+    });
+    f.run(`positionTextSelection=()=>{};
+      textBody=e=>({placements:copy(e.placements)});
+      Object.assign(textEditor,{values:{message:'Winter',cta:'Explore'},
+        input:{active:()=>false},anchor:{id:'cta',corner:'se',x:100,y:150},
+        placements:{cta:{left:101/1080,top:150/1080}}})`);
+    await f.run('performTextPreview()');
+    assert.equal(Math.round(f.run('textEditor.placements.cta.left')*1080),100);
+    assert.equal(f.run('textEditor.anchor'),null);
+    await f.run('performTextPreview()');
+    assert.deepEqual(scheduled,failed ? [] : [true]);
+  }
 });

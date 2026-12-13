@@ -2,6 +2,7 @@
 
 import hashlib
 from dataclasses import dataclass
+from threading import Lock
 from typing import Literal
 
 from pydantic import Field, ValidationError
@@ -263,6 +264,9 @@ class Workspace:
         self.storage = state.storage
         self.display_inputs = (None, {})
         self.display_damage = {}
+        # Only local estimate commits queue here. Provider runs retain
+        # their independent, nonblocking workspace guard.
+        self.estimate_commit = Lock()
 
     def runs(self, campaign_id: str | None = None) -> list[dict]:
         import sqlite3

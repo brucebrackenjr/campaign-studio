@@ -255,8 +255,13 @@ function beginStudioSave() {
         textEditor.initial = copy(submitted.values);
         for (const field of ["message", "cta"])
           if (submitted.all[field]) textEditor.all[field] = false;
-        textEditor.sequence++; textEditor.preview = null; textEditor.recovery = null;
-        if (!textEditor.input?.active()) { clearTimeout(textEditor.timer); textEditor.timer = setTimeout(previewText, 0); }
+        textEditor.sequence++; textEditor.preview = null;
+        // A save acknowledgment cannot repair a failed image. Leave Retry
+        // in place until the user requests it or makes another edit.
+        if (textEditor.recovery !== "retry") {
+          textEditor.recovery = null;
+          if (!textEditor.input?.active()) { clearTimeout(textEditor.timer); textEditor.timer = setTimeout(previewText, 0); }
+        }
       } else if (submitted.kind === "framing") {
         framingContext.run_id = data.output_run_id; framingContext.revision_id = data.composition_version || data.version;
         framingInitial = JSON.stringify(submitted.framing);

@@ -97,6 +97,11 @@ function paintText() {
   textStyle(editor);
   for (const el of $$('button.close,[data-action="close"],[data-action="resetText"],[data-mf-font],[data-mf-color],[data-mf-color-default],[data-mf-value],[data-mf-apply-all]')) el.disabled = editor.saving || !!editor.applyingAll;
   paintTextWordingErrors(editor);
+  if (typeof studioWorkspace !== "undefined" && studioWorkspace?.mode === "text" &&
+      studioWorkspace.textBlock !== editor.selected && typeof retainStudioNavigation === "function") {
+    studioWorkspace.textBlock = editor.selected;
+    retainStudioNavigation();
+  }
   positionTextSelection();
 }
 function paintTextWordingErrors(editor) {
@@ -138,10 +143,10 @@ function fallbackLabel(frame, canvas, stage, label) {
     return { left: canvas.width - frame.left + gap, top: 0 };
   const x = canvas.left - stage.left + frame.left;
   const left = Math.min(0, stage.width - x - label.width);
-  if (frame.top < 48 && canvas.top - stage.top >= label.height + gap)
+  if (frame.top < 20 && canvas.top - stage.top >= label.height + gap)
     return { left, top: -frame.top - gap - label.height };
   const bottom = canvas.height - frame.top - frame.height;
-  if (bottom < 48 && stage.bottom - canvas.bottom >= label.height + gap)
+  if (bottom < 20 && stage.bottom - canvas.bottom >= label.height + gap)
     return { left, top: canvas.height - frame.top + gap };
   return null;
 }
@@ -160,10 +165,14 @@ function fallbackTextFrame(editor, rect) {
   const above = other[3] <= top && other[3] * sy + 13 > frame.top;
   const below = other[1] >= bottom && other[1] * sy - 13 < frame.top + frame.height;
   if (!above && !below) return frame;
-  frame.height = Math.min(frame.height, Math.max(27, (bottom - top) * sy + 14));
+  // On short landscapes, use the same outward handle padding as the
+  // layered editor. The visible outline need not cross the logo above it.
+  const inkHeight = (bottom - top) * sy;
+  const height = rect.width > rect.height ? Math.max(16, inkHeight + 6) : Math.max(27, inkHeight + 14);
+  frame.height = Math.min(frame.height, height);
   const middle = ((top + bottom) * sy - frame.height) / 2;
-  const edge = above ? Math.min(other[3] * sy + 13, top * sy - 3)
-    : Math.max(other[1] * sy - 13, bottom * sy + 3) - frame.height;
+  const edge = above ? Math.min(other[3] * sy + 7, top * sy - 3)
+    : Math.max(other[1] * sy - 7, bottom * sy + 3) - frame.height;
   const y = above ? Math.max(middle, edge) : Math.min(middle, edge);
   frame.top = Math.max(0, Math.min(rect.height - frame.height, y));
   return frame;
@@ -172,11 +181,14 @@ function positionTextSelection() {
   const editor = textEditor, block = textBlock(editor);
   if (!editor || !textCurrent(editor)) return;
   const frame = $(".mf-direct-selection"), canvas = $("#text-output");
-  frame.hidden = !block;
-  if (!block) return;
+  // A failed draft leaves the previous picture visible. Its old pixels
+  // must not be surrounded by handles for the undelivered wording.
+  frame.hidden = !block || editor.previewFailed || editor.recovery === "retry";
+  if (frame.hidden) return;
   const rect = canvas.getBoundingClientRect();
   const bounds = fallbackTextFrame(editor, rect);
   Object.assign(frame.style, Object.fromEntries(["left", "top", "width", "height"].map(key => [key, `${bounds[key]}px`])));
+  frame.style.setProperty?.("--handle-outset", Math.max(0, (27 - bounds.height) / 2) + "px");
   frame.classList.toggle("is-expanded", bounds.expanded);
   frame.classList.toggle("is-top-edge", bounds.top < 24);
   const label = editor.selected === "message" ? "Headline" : "Call to action";
@@ -412,12 +424,21 @@ async function performTextPreview() {
         await displayed.decode();
       }
       if (!current()) return;
+      editor.previewFailed = false;
       displayed.hidden = false;
       $("#text-canvas").hidden = true;
       editor.layers = { base, blocks: Object.fromEntries(entries) };
       if (typeof studioPreviewReady === "function") studioPreviewReady();
     } else editor.layers = null;
+    // Pointer-up can save the initial resize before the renderer measures
+    // the fixed corner. Persist the measured correction exactly once, even
+    // when it arrives after that save. A failed save still needs user retry.
+    const adjusted = editor.anchor && !editor.anchorBlocked &&
+      JSON.stringify(body.placements) !== JSON.stringify(editor.placements);
     editor.placements = copy(body.placements);
+    if (!editor.anchorBlocked) editor.anchor = null;
+    if (adjusted && typeof studioSave !== "undefined" && studioSave && !studioSave.state().error)
+      scheduleStudioSave(true);
     editor.geometry = result.geometry;
     editor.geometrySequence = sequence;
     editor.gestureBlock = image && !editor.anchorBlocked ? editor.selected : null;
@@ -433,7 +454,8 @@ async function performTextPreview() {
     }
     editor.gestureBlock = null;
     editor.recovery = error.code === "saved_images_unavailable" ? "production" : "retry";
-    editor.message = error.name === "EncodingError" ? "Preview image could not load."
+    editor.previewFailed = true;
+    editor.message = error.name === "EncodingError" ? (editor.layers ? "Preview failed. Showing previous image." : "Preview image could not load.")
       : error.message || "Preview unavailable.";
     if (error.status === 409) {
       const latest = await api(`/api/motif/campaigns/${editor.campaign}`).catch(() => null);
@@ -449,7 +471,10 @@ async function performTextPreview() {
       waiting.textContent = "Preview unavailable";
     if (textCurrent(editor)) {
       paintText();
-      if (editor.queued) { editor.queued = false; previewText(); }
+      if (editor.queued) {
+        editor.queued = false;
+        if (!current() || editor.recovery !== "retry") previewText();
+      }
     }
   }
 }
@@ -460,11 +485,13 @@ function textResizeHandle(event) {
   const handle = event.target.closest("[data-mf-corner]");
   if (!handle?.getBoundingClientRect) return handle;
   const rect = handle.getBoundingClientRect();
+  const outset = parseFloat(handle.parentElement?.style?.getPropertyValue("--handle-outset")) || 0;
+  const center = rect.top + rect.height / 2 + (handle.dataset?.mfCorner?.startsWith("n") ? outset : -outset);
   return Math.abs(event.clientX - rect.left - rect.width / 2) <= 5 &&
-    Math.abs(event.clientY - rect.top - rect.height / 2) <= 5 ? handle : null;
+    Math.abs(event.clientY - center) <= 5 ? handle : null;
 }
 function selectTextAtPointer(event, editor) {
-  if (!textCurrent(editor) || editor.saving || editor.pending ||
+  if (!textCurrent(editor) || editor.saving || editor.pending || editor.previewFailed ||
       editor.geometrySequence !== editor.sequence || !editor.geometry ||
       event.button !== 0 || event.isPrimary === false ||
       textResizeHandle(event)) return;

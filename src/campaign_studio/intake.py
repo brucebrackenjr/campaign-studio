@@ -895,19 +895,34 @@ class Intake:
         return hints
 
     def prepare(self, campaign_id, expected, workspace):
-        from campaign_studio.planning import canonical_hash
-
-        document = self.read(campaign_id)
-        receipt = (document or {}).get("production_receipt", {})
-        if (
-            receipt.get("request_version") == expected
-            and receipt.get("version") == document["version"]
-        ):
-            return workspace.state.plan(receipt["run_id"], current=False)
         from pydantic import ValidationError
 
+        from campaign_studio.planning import canonical_hash
+
+        def completed_estimate(document):
+            # A reload can request the same estimate while the first page is
+            # still preparing it. Only reuse that exact request's result,
+            # and only while no newer edit has replaced it.
+            receipt = (document or {}).get("production_receipt", {})
+            if (
+                expected is not None
+                and receipt.get("request_version") == expected
+                and receipt.get("version") == document["version"]
+            ):
+                return workspace.state.plan(receipt["run_id"], current=False)
+            return None
+
+        document = self.read(campaign_id)
+        if completed := completed_estimate(document):
+            return completed
         try:
             current = workspace.current_composition(campaign_id, expected)
+        except ActionError as error:
+            if error.code == "composition_conflict":
+                with self.storage.exclusive_draft():
+                    if completed := completed_estimate(self.read(campaign_id)):
+                        return completed
+            raise
         except ValidationError as error:
             raise ActionError(
                 "brief_fields",
@@ -940,12 +955,21 @@ class Intake:
         # their readiness does not create a run, copy files, or render images.
         if not plan.generation_products:
             return plan
-        with self.storage.exclusive_run(), self.storage.exclusive_draft():
+        # A second tab may finish its read before the first commits. Let
+        # that estimate finish, then verify the receipt under both locks.
+        with (
+            workspace.estimate_commit,
+            self.storage.exclusive_run(),
+            self.storage.exclusive_draft(),
+        ):
             document = self.read(campaign_id)
             if not document or document["version"] != expected:
+                if completed := completed_estimate(document):
+                    return completed
                 raise ActionError(
                     "stale_brief", "This campaign changed. Review its current source plan."
                 )
+            receipt = document.get("production_receipt", {})
             old = workspace.run_for(campaign_id)
             frozen = None
             superseded = None

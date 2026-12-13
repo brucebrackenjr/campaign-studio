@@ -6,6 +6,8 @@ import hashlib
 import io
 import re
 import sqlite3
+import threading
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from pathlib import PurePosixPath
 from urllib.parse import quote
 
@@ -21,6 +23,7 @@ from campaign_studio.projects import valid_upload_name
 from campaign_studio.provider import OpenAIImages
 from campaign_studio.runner import Runner
 from campaign_studio.storage import asset_component
+from campaign_studio.workspace import ActionError
 
 pytest_plugins = ["test_web_workflow"]
 
@@ -279,6 +282,100 @@ def test_photo_display_name_preserves_joined_emoji_without_direction_controls():
 
     assert _photo_display_name("folder/\u202eCrew 👩‍🚀.png") == "Crew 👩‍🚀.png"
     assert _photo_display_name("a\u200bb\u2066.png") == "ab.png"
+
+
+def test_simultaneous_estimates_share_one_result_while_first_is_saving(ui, monkeypatch):
+    client, workspace = ui
+    receipt = asyncio.run(install_campaigns(workspace))
+    intake = Intake(workspace.storage)
+    cid = next(
+        item["id"]
+        for item in receipt["campaigns"]
+        if len(intake.read(item["id"])["value"]["products"]) == 3
+    )
+    edit = authored_edit(client, cid)
+    edit["authored"]["brief"]["products"][0]["source"]["provenance"]["label"] = "Winter photo"
+    saved = client.post(f"/api/motif/campaigns/{cid}/authored", json=edit)
+    assert saved.status_code == 200
+    version = intake.read(cid)["version"]
+    # Both requests read the same version. Let the second reach the write
+    # while the first holds the runner lock and has yet to record its result.
+    read = workspace.current_composition
+    capture = workspace.state.freeze_inputs
+    ready = threading.Barrier(2, timeout=10)
+    saving = threading.Event()
+    release = threading.Event()
+
+    def snapshot(*args, **kwargs):
+        result = read(*args, **kwargs)
+        if ready.wait():
+            assert saving.wait(10)
+        return result
+
+    def pause(*args, **kwargs):
+        saving.set()
+        assert release.wait(10)
+        return capture(*args, **kwargs)
+
+    monkeypatch.setattr(workspace, "current_composition", snapshot)
+    monkeypatch.setattr(workspace.state, "freeze_inputs", pause)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        requests = [pool.submit(intake.prepare, cid, version, workspace) for _ in range(2)]
+        try:
+            assert saving.wait(10)
+            wait(requests, timeout=0.25, return_when=FIRST_COMPLETED)
+        finally:
+            release.set()
+        first, second = [request.result(timeout=10) for request in requests]
+    assert first == second
+    (run,) = workspace.runs(cid)
+    assert not workspace.state.attempts(run["id"])
+
+
+@pytest.mark.parametrize("phase", ["before_snapshot", "after_snapshot"])
+def test_overlapping_estimates_reuse_only_the_same_saved_brief(ui, monkeypatch, phase):
+    client, workspace = ui
+    receipt = asyncio.run(install_campaigns(workspace))
+    intake = Intake(workspace.storage)
+    cid = next(
+        item["id"]
+        for item in receipt["campaigns"]
+        if len(intake.read(item["id"])["value"]["products"]) == 3
+    )
+    endpoint = f"/api/motif/campaigns/{cid}/authored"
+
+    def edit_credit(label):
+        edit = authored_edit(client, cid)
+        edit["authored"]["brief"]["products"][0]["source"]["provenance"]["label"] = label
+        saved = client.post(endpoint, json=edit)
+        assert saved.status_code == 200, saved.text
+        return intake.read(cid)["version"]
+
+    version = edit_credit("Winter photographer")
+    snapshot = workspace.current_composition
+    finished = []
+
+    def during_open(*args, **kwargs):
+        # The departing tab finishes an estimate while the reloaded page
+        # prepares the same inputs. Exercise both sides of its snapshot.
+        monkeypatch.setattr(workspace, "current_composition", snapshot)
+        if phase == "before_snapshot":
+            finished.append(intake.prepare(cid, version, workspace))
+        result = snapshot(*args, **kwargs)
+        if phase == "after_snapshot":
+            finished.append(intake.prepare(cid, version, workspace))
+        return result
+
+    monkeypatch.setattr(workspace, "current_composition", during_open)
+    result = intake.prepare(cid, version, workspace)
+    assert finished == [result]
+    (run,) = workspace.runs(cid)
+    assert not workspace.state.attempts(run["id"])
+    newer = edit_credit("Another photographer")
+    with pytest.raises(ActionError) as refusal:
+        intake.prepare(cid, version, workspace)
+    assert refusal.value.status == 409
+    assert intake.read(cid)["version"] == newer
 
 
 def test_estimates_share_verified_photos_and_commit_with_the_campaign(ui):

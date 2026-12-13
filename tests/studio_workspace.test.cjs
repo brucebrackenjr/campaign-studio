@@ -447,3 +447,50 @@ test('an initially refused Studio thumbnail shows a placeholder and ignores late
  events.error();
  assert.equal(thumb.image,next);
 });
+
+test('fallback waits for the matching decoded thumbnail and ignores retired owners', async () => {
+  for (const scenario of ['ready', 'superseded', 'retired', 'full', 'error']) {
+    const f = fixture();
+    let current = true, drawn = 0, resolve, reject;
+    const deferred = new Promise((ok, fail) => { resolve = ok; reject = fail; });
+    const thumbnail = { src:'/story.png', decode:() => deferred };
+    let shown = thumbnail;
+    const button = { querySelector:() => shown };
+    const waiting = { setAttribute(){}, isConnected:true, tagName:'SPAN',
+      replaceWith(){ drawn++; }, remove(){ this.isConnected=false; } };
+    const events = {};
+    Object.assign(f.context, {
+      $:() => null, current:() => current, button,
+      image:{ before(){}, addEventListener(type, fn){ events[type]=fn; }, removeEventListener(){} },
+      document:{ createElement:() => waiting },
+    });
+    f.run(`studioWorkspace.root={querySelector:()=>button};
+      studioFormatSurface=()=>({node:{tagName:'CANVAS'}});
+      showFallbackPreview(image, current)`);
+    assert.equal(drawn,0);
+    if (scenario === 'superseded') shown = {src:'/another.png'};
+    if (scenario === 'retired') current = false;
+    if (scenario === 'full') events.load();
+    if (scenario === 'error') reject(new Error('bad thumbnail'));
+    else resolve();
+    await new Promise(setImmediate);
+    assert.equal(drawn, scenario === 'ready' ? 1 : 0, scenario);
+  }
+});
+
+test('fallback remembers the CTA on reload without writing the campaign', async () => {
+  const f = fixture();
+  f.context.history={state:{},replaceState(state){ this.state=state; }};
+  f.context.location={href:'/campaigns/campaign/studio'};
+  f.context.C.markets=['en'];
+  f.context.outputFor=()=>({url:'/story.png'});
+  f.context.paintText=()=>{};
+  f.context.openStudioWorkspace=async()=>f.run("studioWorkspace={campaign:'campaign',product:'product',mode:'text'}");
+  f.run("studioWorkspace.textBlock='cta';currentFormat=1;retainStudioNavigation()");
+  assert.equal(f.context.history.state.studio.block,'cta');
+  f.run("textEditor.selected='message';currentFormat=0");
+  assert.equal(await f.run('restoreStudioNavigation(history.state.studio)'),true);
+  assert.equal(f.context.currentFormat,1);
+  assert.equal(f.context.textEditor.selected,'cta');
+  assert.equal(f.run('publications'),0);
+});

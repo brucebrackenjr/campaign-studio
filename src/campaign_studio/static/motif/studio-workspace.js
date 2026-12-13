@@ -12,7 +12,7 @@ function retainStudioNavigation() {
   history.replaceState({ ...history.state, studio: {
     campaign: C.id, product: studioWorkspace.product, language: lang,
     format: currentFormat, mode: studioWorkspace.mode,
-    block: studioWorkspace.scene?.selected || "message",
+    block: studioWorkspace.scene?.selected || studioWorkspace.textBlock || "message",
     ...(history.state?.fromGallery ? { fromGallery: true } : {}),
     ...(studioGalleryReturn?.campaign === C.id ? { gallery: studioGalleryReturn } : {}),
   } }, "", location.href);
@@ -33,7 +33,11 @@ async function restoreStudioNavigation(context) {
   await openStudioWorkspace(context.mode, { restoring: true });
   if (studioWorkspace?.campaign !== context.campaign || studioWorkspace.product !== context.product) return false;
   studioGalleryReturn = validatedStudioGallery(context.gallery) || studioGalleryReturn;
-  studioWorkspace?.scene?.setMode(context.mode, context.block);
+  if (studioWorkspace.scene) studioWorkspace.scene.setMode(context.mode, context.block);
+  else if (studioWorkspace.mode === "text" && textEditor) {
+    studioWorkspace.textBlock = textEditor.selected = context.block;
+    paintText();
+  }
   retainStudioNavigation();
   return true;
 }
@@ -179,7 +183,6 @@ function showFallbackPreview(image, current) {
     node.remove();
     image.removeEventListener("load", clear);
     image.removeEventListener("error", failed);
-    thumbnail?.removeEventListener("load", showThumbnail);
   };
   const failed = () => {
     // Keep a verified thumbnail until the replacement loads. A transport
@@ -192,9 +195,16 @@ function showFallbackPreview(image, current) {
   const thumbnail = button?.querySelector(".ws-thumb img");
   image.addEventListener("load", clear);
   image.addEventListener("error", failed, { once: true });
-  showThumbnail();
-  if (node.tagName === "CANVAS") return;
-  thumbnail?.addEventListener("load", showThumbnail, { once: true });
+  // WebKit can fire load before drawImage can read the thumbnail. Keep
+  // the loading label until the matching image has decoded. A replacement
+  // thumbnail has its own decode promise and may supersede this element.
+  if (thumbnail) {
+    const source = thumbnail.src;
+    thumbnail.decode().then(() => {
+      if (thumbnail.src === source && button.querySelector(".ws-thumb img") === thumbnail)
+        showThumbnail();
+    }, () => {}); // A missing thumbnail leaves the full preview in charge.
+  }
   studioWorkspace.thumbnails?.get(button)?.ready?.then(showThumbnail);
 }
 function studioPreviewReady() {
@@ -480,6 +490,7 @@ async function mountStudioTool(mode) {
   }
   teardownStudioTool();
   owner.mode = mode;
+  retainStudioNavigation();
   owner.surfaceKey = studioPreviewCache()?.key;
   owner.visualTarget = studioVisualTarget();
   const sequence = ++owner.sequence;
@@ -487,6 +498,7 @@ async function mountStudioTool(mode) {
   const output = outputFor(currentProduct, lang, currentFormat);
   if (!output || !(output.url || canEditProduct(currentProduct))) {
     owner.mode = "inspect"; modal = "inspect";
+    retainStudioNavigation();
     MotifStudioShell.setMode(owner.root, { mode: "inspect", title: "Inspect", target: `${LANG[lang]} · ${FMT[currentFormat].name}`, controlsHtml: "", inspect: true });
     $('[data-ws-slot="surface"]', owner.root).innerHTML = notice("This image is unavailable.", "Open Production to review the next action for this image.", "info", "nav:production", "Open Production");
     refreshStudioTargets();
@@ -515,6 +527,7 @@ async function mountStudioTool(mode) {
   }
   if (mode === "text") {
     beginText(); modal = "text";
+    textEditor.selected = owner.textBlock || "message";
     mountStudioParts(textParts(), { tools: ".mf-editor-tools", surface: "#text-stage", status: "#text-status", footer: ".ws-text-footer" });
     const image = $("#text-image");
     if (output.url && !image.src) {
