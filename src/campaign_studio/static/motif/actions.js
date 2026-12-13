@@ -181,10 +181,9 @@ function toast(message, campaignOpen = false) {
   const opening = campaignOpen && $("#campaign-open-notice");
   if (inline) inline.textContent = message;
   else if (opening) {
-    // Reuse the introduction's line in Workbench and Studio. A separate
-    // banner would move the cards as the error appeared and disappeared.
-    const detail = page === "library" ? $("#main .page-head p")
-      : page === "review" ? $("#main .pr-page-head p") : null;
+    // Reuse each page's introduction so the message does not push down
+    // the content below it. Keep the original text for automatic recovery.
+    const detail = $("#main .page-head p, #main .pr-page-head p, #main .bf-head p");
     if (detail && opening.parentNode !== detail) detail.append(opening);
     opening.textContent = message;
     // Cancel any smooth scroll to the chosen card before it can carry

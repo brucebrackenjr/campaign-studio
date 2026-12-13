@@ -357,7 +357,15 @@ async function performTextPreview() {
       if (!current()) return;
       const displayed = $("#text-image");
       displayed.src = final.src;
-      await displayed.decode();
+      try {
+        await displayed.decode();
+      } catch (error) {
+        // Firefox can reject a decode started during a source change even
+        // when the requested image has since loaded. Verify those pixels once.
+        if (!current() || !displayed.complete || !displayed.naturalWidth ||
+            displayed.currentSrc !== final.src || displayed.src !== final.src) throw error;
+        await displayed.decode();
+      }
       if (!current()) return;
       displayed.hidden = false;
       $("#text-canvas").hidden = true;

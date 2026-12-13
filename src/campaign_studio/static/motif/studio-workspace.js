@@ -479,7 +479,22 @@ async function mountStudioTool(mode) {
   if (mode === "text") {
     beginText(); modal = "text";
     mountStudioParts(textParts(), { tools: ".mf-editor-tools", surface: "#text-stage", status: "#text-status", footer: ".ws-text-footer" });
-    if (output.url && !$("#text-image").src) { $("#text-image").src = output.url; $("#text-image").hidden = false; }
+    const image = $("#text-image");
+    if (output.url && !image.src) {
+      // In the fallback editor the full preview may still be decoding.
+      // Keep only a thumbnail verified for this output behind the image.
+      const preview = !owner.retainedSurface && studioFormatSurface(currentFormat);
+      if (preview) {
+        const node = preview.node;
+        node.className = "ws-text-placeholder";
+        image.before(node);
+        const clear = () => node.remove();
+        image.addEventListener("load", clear, { once: true });
+        image.addEventListener("error", clear, { once: true });
+      }
+      image.src = output.url;
+      image.hidden = false;
+    }
     bindText();
     beginStudioSave();
   } else if (mode === "framing") {

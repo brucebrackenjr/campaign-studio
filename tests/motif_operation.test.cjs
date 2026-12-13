@@ -814,7 +814,7 @@ test("Studio messages leave the format controls clear and expire with the normal
 test("campaign failures name the requested project outside Studio and clear as soon as retry starts", async () => {
   const h = harness(), error = h.get("#campaign-open-notice");
   let scroll;
-  const detail = h.get("#main .page-head p");
+  const detail = h.get("#main .page-head p, #main .pr-page-head p, #main .bf-head p");
   detail.append = n => { n.parentNode = detail; };
   h.context.window.scrollTo = options => { scroll = options; };
   const id = "62220994-1d32-5713-80d2-ac0b6ff0baf3";

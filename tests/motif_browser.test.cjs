@@ -490,6 +490,29 @@ test("source recovery guidance routes to Production instead of asserting source 
   assert.deepEqual(actions, ["nav:production"]);
 });
 
+test("fallback text checks only the current, fully loaded preview after a decode race", async () => {
+  for (const state of ["current", "wrong", "empty", "broken"]) {
+    const h = harness();
+    const image = h.get("#text-image");
+    let decodes = 0;
+    Object.assign(image, {
+      currentSrc: state === "wrong" ? "/previous" : "/draft",
+      complete: true,
+      naturalWidth: state === "empty" ? 0 : 1080,
+      async decode() {
+        if (++decodes === 1 || state === "broken") throw new Error("Invalid image request.");
+      },
+    });
+    const preview = h.run("previewText()");
+    h.pending.shift().resolve(result);
+    await preview;
+    assert.equal(decodes, ["current", "broken"].includes(state) ? 2 : 1, state);
+    assert.equal(h.run("!!textEditor.preview?.displayed"), state === "current", state);
+    assert.equal(h.run("textEditor.recovery"), state === "current" ? null : "retry", state);
+    assert.equal(h.pending.length, 0);
+  }
+});
+
 test("wording Apply waits for PNG decode and failure preserves the saved image and typing", async () => {
   const h = harness();
   let finish, fail;
